@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'functions/xSavedPostStore.js'
+      - 'functions/xResearchMcp.js'
+      - 'netlify/functions/mcp.mts'
+      - 'scripts/x-research-mcp-smoke.js'
       - 'netlify/functions/x-saved-posts-api.mts'
       - 'scripts/x-saved-post-smoke.js'
       - 'src/components/SavedXPosts.js'
@@ -19,4 +22,6 @@ jobs:
           node-version: '22'
       - run: node --check functions/xSavedPostStore.js
       - run: node --experimental-strip-types --check netlify/functions/x-saved-posts-api.mts
-      - run: node --test scripts/x-saved-post-smoke.js
+      - run: node --check functions/xResearchMcp.js
+      - run: node --experimental-strip-types --check netlify/functions/mcp.mts
+      - run: node --test scripts/x-saved-post-smoke.js scripts/x-research-mcp-smoke.js
