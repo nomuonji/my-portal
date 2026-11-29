@@ -138,6 +138,57 @@ export function PassRate({ loop, big = false }) {
   );
 }
 
+// Evidence lower bound, not a score or a release decision. Mixed historical
+// ratings cannot certify practical readiness or reproducibility.
+const READINESS_STAGES = ['未測定', '実技', '初期成功', '再現可能', '実用水準', '熟達'];
+export function practicalReadiness(loop) {
+  const rated = Number.isSafeInteger(loop?.currentRated) && loop.currentRated > 0 ? loop.currentRated : 0;
+  const rate = loop?.currentPassRate;
+  const measured = rated > 0 && Number.isFinite(rate) && rate >= 0 && rate <= 1;
+  const level = measured ? (rate > 0 ? 2 : 1) : 0;
+  const next = [
+    '現行版で実物・測定の証拠を確認',
+    '現行版で本人または目的に沿った外部評価の成功を確認',
+    '未見・異題材で実用品質を反復確認（暫定合格と別）',
+  ][level];
+  const capabilityRated = Number.isSafeInteger(loop?.capabilityRated) && loop.capabilityRated >= 0 ? loop.capabilityRated : null;
+  const capabilityRate = capabilityRated > 0 && Number.isFinite(loop?.capabilityPassRate) ? loop.capabilityPassRate : null;
+  return { level, next, capabilityRated, capabilityRate };
+}
+
+export function PracticalReadinessMeter({ loop }) {
+  const { level, next, capabilityRated, capabilityRate } = practicalReadiness(loop);
+  return (
+    <Box sx={{ minWidth: 0, maxWidth: 340, mt: 1.2 }}>
+      <Stack direction="row" alignItems="baseline" justifyContent="space-between" gap={1}>
+        <Typography sx={{ fontSize: 11.5, color: V.muted }}>実用到達度（証拠の下限）</Typography>
+        <Typography sx={{ fontSize: 14, fontWeight: 850, color: level ? V.ink : V.muted, whiteSpace: 'nowrap' }}>
+          Lv.{level} / 5　{READINESS_STAGES[level]}
+        </Typography>
+      </Stack>
+      <Box role="img" aria-label={'実用到達度 Lv.' + level + ' / 5、実用線 Lv.4'} sx={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '4px', my: 0.7 }}>
+        {READINESS_STAGES.slice(1).map((label, i) => (
+          <Box key={label} title={'Lv.' + (i + 1) + ' ' + label} sx={{
+            height: 8, borderRadius: '2px', boxSizing: 'border-box',
+            background: i < level ? V.amber : 'var(--p-sunken)',
+            border: '1px solid ' + (i >= 3 ? V.green : V.rule),
+          }} />
+        ))}
+      </Box>
+      <Stack direction="row" justifyContent="space-between">
+        <Typography sx={{ fontSize: 10.5, color: V.faint }}>実技</Typography>
+        <Typography sx={{ fontSize: 10.5, color: V.green }}>Lv.4 実用線</Typography>
+      </Stack>
+      <Typography sx={{ fontSize: 11.5, lineHeight: 1.6, color: V.muted, mt: 0.4 }}>
+        {capabilityRated === null ? '未見課題の評価データなし' :
+          capabilityRated === 0 ? '未見課題の実力測定：0件' :
+            '未見課題の実力測定：' + capabilityRated + '件（合格率 ' + percent(capabilityRate) + '）'}
+      </Typography>
+      <Typography sx={{ fontSize: 11.5, lineHeight: 1.6, color: V.muted }}>次：{next}</Typography>
+    </Box>
+  );
+}
+
 function Heading({ children, aside }) {
   return (
     <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1} sx={{ mt: 4, mb: 1, pb: 0.8, borderBottom: '1px solid ' + V.rule }}>
@@ -932,10 +983,17 @@ function BaseDetail({ detail, onDecide, busy, onRate, onRateBatch, busyId }) {
           <Status state={state} size={15} />
           {state.lastRun?.nextStep && <Typography sx={{ fontSize: 13, color: V.muted, mt: 0.6, pl: 2 }}>次の一手：{state.lastRun.nextStep}</Typography>}
         </Box>
-        <PassRate big loop={detail.loop ? {
-          rated: detail.loop.overall.rated, passRate: detail.loop.overall.passRate,
-          currentRated: detail.loop.current.rated, currentPassRate: detail.loop.current.passRate,
-        } : null} />
+        <Box sx={{ minWidth: 0 }}>
+          <PassRate big loop={detail.loop ? {
+            rated: detail.loop.overall.rated, passRate: detail.loop.overall.passRate,
+            currentRated: detail.loop.current.rated, currentPassRate: detail.loop.current.passRate,
+          } : null} />
+          <PracticalReadinessMeter loop={detail.loop ? {
+            currentRated: detail.loop.current.rated, currentPassRate: detail.loop.current.passRate,
+            capabilityRated: detail.loop.lanes?.current?.capability?.rated,
+            capabilityPassRate: detail.loop.lanes?.current?.capability?.passRate,
+          } : null} />
+        </Box>
       </Box>
 
       {detail.loop ? <LoopPanel loop={detail.loop} baseId={base.id} onRate={onRate} onRateBatch={onRateBatch} busyId={busyId} /> : <VersionFeedback feedback={detail.feedback} />}
@@ -1143,11 +1201,16 @@ function BaseList({ items, onOpen }) {
   if (!items.length) return <Quiet>まだ道場はありません。</Quiet>;
   return (
     <Box sx={{ borderTop: '1px solid ' + V.ink }}>
+      <Typography sx={{ fontSize: 12, color: V.muted, lineHeight: 1.65, py: 1.3, px: 1 }}>
+        実用到達度は能力の百分率ではなく、現行版の証拠段階です。暫定合格は Lv.2 まで。
+        Lv.3（未見課題で再現）・Lv.4（実務で成果）・Lv.5（継続的に成果）は、対応する実証が必要です。
+        現在の一覧データからは Lv.0〜2 のみ自動表示し、上位段階は未判定とします。
+      </Typography>
       {items.map((base) => (
         <Box key={base.id} component="button" type="button" onClick={() => onOpen(base.id)}
           sx={{
             all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 120px' }, columnGap: 3, rowGap: 1,
+            gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) minmax(210px, 270px)' }, columnGap: 3, rowGap: 1,
             py: 2.2, px: 1, borderBottom: '1px solid ' + V.rule, alignItems: 'center',
             '&:hover': { background: V.accentSoft }, '&:focus-visible': { outline: '2px solid ' + V.accent },
           }}>
@@ -1159,7 +1222,10 @@ function BaseList({ items, onOpen }) {
             <Typography sx={{ fontSize: 13.5, color: V.muted, mt: 0.3, lineHeight: 1.6 }}>{base.outcome?.statement}</Typography>
             <Box sx={{ mt: 0.8 }}><Status state={base} size={13} /></Box>
           </Box>
-          <PassRate loop={base.loop} />
+          <Box sx={{ minWidth: 0 }}>
+            <PassRate loop={base.loop} />
+            <PracticalReadinessMeter loop={base.loop} />
+          </Box>
         </Box>
       ))}
     </Box>
