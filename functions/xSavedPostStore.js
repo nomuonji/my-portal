@@ -7,6 +7,66 @@ const postsRef = (db, owner) => db.collection('x_saved_posts_' + owner);
 const database = () => getDocumentDb('(default)');
 function invalid(message) { throw Object.assign(new Error(message), { status: 400 }); }
 function unauthorized() { throw Object.assign(new Error('Unauthorized'), { status: 401 }); }
+
+const clean = (v,max) => typeof v==='string' ? v.trim().slice(0,max) : '';
+const obj = v => v && typeof v==='object' && !Array.isArray(v) ? v : {};
+function safeUrl(value,host,path) {
+  if(typeof value!=='string'||value.length>2000)return '';
+  try {const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(!host||u.hostname===host)&&(!path||path.test(u.pathname))?u.href:'';}catch{return '';}
+}
+function uniqueStrings(values,limit,max) {
+  return Array.isArray(values)?[...new Set(values.map(v=>clean(v,max)).filter(Boolean))].slice(0,limit):[];
+}
+function mediaDetails(values) {
+  return (Array.isArray(values)?values:[]).slice(0,12).flatMap(raw=>{
+    const v=obj(raw),type=v.type;
+    if(!['photo','video','gif'].includes(type))return [];
+    const url=safeUrl(v.url,'pbs.twimg.com',/^\/(media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//);
+    const videoUrl=safeUrl(v.videoUrl,'video.twimg.com',/^\//);
+    if(!url&&!videoUrl)return [];
+    return [{type,...(url?{url}:{}),...(videoUrl?{videoUrl}:{}),...(clean(v.alt,1000)?{alt:clean(v.alt,1000)}:{})}];
+  });
+}
+function context(raw) {
+  const r=obj(raw),a=obj(r.author),q=obj(r.quote),out={};
+  const author={};
+  if(clean(a.displayName,300))author.displayName=clean(a.displayName,300);
+  const avatar=safeUrl(a.avatarUrl,'pbs.twimg.com',/^\/profile_images\//);
+  if(avatar)author.avatarUrl=avatar;
+  if(typeof a.verified==='boolean')author.verified=a.verified;
+  if(Object.keys(author).length)out.author=author;
+  const links=(Array.isArray(r.links)?r.links:[]).slice(0,30).flatMap(raw=>{
+    const v=obj(raw),url=safeUrl(v.url);
+    return url?[{url,label:clean(v.label,300)}]:[];
+  });
+  if(links.length)out.links=links;
+  for(const k of ['hashtags','mentions','replyTo']){const v=uniqueStrings(r[k],30,100);if(v.length)out[k]=v;}
+  const media=mediaDetails(r.mediaDetails);if(media.length)out.mediaDetails=media;
+  if(typeof q.postId==='string'&&/^\d{1,24}$/.test(q.postId)&&typeof q.handle==='string'&&/^[A-Za-z0-9_]{1,15}$/.test(q.handle)){
+    out.quote={postId:q.postId,handle:q.handle,url:'https://x.com/'+q.handle+'/status/'+q.postId,text:clean(q.text,6000),truncated:q.truncated===true,mediaDetails:mediaDetails(q.mediaDetails)};
+    const at=clean(q.postedAt,100);if(Number.isFinite(Date.parse(at)))out.quote.postedAt=new Date(at).toISOString();
+  }
+  const reply=clean(r.replyContext,1000);if(reply)out.replyContext=reply;
+  const thread=clean(r.threadContext,1000);if(thread)out.threadContext=thread;
+  if(Array.isArray(r.missing))out.missing=uniqueStrings(r.missing,20,80);
+  return out;
+}
+function mergeContext(previous,next){
+  const old=obj(previous),n=obj(next),merged={...old,...n};
+  if(old.author||n.author)merged.author={...old.author,...n.author};
+  if(old.quote&&n.quote&&old.quote.postId===n.quote.postId){
+    merged.quote={...old.quote,...n.quote};
+    if(!old.quote.truncated&&(n.quote.truncated||!n.quote.text)){merged.quote.text=old.quote.text;merged.quote.truncated=false;}
+    if(!n.quote.mediaDetails.length)merged.quote.mediaDetails=old.quote.mediaDetails||[];
+  }
+  return merged;
+}
+function metricHistory(previous,metrics,source,now){
+  const history=Array.isArray(previous)?previous.slice(-99):[];
+  if(!Object.keys(metrics).length)return Array.isArray(previous)?previous.slice(-100):[];
+  return [...history,{observedAt:now,source,metrics}];
+}
+
 function normalize(raw) {
   if (!raw || typeof raw !== 'object') invalid('Invalid post');
   const id = raw.postId;
@@ -23,11 +83,11 @@ function normalize(raw) {
   if (!text && !media.length) invalid('No displayed content');
   const postedAt = typeof raw.postedAt === 'string' && Number.isFinite(Date.parse(raw.postedAt)) ? new Date(raw.postedAt).toISOString() : null;
   const metrics = {};
-  for (const k of ['likes','reposts','replies','bookmarks','views']) {
+  for (const k of ['likes','reposts','replies','bookmarks','views','quotes']) {
     const v = raw.metrics?.[k];
     if (typeof v === 'string' && v.length <= 80 && v.trim()) metrics[k] = v.trim();
   }
-  return { postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, source:raw.source };
+  return { postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, context:context(raw.context), source:raw.source };
 }
 async function issue(uid) {
   const owner = ownerId(uid);
@@ -61,7 +121,8 @@ async function capture(token, raw) {
     }
     if (previous && !fields.media.length) fields.media = previous.media || [];
     if (previous && !fields.postedAt) fields.postedAt = previous.postedAt || null;
-    tx.set(ref, { ...fields, metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
+    fields.context=mergeContext(previous?.context,fields.context);
+    tx.set(ref, { ...fields, metricHistory:metricHistory(previous?.metricHistory,post.metrics,source,now), metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
     return { ok:true, postId:post.postId, duplicate:Boolean(previous) };
   });
 }

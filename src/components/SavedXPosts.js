@@ -59,15 +59,22 @@ export default function SavedXPosts() {
         </TextField>
       </Stack>
       <Typography variant="caption">{items.length}件読み込み済み{busy?' · 処理中…':''}</Typography>
-      {items.filter(p=>(!filter||p.sources?.[filter])&&[p.text,p.handle].join(' ').toLowerCase().includes(query.toLowerCase())).map(p=><Paper key={p.postId} variant="outlined" sx={{p:1.5}}>
+      {items.filter(p=>(!filter||p.sources?.[filter])&&[p.text,p.handle,p.context?.author?.displayName,p.context?.quote?.text,...(p.context?.hashtags||[])].join(' ').toLowerCase().includes(query.toLowerCase())).map(p=><Paper key={p.postId} variant="outlined" sx={{p:1.5}}>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-          <Typography fontWeight={700}>@{p.handle}</Typography>
+          <Typography fontWeight={700}>{p.context?.author?.displayName||''} @{p.handle}</Typography>{p.context?.author?.verified===true&&<Chip size="small" label="認証マークあり"/>}
           {p.sources?.likes&&<Chip size="small" label="いいね"/>}{p.sources?.bookmarks&&<Chip size="small" label="ブックマーク"/>}{p.truncated&&<Chip size="small" label="表示部分のみ"/>}
           <Typography variant="caption">{p.postedAt?new Date(p.postedAt).toLocaleString('ja-JP'):'投稿日時不明'}</Typography>
         </Stack>
         <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',my:1}}>{p.text||'（画像投稿）'}</Typography>
         {p.media?.length>0&&<Typography variant="caption">画像URL {p.media.length}件保存済み（外部画像は自動取得しません）</Typography>}
         <Box>{Object.entries(p.metrics||{}).map(([k,v])=><Chip key={k} size="small" variant="outlined" label={k+' '+v} sx={{mr:.5}}/>)}</Box>
+        {p.context?.quote&&<Paper variant="outlined" sx={{p:1,my:1}}><Typography variant="caption">引用投稿 @{p.context.quote.handle}</Typography><Typography sx={{whiteSpace:'pre-wrap'}}>{p.context.quote.text||'本文未取得'}</Typography><Button component="a" href={p.context.quote.url} target="_blank" rel="noopener noreferrer">引用元</Button></Paper>}
+        {(p.context?.replyContext||p.context?.threadContext)&&<Typography variant="body2">{p.context.replyContext} {p.context.threadContext}</Typography>}
+        {!!p.context?.links?.length&&<Typography variant="body2" sx={{overflowWrap:'anywhere'}}>リンク：{p.context.links.map(l=>l.url).join(' / ')}</Typography>}
+        {!!p.context?.hashtags?.length&&<Typography variant="caption">{p.context.hashtags.join(' ')}</Typography>}
+        {!!p.context?.mediaDetails?.length&&<Typography variant="caption" display="block">メディア：{p.context.mediaDetails.map(m=>m.type).join(' / ')}</Typography>}
+        {!!p.metricHistory?.length&&<Box component="details"><Typography component="summary" variant="body2" sx={{cursor:'pointer'}}>反応指標の観測履歴（{p.metricHistory.length}件）</Typography>{p.metricHistory.slice().reverse().map((h,i)=><Typography key={i} variant="caption" display="block">{new Date(h.observedAt).toLocaleString('ja-JP')} · {h.source} · {Object.entries(h.metrics||{}).map(([k,v])=>k+' '+v).join(' / ')}</Typography>)}</Box>}
+        {!!p.context?.missing?.length&&<Typography variant="caption" color="text.secondary" display="block">未取得：{p.context.missing.join('、')}</Typography>}
         <Button component="a" href={'https://x.com/'+p.handle+'/status/'+p.postId} target="_blank" rel="noopener noreferrer">原文</Button>
         <Button disabled={busy} color="error" onClick={()=>action('remove',p.postId)}>削除</Button>
       </Paper>)}
