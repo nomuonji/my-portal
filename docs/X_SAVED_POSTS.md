@@ -6,3 +6,6 @@ Optional `context` stores displayed author name/avatar/verification, links, ment
 
 ## Official archive likes import
 The authenticated inbox accepts JSON `{archiveCapturedAt, posts:[{postId,text}]}` extracted from `data/like.js`. Batches of up to 40 posts and 96 KB are validated and transactionally upserted into the same owner-scoped inbox, not the own-post archive. Unknown author/date/metrics remain unknown. Archive text is preserved separately with its capture date and marked unverified for completeness; an existing captured body is never replaced by an archive preview. ID-only likes are retained. No source file or user data is checked into Git. Re-import safely deduplicates and can resume after interruption. Bookmarks are not inferred from likes.
+
+## Response text provenance
+Capture accepts up to 25,000 Unicode code points (50,000 UTF-16 units) per parent or quoted text and a 384 KB HTTP body. Oversized bodies fail explicitly. NoteTweet response text outranks legacy response/DOM text; later shorter previews cannot erase a longer high-quality body. Provenance records field, lengths, observed time and operation. Legacy/DOM text is not independently verified complete. No raw HAR or authentication information is stored.
