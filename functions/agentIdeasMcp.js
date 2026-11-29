@@ -5,9 +5,8 @@ const SERVER_NAME = 'my-portal-agent-ideas';
 const SERVER_VERSION = '0.3.0';
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL = SUPPORTED_PROTOCOLS[0];
-const DEFAULT_ACCESS_KEY_HASH = 'f174c5b44462f5b25b12902b20bca1cf24e1153c9a2baec7db89a9b436a07618';
-const accessKeyHash = (process.env.AGENT_IDEAS_MCP_ACCESS_KEY_HASH || DEFAULT_ACCESS_KEY_HASH).trim();
-const signingKey = (process.env.AGENT_IDEAS_MCP_SIGNING_KEY || accessKeyHash).trim();
+const authConfig = require('./mcpAuthConfig').createAuthConfig(name => process.env[name]);
+const {signingKey, sameAccessKey} = authConfig;
 
 const relationTypes = [
   'derived_from',
@@ -46,18 +45,10 @@ const ideaCreateProperties = {
 };
 
 const { TOOLS } = require('./agentIdeasToolSchemas');
-function sha256(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
   return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function sameAccessKey(value) {
-  return Boolean(value) && safeEqual(sha256(String(value)), accessKeyHash);
 }
 
 function b64(value) {
@@ -75,14 +66,15 @@ function sign(kind, claims = {}) {
     exp: Math.floor(Date.now() / 1000) + expSeconds,
     ...claims,
   }));
-  const signature = createHmac('sha256', signingKey).update(body).digest('base64url');
+  const signature = createHmac('sha256', signingKey()).update(body).digest('base64url');
   return `${body}.${signature}`;
 }
 
 function verifySigned(value, expectedKind) {
   const [body, signature] = String(value || '').split('.');
   if (!body || !signature) return null;
-  const expected = createHmac('sha256', signingKey).update(body).digest('base64url');
+  if (!authConfig.oauthConfigured()) return null;
+  const expected = createHmac('sha256', signingKey()).update(body).digest('base64url');
   if (!safeEqual(expected, signature)) return null;
   try {
     const payload = JSON.parse(unb64(body));
@@ -338,6 +330,10 @@ async function handleAgentIdeasMcp(req, res) {
       code_challenge_methods_supported: ['S256'],
       scopes_supported: ['agent-ideas'],
     });
+  }
+
+  if (['/oauth/authorize', '/oauth/token'].includes(path) && !authConfig.oauthConfigured()) {
+    return sendJson(res, 503, {error: 'MCP OAuth is not configured'});
   }
 
   if (path === '/oauth/authorize' && req.method === 'GET') {

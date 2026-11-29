@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
@@ -126,7 +127,6 @@ const SERVER_VERSION = "1.25.0-netlify";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL = SUPPORTED_PROTOCOLS[0];
 const ALLOWED_SCOPES = new Set(["agent-ideas", "offline_access"]);
-const DEFAULT_ACCESS_KEY_HASH = "4a461bee865d7bcb86e23676790ef53af61b67c3d4f233bcf889cc21b1c71fd7";
 
 function env(name: string): string | undefined {
   try {
@@ -160,21 +160,8 @@ function sha256(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function accessKeyHash() {
-  return env("AGENT_IDEAS_MCP_ACCESS_KEY_HASH")?.trim() || DEFAULT_ACCESS_KEY_HASH;
-}
-
-function signingKey() {
-  const dedicated = env("AGENT_IDEAS_MCP_SIGNING_KEY")?.trim();
-  if (dedicated) return dedicated;
-  // Personal MCP fallback: reuse the already configured access-key hash so
-  // OAuth remains operational even when a separate signing secret is absent.
-  return accessKeyHash();
-}
-
-function sameAccessKey(value: string) {
-  return Boolean(value) && safeEqual(sha256(value), accessKeyHash());
-}
+const authConfig: any = ((authConfigImport as any).default ?? authConfigImport).createAuthConfig(env);
+const { accessKeyHash, signingKey, sameAccessKey } = authConfig;
 
 function b64(value: string) {
   return Buffer.from(value).toString("base64url");
@@ -202,6 +189,7 @@ function sign(kind: string, claims: Record<string, unknown> = {}) {
 }
 
 function verifySigned(value: unknown, expectedKind: string): any | null {
+  if (!authConfig.oauthConfigured()) return null;
   const [body, signature] = String(value || "").split(".");
   if (!body || !signature) return null;
   let expected: string;
@@ -1368,13 +1356,16 @@ export default async (request: Request) => {
     });
   }
 
+  if (["/oauth/register", "/oauth/authorize", "/oauth/token"].includes(path) && !authConfig.oauthConfigured()) {
+    return json({ error: "MCP OAuth is not configured" }, 503);
+  }
   if (path === "/oauth/register") return handleRegister(request);
   if (path === "/oauth/authorize") return handleAuthorize(request);
   if (path === "/oauth/token") return handleToken(request);
 
   if (path === "/health" || path === "/mcp/health") {
     const credentialsConfigured = Boolean(env("FIREBASE_SERVICE_ACCOUNT_JSON"));
-    const oauthConfigured = Boolean(accessKeyHash());
+    const oauthConfigured = authConfig.oauthConfigured();
     let agentDatabase: any = { ok: false, reason: "Firebase credentials are not configured" };
     let contextDatabase: any = { ok: false, reason: "Firebase credentials are not configured" };
     let portalDatabase: any = { ok: false, reason: "Firebase credentials are not configured" };
@@ -1424,9 +1415,9 @@ export default async (request: Request) => {
         cimd: true,
         legacyDcr: true,
         publicPkceFallback: true,
-        directAccessKeyBearer: true,
+        directAccessKeyBearer: Boolean(accessKeyHash()),
         pkce: "S256",
-        dedicatedSigningKeyConfigured: Boolean(env("AGENT_IDEAS_MCP_SIGNING_KEY")),
+        dedicatedSigningKeyConfigured: Boolean(authConfig.configuredSigningKey()),
       },
       firebaseCredentialsConfigured: credentialsConfigured,
     }, credentialsConfigured ? 200 : 503);
