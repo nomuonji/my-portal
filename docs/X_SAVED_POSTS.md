@@ -15,3 +15,6 @@ Capture accepts up to 25,000 Unicode code points (50,000 UTF-16 units) per paren
 
 ## Timeline text research (opt-in)
 `source:timeline` captures are routed to `x_timeline_research_<ownerhash>` rather than personal likes/bookmarks. The same scoped capture key permits saving only. Authenticated list/remove use `dataset=timeline` / `dataset:'timeline'`. Records include the selection preset and displayed metric provenance. Only standalone non-truncated 12–500 code point text, without known media, quote or links, is accepted. The visible DOM can be incomplete; the selection is a heuristic, not evidence of intrinsic text quality. No X interaction is initiated. Private UI lives beside, not inside, the personal inbox.
+
+## Personal likes/bookmarks MCP (explicit opt-in)
+`x_saved_posts_list` is a separate read-only projection of saved data, disabled unless `X_SAVED_MCP_ENABLED=1` and `X_SAVED_MCP_OWNER_UID` or verified `X_SAVED_MCP_OWNER_EMAIL` are configured server-side. No owner or dataset override. Requires secure MCP access key or dedicated signing key; legacy fallback OAuth is rejected. Uses stored saved records only. Do not expose capture keys or publish personal selection history. Deployment and a real read must be verified separately. No new permission or environment value is automatically activated by this code.
