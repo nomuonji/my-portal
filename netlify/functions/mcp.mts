@@ -1,6 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { initializeFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+import * as xResearchImport from "../../functions/xResearchMcp.js";
+import * as xSavedPostStoreImport from "../../functions/xSavedPostStore.js";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
 import * as consumerModelToolsImport from "../../functions/consumerModelToolSchemas.js";
 import * as agentStoreImport from "../../functions/agentIdeasStoreAgentDb.js";
@@ -114,7 +117,9 @@ const linearBridge: any = (linearBridgeImport as any).default ?? linearBridgeImp
 const migration: any = (migrationImport as any).default ?? migrationImport;
 const consumerModels: any = (consumerModelStoreImport as any).default ?? consumerModelStoreImport;
 const consumerModelTools: any = (consumerModelToolsImport as any).default ?? consumerModelToolsImport;
-const TOOLS: any[] = [...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
+const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
+const TOOLS: any[] = [...xResearch.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -480,6 +485,11 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "public_content_publish") return structured(await publicCmsStore.contentPublish(args));
   if (name === "public_content_archive") return structured(await publicCmsStore.contentArchive(args));
 
+  if (name === "x_research_posts_list") return structured(await xResearch.list(args, {
+    auth: getAuth(), store: xSavedPostStore,
+    ownerUid: env("X_RESEARCH_MCP_OWNER_UID")?.trim(),
+    ownerEmail: env("X_RESEARCH_MCP_OWNER_EMAIL")?.trim(),
+  }));
   if (name === "social_archive_status") return structured(await socialStore.status());
   if (name === "social_post_get") return structured(await socialStore.getPost(args));
   if (name === "social_posts_search") return structured(await socialStore.searchPosts(args));
@@ -1080,7 +1090,7 @@ function authorizeBearer(request: Request) {
   return token;
 }
 
-async function handleRpc(message: any) {
+async function handleRpc(message: any, auth: any) {
   if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
     return { jsonrpc: "2.0", id: message?.id ?? null, error: { code: -32600, message: "Invalid Request" } };
   }
@@ -1125,6 +1135,7 @@ async function handleRpc(message: any) {
     const name = message.params?.name;
     if (!name) return { jsonrpc: "2.0", id, error: { code: -32602, message: "tools/call requires params.name" } };
     try {
+      if (name === "x_research_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
       return { jsonrpc: "2.0", id, result: await invokeTool(name, message.params?.arguments || {}) };
     } catch (error) {
       return {
@@ -1155,7 +1166,7 @@ async function handleMcp(request: Request) {
   const messages = Array.isArray(body) ? body : [body];
   const responses = [];
   for (const message of messages) {
-    const response = await handleRpc(message);
+    const response = await handleRpc(message, auth);
     if (response) responses.push(response);
   }
   if (!responses.length) return new Response(null, { status: 202 });
