@@ -1,7 +1,7 @@
 // Quick capture endpoint for the My Portal Chrome extension.
 // Auth: the same access key as the My Portal MCP (Authorization: Bearer <access key>),
 // checked against AGENT_IDEAS_MCP_ACCESS_KEY_HASH exactly like netlify/functions/mcp.mts.
-import { createHash, timingSafeEqual } from "node:crypto";
+import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import * as documentDbImport from "../../functions/documentDb.js";
 import * as boardCaptureImport from "../../functions/boardCapture.js";
@@ -9,8 +9,6 @@ import * as boardCaptureImport from "../../functions/boardCapture.js";
 const documentDb: any = (documentDbImport as any).default ?? documentDbImport;
 const boardCapture: any = (boardCaptureImport as any).default ?? boardCaptureImport;
 
-// Same fallback as mcp.mts so both accept the same key.
-const DEFAULT_ACCESS_KEY_HASH = "4a461bee865d7bcb86e23676790ef53af61b67c3d4f233bcf889cc21b1c71fd7";
 
 function env(name: string): string | undefined {
   try {
@@ -41,16 +39,10 @@ function json(request: Request, value: unknown, status = 200) {
   });
 }
 
-function accessKeyHash() {
-  return env("AGENT_IDEAS_MCP_ACCESS_KEY_HASH")?.trim() || DEFAULT_ACCESS_KEY_HASH;
-}
-
+const authConfig: any = ((authConfigImport as any).default ?? authConfigImport).createAuthConfig(env);
 function authorized(request: Request) {
-  const raw = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!raw) return false;
-  const left = Buffer.from(createHash("sha256").update(raw).digest("hex"));
-  const right = Buffer.from(accessKeyHash());
-  return left.length === right.length && timingSafeEqual(left, right);
+  const raw = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  return authConfig.sameAccessKey(raw);
 }
 
 function ensureFirebaseAdmin() {
