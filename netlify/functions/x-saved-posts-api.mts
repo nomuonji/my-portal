@@ -34,13 +34,13 @@ export default async (request: Request) => {
     if (!token || token.startsWith("xcap.")) return json({error:"Unauthorized"},401);
     let user;
     try { user = await getAuth(app()).verifyIdToken(token); } catch { return json({error:"Unauthorized"},401); }
-    if (request.method === "GET" && url.pathname === "/api/x-saved-posts") return json(await store.list(user.uid,url.searchParams.get("cursor")));
+    if (request.method === "GET" && url.pathname === "/api/x-saved-posts") return json(await store.list(user.uid,url.searchParams.get("cursor"),url.searchParams.get("dataset")||"saved"));
     if (request.method === "POST" && url.pathname === "/api/x-saved-posts") {
       const body = await bodyOf(request);
       if (body?.action === "importLikes") return json(await store.importLikes(user.uid,body.posts,body.archiveCapturedAt));
       if (body?.action === "issue") return json(await store.issue(user.uid));
       if (body?.action === "revoke") return json(await store.revoke(user.uid));
-      if (body?.action === "remove") return json(await store.remove(user.uid,body.postId));
+      if (body?.action === "remove") return json(await store.remove(user.uid,body.postId,body.dataset||'saved'));
       return json({error:"Unknown action"},400);
     }
     return json({error:"Method not allowed"},405);
