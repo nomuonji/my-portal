@@ -25,10 +25,11 @@ export default async (request: Request) => {
   try {
     const url = new URL(request.url);
     const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") || "")?.[1] || "";
-    if (request.method === "POST" && url.pathname === "/api/x-saved-posts/capture") {
+    if (request.method === "POST" && ["/api/x-saved-posts/capture","/api/x-saved-posts/capture-batch"].includes(url.pathname)) {
       if (!token.startsWith("xcap.")) return json({error:"Unauthorized"},401);
       if (!db.useTurso()) app();
-      return json(await store.capture(token, await bodyOf(request)));
+      const body = await bodyOf(request);
+      return json(url.pathname.endsWith("/capture-batch") ? await store.captureBatch(token,body?.posts) : await store.capture(token,body));
     }
     if (!token || token.startsWith("xcap.")) return json({error:"Unauthorized"},401);
     let user;
@@ -47,4 +48,4 @@ export default async (request: Request) => {
     return json({error: error?.status ? error.message : "Save service unavailable"}, error?.status || 500);
   }
 };
-export const config = { path:["/api/x-saved-posts","/api/x-saved-posts/capture"] };
+export const config = { path:["/api/x-saved-posts","/api/x-saved-posts/capture","/api/x-saved-posts/capture-batch"] };

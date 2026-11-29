@@ -9,3 +9,6 @@ The authenticated inbox accepts JSON `{archiveCapturedAt, posts:[{postId,text}]}
 
 ## Response text provenance
 Capture accepts up to 25,000 Unicode code points (50,000 UTF-16 units) per parent or quoted text and a 384 KB HTTP body. Oversized bodies fail explicitly. NoteTweet response text outranks legacy response/DOM text; later shorter previews cannot erase a longer high-quality body. Provenance records field, lengths, observed time and operation. Legacy/DOM text is not independently verified complete. No raw HAR or authentication information is stored.
+
+## Batch capture
+`POST /api/x-saved-posts/capture-batch` uses the existing capture key and `{posts:[...]}` (1–20 posts, max 384000 bytes). One transaction authenticates once, reads all valid distinct IDs, then writes using the same merge logic as single capture. Returns ordered per-item receipts; invalid items have status 400 and no write. Transport or transaction failures have no confirmed per-item outcomes; do not auto-retry. Single capture is unchanged at the existing path. No X requests.
