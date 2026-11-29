@@ -475,12 +475,14 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "public_content_publish") return structured(await publicCmsStore.contentPublish(args));
   if (name === "public_content_archive") return structured(await publicCmsStore.contentArchive(args));
 
-  if (name === "x_saved_posts_list") return structured(await xSavedMcp.list(args, {auth:getAuth(),store:xSavedPostStore,enabled:env("X_SAVED_MCP_ENABLED"),ownerUid:env("X_SAVED_MCP_OWNER_UID")?.trim(),ownerEmail:env("X_SAVED_MCP_OWNER_EMAIL")?.trim()}));
-  if (name === "x_research_posts_list") return structured(await xResearch.list(args, {
-    auth: getAuth(), store: xSavedPostStore,
-    ownerUid: env("X_RESEARCH_MCP_OWNER_UID")?.trim(),
-    ownerEmail: env("X_RESEARCH_MCP_OWNER_EMAIL")?.trim(),
-  }));
+  if (name === "x_saved_posts_list" || name === "x_research_posts_list") {
+    const reader = name === "x_saved_posts_list" ? xSavedMcp : xResearch;
+    return structured(await reader.list(args, {
+      auth: getAuth(), store: xSavedPostStore,
+      ownerUid: env("X_RESEARCH_MCP_OWNER_UID")?.trim(),
+      ownerEmail: env("X_RESEARCH_MCP_OWNER_EMAIL")?.trim(),
+    }));
+  }
   if (name === "social_archive_status") return structured(await socialStore.status());
   if (name === "social_post_get") return structured(await socialStore.getPost(args));
   if (name === "social_posts_search") return structured(await socialStore.searchPosts(args));
@@ -1126,8 +1128,7 @@ async function handleRpc(message: any, auth: any) {
     const name = message.params?.name;
     if (!name) return { jsonrpc: "2.0", id, error: { code: -32602, message: "tools/call requires params.name" } };
     try {
-      if (name === "x_research_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
-      if (name === "x_saved_posts_list") xSavedMcp.requireAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash(), env("X_SAVED_MCP_ENABLED"));
+      if (name === "x_research_posts_list" || name === "x_saved_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
       return { jsonrpc: "2.0", id, result: await invokeTool(name, message.params?.arguments || {}) };
     } catch (error) {
       return {
