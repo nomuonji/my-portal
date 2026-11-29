@@ -36,6 +36,7 @@ export default async (request: Request) => {
     if (request.method === "GET" && url.pathname === "/api/x-saved-posts") return json(await store.list(user.uid,url.searchParams.get("cursor")));
     if (request.method === "POST" && url.pathname === "/api/x-saved-posts") {
       const body = await bodyOf(request);
+      if (body?.action === "importLikes") return json(await store.importLikes(user.uid,body.posts,body.archiveCapturedAt));
       if (body?.action === "issue") return json(await store.issue(user.uid));
       if (body?.action === "revoke") return json(await store.revoke(user.uid));
       if (body?.action === "remove") return json(await store.remove(user.uid,body.postId));
