@@ -1,0 +1,78 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Accordion, AccordionSummary, AccordionDetails, Alert, Box, Button, Chip, Paper, Stack, TextField, Typography, MenuItem } from '@mui/material';
+import { ExpandMore } from '@mui/icons-material';
+import { auth } from '../firebase';
+
+export default function SavedXPosts() {
+  const [open,setOpen] = useState(false);
+  const [items,setItems] = useState([]);
+  const [cursor,setCursor] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [key,setKey] = useState('');
+  const [filter,setFilter] = useState('');
+  const [query,setQuery] = useState('');
+  const api = useCallback(async (method='GET',body=null,next=null) => {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error('ログインが必要です');
+    const res = await fetch('/api/x-saved-posts'+(next?'?cursor='+encodeURIComponent(next):''), {method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}, ...(body?{body:JSON.stringify(body)}:{})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '通信エラー');
+    return data;
+  },[]);
+  const load = useCallback(async (next=null) => {
+    setBusy(true); setError('');
+    try { const data=await api('GET',null,next); setItems(prev=>next?[...prev,...data.items.filter(p=>!prev.some(i=>i.postId===p.postId))]:data.items); setCursor(data.nextCursor); }
+    catch(e){setError(e.message);} finally{setBusy(false);}
+  },[api]);
+  useEffect(()=>{if(open) load();},[open,load]);
+  const action = async (name,postId) => {
+    if(name==='issue' && !window.confirm('新しい送信キーを発行すると旧キーは失効します。続行しますか？')) return;
+    if(name==='revoke' && !window.confirm('送信キーを失効させますか？')) return;
+    if(name==='remove' && !window.confirm('My Portalの保存投稿だけを削除しますか？')) return;
+    setBusy(true); setError('');
+    try{
+      const data=await api('POST',{action:name,postId});
+      if(name==='issue') setKey(data.token);
+      if(name==='revoke') setKey('');
+      if(name==='remove') setItems(prev=>prev.filter(i=>i.postId!==postId));
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  };
+  return <Accordion expanded={open} onChange={(_,v)=>{setOpen(v);if(!v)setKey('');}} sx={{mb:2}}>
+    <AccordionSummary expandIcon={<ExpandMore/>}><Typography fontWeight={800}>X いいね・ブックマーク受信箱</Typography></AccordionSummary>
+    <AccordionDetails><Stack spacing={1.5}>
+      <Typography variant="body2" color="text.secondary">Xで自分が選んだ投稿を保存します。自分の過去投稿アーカイブとは別管理です。</Typography>
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        <Button disabled={busy} onClick={()=>action('issue')}>送信キー発行・再発行</Button>
+        <Button disabled={busy} onClick={()=>action('revoke')}>キー失効</Button>
+        <Button disabled={busy} onClick={()=>load()}>更新</Button>
+      </Stack>
+      {key && <Alert severity="info">Violentmonkeyの「My Portal X保存：送信キー設定」に貼り付けてください。再表示できません。
+        <TextField value={key} fullWidth size="small" InputProps={{readOnly:true}} onFocus={e=>e.target.select()} sx={{mt:1}}/>
+        <Button onClick={()=>navigator.clipboard.writeText(key).catch(()=>setError('コピーできません。手動でコピーしてください。'))}>コピー</Button>
+      </Alert>}
+      {error && <Alert severity="error">{error}</Alert>}
+      <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
+        <TextField size="small" fullWidth label="読み込み済み投稿を検索" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <TextField select size="small" label="取得元" value={filter} onChange={e=>setFilter(e.target.value)} sx={{minWidth:150}}>
+          <MenuItem value="">すべて</MenuItem><MenuItem value="likes">いいね</MenuItem><MenuItem value="bookmarks">ブックマーク</MenuItem>
+        </TextField>
+      </Stack>
+      <Typography variant="caption">{items.length}件読み込み済み{busy?' · 処理中…':''}</Typography>
+      {items.filter(p=>(!filter||p.sources?.[filter])&&[p.text,p.handle].join(' ').toLowerCase().includes(query.toLowerCase())).map(p=><Paper key={p.postId} variant="outlined" sx={{p:1.5}}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+          <Typography fontWeight={700}>@{p.handle}</Typography>
+          {p.sources?.likes&&<Chip size="small" label="いいね"/>}{p.sources?.bookmarks&&<Chip size="small" label="ブックマーク"/>}{p.truncated&&<Chip size="small" label="表示部分のみ"/>}
+          <Typography variant="caption">{p.postedAt?new Date(p.postedAt).toLocaleString('ja-JP'):'投稿日時不明'}</Typography>
+        </Stack>
+        <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',my:1}}>{p.text||'（画像投稿）'}</Typography>
+        {p.media?.length>0&&<Typography variant="caption">画像URL {p.media.length}件保存済み（外部画像は自動取得しません）</Typography>}
+        <Box>{Object.entries(p.metrics||{}).map(([k,v])=><Chip key={k} size="small" variant="outlined" label={k+' '+v} sx={{mr:.5}}/>)}</Box>
+        <Button component="a" href={'https://x.com/'+p.handle+'/status/'+p.postId} target="_blank" rel="noopener noreferrer">原文</Button>
+        <Button disabled={busy} color="error" onClick={()=>action('remove',p.postId)}>削除</Button>
+      </Paper>)}
+      {cursor&&<Button disabled={busy} onClick={()=>load(cursor)}>さらに読み込む</Button>}
+      {!busy&&!items.length&&<Typography color="text.secondary">まだ保存された投稿はありません。</Typography>}
+    </Stack></AccordionDetails>
+  </Accordion>;
+}

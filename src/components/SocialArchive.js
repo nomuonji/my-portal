@@ -11,6 +11,7 @@ import {
   Twitter as TwitterIcon,
 } from '@mui/icons-material';
 import { auth } from '../firebase';
+import SavedXPosts from './SavedXPosts';
 
 const PAGE_SIZE = 50;
 const SCAN_LIMIT = 500;
@@ -250,6 +251,7 @@ export default function SocialArchive() {
         </Typography>
       </Stack>
 
+      <SavedXPosts />
       {error && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
 
       <Paper variant="outlined" sx={{ p: 1.2, mb: 1.5, borderRadius: 2.5 }}>
