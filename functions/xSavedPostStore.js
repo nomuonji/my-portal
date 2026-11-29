@@ -122,8 +122,46 @@ async function capture(token, raw) {
     if (previous && !fields.media.length) fields.media = previous.media || [];
     if (previous && !fields.postedAt) fields.postedAt = previous.postedAt || null;
     fields.context=mergeContext(previous?.context,fields.context);
+    if(previous?.archiveLikes)fields.archiveLikes=previous.archiveLikes;
+    if(previous?.textStatus==='archive-unverified' && fields.truncated && previous.text.length>fields.text.length){fields.text=previous.text;fields.textStatus='archive-unverified';}
+    else fields.textStatus=fields.truncated?'preview':'captured';
     tx.set(ref, { ...fields, metricHistory:metricHistory(previous?.metricHistory,post.metrics,source,now), metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
     return { ok:true, postId:post.postId, duplicate:Boolean(previous) };
+  });
+}
+async function importLikes(uid, raw, archiveCapturedAt) {
+  if(!Array.isArray(raw)||raw.length<1||raw.length>40)invalid('Expected 1–40 archive posts');
+  if(typeof archiveCapturedAt!=='string'||!Number.isFinite(Date.parse(archiveCapturedAt)))invalid('Invalid archive date');
+  const archiveAt=new Date(archiveCapturedAt).toISOString();
+  const posts=new Map();
+  for(const p of raw){
+    if(typeof p?.postId!=='string'||!/^\d{1,24}$/.test(p.postId)||typeof p.text!=='string'||p.text.length>20000)invalid('Invalid archive post');
+    if(posts.has(p.postId))invalid('Duplicate archive ID in batch');
+    posts.set(p.postId,p.text);
+  }
+  const db=database(),collection=postsRef(db,ownerId(uid));
+  return db.runTransaction(async tx=>{
+    const reads=[];
+    for(const [id,text] of posts){
+      const ref=collection.doc(id),snap=await tx.get(ref);
+      reads.push({id,text,ref,previous:snap.exists?snap.data():null});
+    }
+    let created=0,existing=0,missingText=0;
+    const now=new Date().toISOString();
+    for(const {id,text,ref,previous} of reads){
+      if(!text.trim())missingText++;
+      const archiveLikes={capturedAt:archiveAt,text};
+      if(previous){
+        existing++;
+        const next={...previous,sources:{...previous.sources,likes:true},archiveLikes:previous.archiveLikes?.capturedAt>archiveAt?previous.archiveLikes:archiveLikes};
+        if(!previous.text&&text.trim()){next.text=text;next.truncated=true;next.textStatus='archive-unverified';}
+        tx.set(ref,next);
+      }else{
+        created++;
+        tx.set(ref,{postId:id,handle:null,url:'https://x.com/i/web/status/'+id,text,media:[],postedAt:null,metrics:{},metricHistory:[],context:{missing:['投稿者','投稿日時','反応指標','メディア']},truncated:true,textStatus:text.trim()?'archive-unverified':'missing',sources:{likes:true},archiveLikes,firstSavedAt:now,savedAt:now});
+      }
+    }
+    return {ok:true,created,existing,missingText,total:reads.length};
   });
 }
 async function list(uid, cursor) {
@@ -144,4 +182,4 @@ async function remove(uid, id) {
   await postsRef(database(), ownerId(uid)).doc(id).delete();
   return { ok:true };
 }
-module.exports = { normalize, issue, revoke, capture, list, remove };
+module.exports = { normalize, issue, revoke, capture, importLikes, list, remove };

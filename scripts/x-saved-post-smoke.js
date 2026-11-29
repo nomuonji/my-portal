@@ -44,6 +44,18 @@ test('scoped write key, duplicate merge, cross-user isolation and revocation', a
     assert.equal(records[0][1].metricHistory[0].metrics.likes,'12');
     assert.equal(records[0][1].metricHistory[1].metrics.likes,'15');
     assert.deepEqual(records[0][1].sources,{likes:true,bookmarks:true});
+    const imported=await store.importLikes('owner-a',[{postId:'123',text:'archive preview'},{postId:'789',text:'archive body'},{postId:'999',text:''}],'2026-09-23T10:04:49Z');
+    assert.deepEqual(imported,{ok:true,created:2,existing:1,missingText:1,total:3});
+    assert.equal(memory.get(records[0][0]).text,'test');
+    assert.equal(memory.get(records[0][0]).archiveLikes.text,'archive preview');
+    const archived=[...memory.values()].find(p=>p.postId==='789');
+    assert.equal(archived.handle,null);assert.equal(archived.textStatus,'archive-unverified');
+    assert.equal((await store.importLikes('owner-a',[{postId:'789',text:'archive body'}],'2026-09-23T10:04:49Z')).created,0);
+    await store.capture(token,{...post,postId:'789',text:'complete body'});
+    const hydrated=[...memory.values()].find(p=>p.postId==='789');
+    assert.equal(hydrated.handle,'example');assert.equal(hydrated.text,'complete body');assert.equal(hydrated.archiveLikes.text,'archive body');
+    await assert.rejects(store.importLikes('owner-a',[{postId:'invalid',text:'bad'}],'2026-09-23T10:04:49Z'),{status:400});
+    await store.remove('owner-a','789');await store.remove('owner-a','999');
     const other = await store.issue('owner-b');
     await store.capture(other.token,post);
     assert.equal([...memory.keys()].filter(k=>k.startsWith('x_saved_posts_')).length,2);
