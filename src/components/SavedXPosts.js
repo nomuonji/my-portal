@@ -4,6 +4,10 @@ import { ExpandMore } from '@mui/icons-material';
 import { auth } from '../firebase';
 
 export default function SavedXPosts() {
+  return <><SavedXInbox dataset="saved"/><SavedXInbox dataset="timeline"/></>;
+}
+function SavedXInbox({dataset}) {
+  const research=dataset==='timeline';
   const [open,setOpen] = useState(false);
   const [items,setItems] = useState([]);
   const [cursor,setCursor] = useState(null);
@@ -16,11 +20,11 @@ export default function SavedXPosts() {
   const api = useCallback(async (method='GET',body=null,next=null) => {
     const token = await auth.currentUser?.getIdToken();
     if (!token) throw new Error('ログインが必要です');
-    const res = await fetch('/api/x-saved-posts'+(next?'?cursor='+encodeURIComponent(next):''), {method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}, ...(body?{body:JSON.stringify(body)}:{})});
+    const res = await fetch('/api/x-saved-posts?dataset='+dataset+(next?'&cursor='+encodeURIComponent(next):''), {method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}, ...(body?{body:JSON.stringify({...body,dataset})}:{})});
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '通信エラー');
     return data;
-  },[]);
+  },[dataset]);
   const load = useCallback(async (next=null) => {
     setBusy(true); setError('');
     try { const data=await api('GET',null,next); setItems(prev=>next?[...prev,...data.items.filter(p=>!prev.some(i=>i.postId===p.postId))]:data.items); setCursor(data.nextCursor); }
@@ -77,14 +81,14 @@ export default function SavedXPosts() {
     finally{setBusy(false);}
   };
   return <Accordion expanded={open} onChange={(_,v)=>{setOpen(v);if(!v)setKey('');}} sx={{mb:2}}>
-    <AccordionSummary expandIcon={<ExpandMore/>}><Typography fontWeight={800}>X いいね・ブックマーク受信箱</Typography></AccordionSummary>
+    <AccordionSummary expandIcon={<ExpandMore/>}><Typography fontWeight={800}>{research?'X バズ文章研究用ストック':'X いいね・ブックマーク受信箱'}</Typography></AccordionSummary>
     <AccordionDetails><Stack spacing={1.5}>
-      <Typography variant="body2" color="text.secondary">Xで自分が選んだ投稿を保存します。自分の過去投稿アーカイブとは別管理です。</Typography>
+      <Typography variant="body2" color="text.secondary">{research?'通常のタイムライン閲覧で自動選別された文章主体の反応良好候補です。本人のいいね・ブックマークとは別データ。創作の品質やバズの因果を保証しません。':'Xで自分が選んだ投稿を保存します。自分の過去投稿アーカイブとは別管理です。'}</Typography>
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        <Button disabled={busy} onClick={()=>action('issue')}>送信キー発行・再発行</Button>
-        <Button disabled={busy} onClick={()=>action('revoke')}>キー失効</Button>
+        {!research&&<><Button disabled={busy} onClick={()=>action('issue')}>送信キー発行・再発行</Button>
+        <Button disabled={busy} onClick={()=>action('revoke')}>キー失効</Button></>}
         <Button disabled={busy} onClick={()=>load()}>更新</Button>
-        <Button component="label" disabled={busy}>いいね履歴JSONを取り込む<input hidden type="file" accept=".json,application/json" disabled={busy} onChange={importArchive}/></Button>
+        {!research&&<Button component="label" disabled={busy}>いいね履歴JSONを取り込む<input hidden type="file" accept=".json,application/json" disabled={busy} onChange={importArchive}/></Button>}
       </Stack>
       {key && <Alert severity="info">Violentmonkeyの「My Portal X保存：送信キー設定」に貼り付けてください。再表示できません。
         <TextField value={key} fullWidth size="small" InputProps={{readOnly:true}} onFocus={e=>e.target.select()} sx={{mt:1}}/>
@@ -94,15 +98,15 @@ export default function SavedXPosts() {
       {error && <Alert severity="error">{error}</Alert>}
       <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
         <TextField size="small" fullWidth label="読み込み済み投稿を検索" value={query} onChange={e=>setQuery(e.target.value)}/>
-        <TextField select size="small" label="取得元" value={filter} onChange={e=>setFilter(e.target.value)} sx={{minWidth:150}}>
+        {!research&&<TextField select size="small" label="取得元" value={filter} onChange={e=>setFilter(e.target.value)} sx={{minWidth:150}}>
           <MenuItem value="">すべて</MenuItem><MenuItem value="likes">いいね</MenuItem><MenuItem value="bookmarks">ブックマーク</MenuItem>
-        </TextField>
+        </TextField>}
       </Stack>
       <Typography variant="caption">{items.length}件読み込み済み{busy?' · 処理中…':''}</Typography>
       {items.filter(p=>(!filter||p.sources?.[filter])&&[p.text,p.handle,p.context?.author?.displayName,p.context?.quote?.text,...(p.context?.hashtags||[])].join(' ').toLowerCase().includes(query.toLowerCase())).map(p=><Paper key={p.postId} variant="outlined" sx={{p:1.5}}>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
           <Typography fontWeight={700}>{p.context?.author?.displayName||''} {p.handle?'@'+p.handle:'投稿者不明'}</Typography>{p.context?.author?.verified===true&&<Chip size="small" label="認証マークあり"/>}
-          {p.sources?.likes&&<Chip size="small" label="いいね"/>}{p.sources?.bookmarks&&<Chip size="small" label="ブックマーク"/>}{p.provenance?.completeness==='note-tweet-response'?<Chip size="small" label="NoteTweet本文取得" color="success"/>:p.provenance?.completeness==='legacy-response-unverified'?<Chip size="small" label="応答本文・完全性未確認"/>:p.textStatus==='archive-unverified'?<Chip size="small" label="アーカイブ本文・完全性未確認"/>:p.textStatus==='missing'?<Chip size="small" label="本文なし"/>:p.truncated&&<Chip size="small" label="表示部分のみ"/>}
+          {research&&<Chip size="small" label={"自動選別 · "+({balanced:"標準",strict:"厳選",discovery:"発掘"}[p.research?.preset]||"未分類")}/>}{p.sources?.likes&&<Chip size="small" label="いいね"/>}{p.sources?.bookmarks&&<Chip size="small" label="ブックマーク"/>}{p.provenance?.completeness==='note-tweet-response'?<Chip size="small" label="NoteTweet本文取得" color="success"/>:p.provenance?.completeness==='legacy-response-unverified'?<Chip size="small" label="応答本文・完全性未確認"/>:p.textStatus==='archive-unverified'?<Chip size="small" label="アーカイブ本文・完全性未確認"/>:p.textStatus==='missing'?<Chip size="small" label="本文なし"/>:p.truncated&&<Chip size="small" label="表示部分のみ"/>}
           <Typography variant="caption">{p.postedAt?new Date(p.postedAt).toLocaleString('ja-JP'):'投稿日時不明'}</Typography>
         </Stack>
         <Typography component="div" variant="caption" color="text.secondary" data-testid="saved-x-verification">投稿ID {p.postId} · 本文 {p.text?.length||0} UTF-16 · 取得元 {p.provenance?.textSourceField||p.textStatus||'旧形式'}{p.provenance?.observedAt?' · 観測 '+new Date(p.provenance.observedAt).toLocaleString('ja-JP'):''}</Typography>

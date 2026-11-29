@@ -12,3 +12,6 @@ Capture accepts up to 25,000 Unicode code points (50,000 UTF-16 units) per paren
 
 ## Batch capture
 `POST /api/x-saved-posts/capture-batch` uses the existing capture key and `{posts:[...]}` (1–20 posts, max 384000 bytes). One transaction authenticates once, reads all valid distinct IDs, then writes using the same merge logic as single capture. Returns ordered per-item receipts; invalid items have status 400 and no write. Transport or transaction failures have no confirmed per-item outcomes; do not auto-retry. Single capture is unchanged at the existing path. No X requests.
+
+## Timeline text research (opt-in)
+`source:timeline` captures are routed to `x_timeline_research_<ownerhash>` rather than personal likes/bookmarks. The same scoped capture key permits saving only. Authenticated list/remove use `dataset=timeline` / `dataset:'timeline'`. Records include the selection preset and displayed metric provenance. Only standalone non-truncated 12–500 code point text, without known media, quote or links, is accepted. The visible DOM can be incomplete; the selection is a heuristic, not evidence of intrinsic text quality. No X interaction is initiated. Private UI lives beside, not inside, the personal inbox.

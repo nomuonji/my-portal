@@ -3,7 +3,7 @@ const { getDocumentDb, FieldPath } = require('./documentDb');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const ownerId = uid => hash(uid);
 const keyRef = (db, owner) => db.collection('x_saved_capture_keys').doc(owner);
-const postsRef = (db, owner) => db.collection('x_saved_posts_' + owner);
+const postsRef = (db, owner, dataset='saved') => db.collection((dataset==='timeline'?'x_timeline_research_':'x_saved_posts_') + owner);
 const database = () => getDocumentDb('(default)');
 function invalid(message) { throw Object.assign(new Error(message), { status: 400 }); }
 function unauthorized() { throw Object.assign(new Error('Unauthorized'), { status: 401 }); }
@@ -97,7 +97,7 @@ function normalize(raw) {
   if (!raw || typeof raw !== 'object') invalid('Invalid post');
   const id = raw.postId;
   if (typeof id !== 'string' || !/^\d{1,24}$/.test(id)) invalid('Invalid post ID');
-  if (!['likes','bookmarks'].includes(raw.source)) invalid('Invalid source');
+  if (!['likes','bookmarks','timeline'].includes(raw.source)) invalid('Invalid source');
   const handle = raw.handle;
   if (typeof handle !== 'string' || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) invalid('Invalid author');
   const text = bodyText(raw.text);
@@ -112,7 +112,16 @@ function normalize(raw) {
     const v = raw.metrics?.[k];
     if (typeof v === 'string' && v.length <= 80 && v.trim()) metrics[k] = v.trim();
   }
-  return { postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, provenance:provenance(raw.provenance,text,raw.truncated===true), context:context(raw.context), source:raw.source };
+  const ctx=context(raw.context);
+  let research;
+  if(raw.source==='timeline'){
+    const len=Array.from(text.trim()).length;
+    if(len<12||len>500||raw.truncated===true||media.length||ctx.mediaDetails?.length||ctx.quote||ctx.links?.length||/https?:\/\//i.test(text))invalid('Timeline research requires standalone text');
+    const rule=obj(raw.research);
+    if(!['balanced','strict','discovery'].includes(rule.preset)||rule.version!==1)invalid('Invalid research rule');
+    research={version:1,preset:rule.preset,kind:'text-engagement-candidate',metricSource:'displayed',...(Number.isFinite(rule.ageHours)&&rule.ageHours>=0?{ageHours:Math.round(rule.ageHours*10)/10}:{})};
+  }
+  return { ...(research?{research}:{}), postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, provenance:provenance(raw.provenance,text,raw.truncated===true), context:ctx, source:raw.source };
 }
 async function issue(uid) {
   const owner = ownerId(uid);
@@ -162,14 +171,15 @@ async function captureBatch(token,rawPosts) {
       let post;
       try{
         post=normalize(raw);
-        if(seen.has(post.postId))invalid('Duplicate post ID in batch');
-        seen.add(post.postId);
+        const seenKey=(post.source==='timeline'?'timeline':'saved')+':'+post.postId;
+        if(seen.has(seenKey))invalid('Duplicate post ID in batch');
+        seen.add(seenKey);
       }catch(error){
         if(error?.status!==400)throw error;
         results[index]={ok:false,index,status:400,error:error.message};
         continue;
       }
-      const ref=postsRef(db,owner).doc(post.postId);
+      const ref=postsRef(db,owner,post.source==='timeline'?'timeline':'saved').doc(post.postId);
       const snap=await tx.get(ref);
       rows.push({index,ref,post,previous:snap.exists?snap.data():null});
     }
@@ -220,8 +230,9 @@ async function importLikes(uid, raw, archiveCapturedAt) {
     return {ok:true,created,existing,missingText,total:reads.length};
   });
 }
-async function list(uid, cursor) {
-  let query = postsRef(database(), ownerId(uid)).orderBy('savedAt','desc').orderBy(FieldPath.documentId(),'desc');
+async function list(uid, cursor, dataset='saved') {
+  if(!['saved','timeline'].includes(dataset))invalid('Invalid dataset');
+  let query = postsRef(database(), ownerId(uid),dataset).orderBy('savedAt','desc').orderBy(FieldPath.documentId(),'desc');
   if (cursor) {
     let parsed;
     try { parsed = JSON.parse(Buffer.from(cursor,'base64url').toString('utf8')); } catch { invalid('Invalid cursor'); }
@@ -233,9 +244,10 @@ async function list(uid, cursor) {
   const last = items[items.length-1];
   return { items, nextCursor:snapshot.docs.length > 50 ? Buffer.from(JSON.stringify([last.savedAt,last.postId])).toString('base64url') : null };
 }
-async function remove(uid, id) {
+async function remove(uid, id, dataset='saved') {
+  if(!['saved','timeline'].includes(dataset))invalid('Invalid dataset');
   if (typeof id !== 'string' || !/^\d{1,24}$/.test(id)) invalid('Invalid post ID');
-  await postsRef(database(), ownerId(uid)).doc(id).delete();
+  await postsRef(database(), ownerId(uid),dataset).doc(id).delete();
   return { ok:true };
 }
 module.exports = { normalize, issue, revoke, capture, captureBatch, importLikes, list, remove };
