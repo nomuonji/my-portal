@@ -105,6 +105,7 @@ export default function SavedXPosts() {
           {p.sources?.likes&&<Chip size="small" label="いいね"/>}{p.sources?.bookmarks&&<Chip size="small" label="ブックマーク"/>}{p.provenance?.completeness==='note-tweet-response'?<Chip size="small" label="NoteTweet本文取得" color="success"/>:p.provenance?.completeness==='legacy-response-unverified'?<Chip size="small" label="応答本文・完全性未確認"/>:p.textStatus==='archive-unverified'?<Chip size="small" label="アーカイブ本文・完全性未確認"/>:p.textStatus==='missing'?<Chip size="small" label="本文なし"/>:p.truncated&&<Chip size="small" label="表示部分のみ"/>}
           <Typography variant="caption">{p.postedAt?new Date(p.postedAt).toLocaleString('ja-JP'):'投稿日時不明'}</Typography>
         </Stack>
+        <Typography component="div" variant="caption" color="text.secondary" data-testid="saved-x-verification">投稿ID {p.postId} · 本文 {p.text?.length||0} UTF-16 · 取得元 {p.provenance?.textSourceField||p.textStatus||'旧形式'}{p.provenance?.observedAt?' · 観測 '+new Date(p.provenance.observedAt).toLocaleString('ja-JP'):''}</Typography>
         <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',my:1}}>{p.text||(p.media?.length?'（画像投稿）':'（本文未取得）')}</Typography>
         {p.media?.length>0&&<Typography variant="caption">画像URL {p.media.length}件保存済み（外部画像は自動取得しません）</Typography>}
         <Box>{Object.entries(p.metrics||{}).map(([k,v])=><Chip key={k} size="small" variant="outlined" label={k+' '+v} sx={{mr:.5}}/>)}</Box>

@@ -63,8 +63,13 @@ test('scoped write key, duplicate merge, cross-user isolation and revocation', a
     await assert.rejects(store.importLikes('owner-a',[{postId:'invalid',text:'bad'}],'2026-09-23T10:04:49Z'),{status:400});
     await store.remove('owner-a','789');await store.remove('owner-a','999');
     const long='long response '.repeat(100);
-    await store.capture(token,{...post,text:long,provenance:{textSourceField:'note_tweet.note_tweet_results.result.text',operation:'Bookmarks'}});
-    await store.capture(token,{...post,text:'short',truncated:false});
+    const receipt=await store.capture(token,{...post,text:long,provenance:{textSourceField:'note_tweet.note_tweet_results.result.text',operation:'Bookmarks'}});
+    assert.equal(receipt.verification.storedLengthUtf16,long.length);
+    assert.equal(receipt.verification.submittedTextMatches,true);
+    assert.equal(receipt.verification.completeness,'note-tweet-response');
+    const downgrade=await store.capture(token,{...post,text:'short',truncated:false});
+    assert.equal(downgrade.verification.submittedTextMatches,false);
+    assert.equal(downgrade.verification.storedLengthUtf16,long.length);
     assert.equal(memory.get(records[0][0]).text,long);
     assert.equal(memory.get(records[0][0]).provenance.completeness,'note-tweet-response');
     const other = await store.issue('owner-b');
