@@ -189,6 +189,7 @@ function sign(kind: string, claims: Record<string, unknown> = {}) {
 }
 
 function verifySigned(value: unknown, expectedKind: string): any | null {
+  if (!authConfig.oauthConfigured()) return null;
   const [body, signature] = String(value || "").split(".");
   if (!body || !signature) return null;
   let expected: string;
