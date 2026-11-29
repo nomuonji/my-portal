@@ -124,21 +124,8 @@ async function revoke(uid) {
   await keyRef(database(), ownerId(uid)).delete();
   return { ok:true };
 }
-async function capture(token, raw) {
-  const match = /^xcap\.([a-f0-9]{64})\.[a-f0-9]{64}$/.exec(token || '');
-  if (!match) unauthorized();
-  const owner = match[1];
-  const db = database();
-  return db.runTransaction(async tx => {
-    const key = await tx.get(keyRef(db, owner));
-    const digest = key.exists && key.data().digest;
-    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) || !timingSafeEqual(Buffer.from(digest,'hex'), Buffer.from(hash(token),'hex'))) unauthorized();
-    const post = normalize(raw);
-    const ref = postsRef(db, owner).doc(post.postId);
-    const snapshot = await tx.get(ref);
-    const previous = snapshot.exists ? snapshot.data() : null;
+function writeCapture(tx,ref,post,previous,now) {
     const { source, ...fields } = post;
-    const now = new Date().toISOString();
     // A collapsed preview must not overwrite a previously captured complete body.
     fields.textStatus=fields.truncated?'preview':'captured';
     preserveBody(previous,fields);
@@ -159,7 +146,44 @@ async function capture(token, raw) {
       metricFields:Object.keys(post.metrics), hasAuthorId:Boolean(fields.context.author?.userId),
       mediaCount:fields.context.mediaDetails?.length||0
     } };
+}
+async function captureBatch(token,rawPosts) {
+  const match = /^xcap\.([a-f0-9]{64})\.[a-f0-9]{64}$/.exec(token || '');
+  if (!match) unauthorized();
+  if (!Array.isArray(rawPosts)||rawPosts.length<1||rawPosts.length>20)invalid('Expected 1–20 posts');
+  const owner=match[1],db=database();
+  return db.runTransaction(async tx=>{
+    const key=await tx.get(keyRef(db,owner));
+    const digest=key.exists&&key.data().digest;
+    if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||!timingSafeEqual(Buffer.from(digest,'hex'),Buffer.from(hash(token),'hex')))unauthorized();
+    const rows=[],results=new Array(rawPosts.length),seen=new Set();
+    for(let index=0;index<rawPosts.length;index++){
+      const raw=rawPosts[index];
+      let post;
+      try{
+        post=normalize(raw);
+        if(seen.has(post.postId))invalid('Duplicate post ID in batch');
+        seen.add(post.postId);
+      }catch(error){
+        if(error?.status!==400)throw error;
+        results[index]={ok:false,index,status:400,error:error.message};
+        continue;
+      }
+      const ref=postsRef(db,owner).doc(post.postId);
+      const snap=await tx.get(ref);
+      rows.push({index,ref,post,previous:snap.exists?snap.data():null});
+    }
+    // Firestore requires all transaction reads to precede writes. Turso uses the same contract.
+    const now=new Date().toISOString();
+    for(const row of rows)results[row.index]={...writeCapture(tx,row.ref,row.post,row.previous,now),index:row.index};
+    return {ok:true,results};
   });
+}
+async function capture(token,raw) {
+  const result=(await captureBatch(token,[raw])).results[0];
+  if(!result.ok)invalid(result.error);
+  const {index,...receipt}=result;
+  return receipt;
 }
 async function importLikes(uid, raw, archiveCapturedAt) {
   if(!Array.isArray(raw)||raw.length<1||raw.length>40)invalid('Expected 1–40 archive posts');
@@ -214,4 +238,4 @@ async function remove(uid, id) {
   await postsRef(database(), ownerId(uid)).doc(id).delete();
   return { ok:true };
 }
-module.exports = { normalize, issue, revoke, capture, importLikes, list, remove };
+module.exports = { normalize, issue, revoke, capture, captureBatch, importLikes, list, remove };

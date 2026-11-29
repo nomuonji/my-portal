@@ -72,6 +72,18 @@ test('scoped write key, duplicate merge, cross-user isolation and revocation', a
     assert.equal(downgrade.verification.storedLengthUtf16,long.length);
     assert.equal(memory.get(records[0][0]).text,long);
     assert.equal(memory.get(records[0][0]).provenance.completeness,'note-tweet-response');
+    const batch=await store.captureBatch(token,[{...post,source:'bookmarks',text:'preview',truncated:true},{...post,postId:'888',text:'new body'},{...post,postId:'bad'},{...post,postId:'888'}]);
+    assert.equal(batch.results.length,4);
+    assert.equal(batch.results[0].duplicate,true);
+    assert.equal(batch.results[0].verification.submittedTextMatches,false);
+    assert.equal(batch.results[1].duplicate,false);
+    assert.equal(batch.results[1].postId,'888');
+    assert.equal(batch.results[2].status,400);
+    assert.equal(batch.results[3].status,400);
+    assert.equal(memory.get(records[0][0]).text,long);
+    await assert.rejects(store.captureBatch(token+'a',[post]),{status:401});
+    await assert.rejects(store.captureBatch(token,Array(21).fill(post)),{status:400});
+    await store.remove('owner-a','888');
     const other = await store.issue('owner-b');
     await store.capture(other.token,post);
     assert.equal([...memory.keys()].filter(k=>k.startsWith('x_saved_posts_')).length,2);
