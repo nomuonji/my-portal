@@ -48,7 +48,7 @@ function context(raw) {
   }
   const reply=clean(r.replyContext,1000);if(reply)out.replyContext=reply;
   const thread=clean(r.threadContext,1000);if(thread)out.threadContext=thread;
-  const missing=uniqueStrings(r.missing,20,80);if(missing.length)out.missing=missing;
+  if(Array.isArray(r.missing))out.missing=uniqueStrings(r.missing,20,80);
   return out;
 }
 function mergeContext(previous,next){
@@ -63,7 +63,7 @@ function mergeContext(previous,next){
 }
 function metricHistory(previous,metrics,source,now){
   const history=Array.isArray(previous)?previous.slice(-99):[];
-  if(!Object.keys(metrics).length)return history;
+  if(!Object.keys(metrics).length)return Array.isArray(previous)?previous.slice(-100):[];
   return [...history,{observedAt:now,source,metrics}];
 }
 
