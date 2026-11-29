@@ -45,10 +45,6 @@ const ideaCreateProperties = {
 };
 
 const { TOOLS } = require('./agentIdeasToolSchemas');
-function sha256(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
@@ -77,7 +73,7 @@ function sign(kind, claims = {}) {
 function verifySigned(value, expectedKind) {
   const [body, signature] = String(value || '').split('.');
   if (!body || !signature) return null;
-  if (!authConfig.configuredSigningKey()) return null;
+  if (!authConfig.oauthConfigured()) return null;
   const expected = createHmac('sha256', signingKey()).update(body).digest('base64url');
   if (!safeEqual(expected, signature)) return null;
   try {
