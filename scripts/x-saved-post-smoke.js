@@ -8,6 +8,12 @@ test('canonical URL, displayed metrics, and partial marker',()=> {
  assert.equal(p.truncated,true);
  assert.deepEqual(p.metrics,{likes:'1.2万'});
 });
+test('long Unicode body and source metadata, no silent clipping',()=>{
+ const text='😀'.repeat(25000);
+ const p=normalize({...post,text,provenance:{textSourceField:'note_tweet.note_tweet_results.result.text',operation:'Bookmarks'},context:{quote:{postId:'456',handle:'other',text,provenance:{textSourceField:'note_tweet.note_tweet_results.result.text'}}}});
+ assert.equal(p.text,text);assert.equal(p.provenance.textLengthCodePoints,25000);assert.equal(p.context.quote.text,text);
+ assert.throws(()=>normalize({...post,text:text+'a'}));
+});
 test('rejects invalid ID, author, source and empty content',()=> {
  for(const patch of [{postId:'../x'},{handle:'evil.com'},{source:'home'},{text:''}]) assert.throws(()=>normalize({...post,...patch}));
 });
@@ -56,6 +62,11 @@ test('scoped write key, duplicate merge, cross-user isolation and revocation', a
     assert.equal(hydrated.handle,'example');assert.equal(hydrated.text,'complete body');assert.equal(hydrated.archiveLikes.text,'archive body');
     await assert.rejects(store.importLikes('owner-a',[{postId:'invalid',text:'bad'}],'2026-09-23T10:04:49Z'),{status:400});
     await store.remove('owner-a','789');await store.remove('owner-a','999');
+    const long='long response '.repeat(100);
+    await store.capture(token,{...post,text:long,provenance:{textSourceField:'note_tweet.note_tweet_results.result.text',operation:'Bookmarks'}});
+    await store.capture(token,{...post,text:'short',truncated:false});
+    assert.equal(memory.get(records[0][0]).text,long);
+    assert.equal(memory.get(records[0][0]).provenance.completeness,'note-tweet-response');
     const other = await store.issue('owner-b');
     await store.capture(other.token,post);
     assert.equal([...memory.keys()].filter(k=>k.startsWith('x_saved_posts_')).length,2);

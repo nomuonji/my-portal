@@ -24,7 +24,7 @@ function mediaDetails(values) {
     const url=safeUrl(v.url,'pbs.twimg.com',/^\/(media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//);
     const videoUrl=safeUrl(v.videoUrl,'video.twimg.com',/^\//);
     if(!url&&!videoUrl)return [];
-    return [{type,...(url?{url}:{}),...(videoUrl?{videoUrl}:{}),...(clean(v.alt,1000)?{alt:clean(v.alt,1000)}:{})}];
+    return [{type,...(url?{url}:{}),...(videoUrl?{videoUrl}:{}),...(clean(v.alt,1000)?{alt:clean(v.alt,1000)}:{}),...(numericId(v.mediaId)?{mediaId:v.mediaId}:{}),...Object.fromEntries(['width','height','durationMs'].filter(k=>Number.isSafeInteger(v[k])&&v[k]>=0).map(k=>[k,v[k]])),...(Array.isArray(v.videoVariants)?{videoVariants:v.videoVariants.slice(0,10).map(raw=>({contentType:clean(raw?.contentType,100),...(Number.isSafeInteger(raw?.bitrate)&&raw.bitrate>=0?{bitrate:raw.bitrate}:{})}))}:{})}];
   });
 }
 function context(raw) {
@@ -34,6 +34,9 @@ function context(raw) {
   const avatar=safeUrl(a.avatarUrl,'pbs.twimg.com',/^\/profile_images\//);
   if(avatar)author.avatarUrl=avatar;
   if(typeof a.verified==='boolean')author.verified=a.verified;
+  if(numericId(a.userId))author.userId=a.userId;
+  if(clean(a.bio,4000))author.bio=clean(a.bio,4000);
+  for(const k of ['followersCount','followingCount'])if(Number.isSafeInteger(a[k])&&a[k]>=0)author[k]=a[k];
   if(Object.keys(author).length)out.author=author;
   const links=(Array.isArray(r.links)?r.links:[]).slice(0,30).flatMap(raw=>{
     const v=obj(raw),url=safeUrl(v.url);
@@ -43,9 +46,11 @@ function context(raw) {
   for(const k of ['hashtags','mentions','replyTo']){const v=uniqueStrings(r[k],30,100);if(v.length)out[k]=v;}
   const media=mediaDetails(r.mediaDetails);if(media.length)out.mediaDetails=media;
   if(typeof q.postId==='string'&&/^\d{1,24}$/.test(q.postId)&&typeof q.handle==='string'&&/^[A-Za-z0-9_]{1,15}$/.test(q.handle)){
-    out.quote={postId:q.postId,handle:q.handle,url:'https://x.com/'+q.handle+'/status/'+q.postId,text:clean(q.text,6000),truncated:q.truncated===true,mediaDetails:mediaDetails(q.mediaDetails)};
+    out.quote={postId:q.postId,handle:q.handle,url:'https://x.com/'+q.handle+'/status/'+q.postId,text:bodyText(typeof q.text==='string'?q.text:''),truncated:q.truncated===true,mediaDetails:mediaDetails(q.mediaDetails),provenance:provenance(q.provenance,typeof q.text==='string'?q.text:'',q.truncated===true)};
     const at=clean(q.postedAt,100);if(Number.isFinite(Date.parse(at)))out.quote.postedAt=new Date(at).toISOString();
   }
+  if(numericId(r.replyToPostId))out.replyToPostId=r.replyToPostId;
+  if(clean(r.language,20))out.language=clean(r.language,20);
   const reply=clean(r.replyContext,1000);if(reply)out.replyContext=reply;
   const thread=clean(r.threadContext,1000);if(thread)out.threadContext=thread;
   if(Array.isArray(r.missing))out.missing=uniqueStrings(r.missing,20,80);
@@ -56,7 +61,7 @@ function mergeContext(previous,next){
   if(old.author||n.author)merged.author={...old.author,...n.author};
   if(old.quote&&n.quote&&old.quote.postId===n.quote.postId){
     merged.quote={...old.quote,...n.quote};
-    if(!old.quote.truncated&&(n.quote.truncated||!n.quote.text)){merged.quote.text=old.quote.text;merged.quote.truncated=false;}
+    preserveBody(old.quote,merged.quote);
     if(!n.quote.mediaDetails.length)merged.quote.mediaDetails=old.quote.mediaDetails||[];
   }
   return merged;
@@ -67,6 +72,27 @@ function metricHistory(previous,metrics,source,now){
   return [...history,{observedAt:now,source,metrics}];
 }
 
+
+const MAX_TEXT=50000;
+function bodyText(v){if(typeof v!=='string'||v.length>MAX_TEXT||Array.from(v).length>25000)invalid('Invalid or oversized post text');return v;}
+function provenance(raw,text,truncated){
+  const r=obj(raw);
+  const field=['note_tweet.note_tweet_results.result.text','legacy.full_text','dom'].includes(r.textSourceField)?r.textSourceField:'dom';
+  const observedAt=typeof r.observedAt==='string'&&Number.isFinite(Date.parse(r.observedAt))?new Date(r.observedAt).toISOString():null;
+  return {textSourceField:field,textLengthUtf16:text.length,textLengthCodePoints:Array.from(text).length,completeness:field.startsWith('note_tweet')?'note-tweet-response':field==='legacy.full_text'?'legacy-response-unverified':truncated?'preview':'dom-unverified',...(observedAt?{observedAt}:{}),...(['Bookmarks','Likes'].includes(r.operation)?{operation:r.operation}:{})};
+}
+function textRank(p){const k=p?.provenance?.completeness;return k==='note-tweet-response'?4:k==='legacy-response-unverified'?2:k==='dom-unverified'?2:p?.textStatus==='archive-unverified'?1:p?.truncated?0:p?.text?2:0;}
+function preserveBody(previous,fields){
+  if(!previous?.text)return;
+  const a=textRank(previous),b=textRank(fields);
+  if(!fields.text||a>b||(a===b&&previous.text.length>fields.text.length)){
+    fields.text=previous.text;fields.truncated=previous.truncated;
+    fields.textStatus=previous.textStatus||(!previous.truncated?'captured':'preview');
+    if(previous.provenance)fields.provenance=previous.provenance;else delete fields.provenance;
+  }
+}
+const numericId=v=>typeof v==='string'&&/^\d{1,24}$/.test(v)?v:'';
+
 function normalize(raw) {
   if (!raw || typeof raw !== 'object') invalid('Invalid post');
   const id = raw.postId;
@@ -74,8 +100,7 @@ function normalize(raw) {
   if (!['likes','bookmarks'].includes(raw.source)) invalid('Invalid source');
   const handle = raw.handle;
   if (typeof handle !== 'string' || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) invalid('Invalid author');
-  if (typeof raw.text !== 'string' || raw.text.length > 20000) invalid('Invalid text');
-  const text = raw.text.trim();
+  const text = bodyText(raw.text);
   const media = Array.isArray(raw.media) ? [...new Set(raw.media.filter(u => {
     if (typeof u !== 'string' || u.length > 2000) return false;
     try { const p = new URL(u); return p.protocol === 'https:' && p.hostname === 'pbs.twimg.com' && !p.username && !p.password && !p.port && /^\/(media|ext_tw_video_thumb|amplify_video_thumb)\//.test(p.pathname); } catch { return false; }
@@ -87,7 +112,7 @@ function normalize(raw) {
     const v = raw.metrics?.[k];
     if (typeof v === 'string' && v.length <= 80 && v.trim()) metrics[k] = v.trim();
   }
-  return { postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, context:context(raw.context), source:raw.source };
+  return { postId:id, handle, url:'https://x.com/'+handle+'/status/'+id, text, media, postedAt, metrics, truncated:raw.truncated === true, provenance:provenance(raw.provenance,text,raw.truncated===true), context:context(raw.context), source:raw.source };
 }
 async function issue(uid) {
   const owner = ownerId(uid);
@@ -115,17 +140,14 @@ async function capture(token, raw) {
     const { source, ...fields } = post;
     const now = new Date().toISOString();
     // A collapsed preview must not overwrite a previously captured complete body.
-    if (previous && !previous.truncated && (fields.truncated || !fields.text)) {
-      fields.text = previous.text;
-      fields.truncated = false;
-    }
+    fields.textStatus=fields.truncated?'preview':'captured';
+    preserveBody(previous,fields);
     if (previous && !fields.media.length) fields.media = previous.media || [];
     if (previous && !fields.postedAt) fields.postedAt = previous.postedAt || null;
     fields.context=mergeContext(previous?.context,fields.context);
     if(previous?.archiveLikes)fields.archiveLikes=previous.archiveLikes;
-    if(previous?.textStatus==='archive-unverified' && fields.truncated && previous.text.length>fields.text.length){fields.text=previous.text;fields.textStatus='archive-unverified';}
-    else fields.textStatus=fields.truncated?'preview':'captured';
-    tx.set(ref, { ...fields, metricHistory:metricHistory(previous?.metricHistory,post.metrics,source,now), metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
+
+    tx.set(ref, { ...fields, metricHistory:metricHistory(previous?.metricHistory,post.metrics,source,post.provenance.observedAt||now), metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
     return { ok:true, postId:post.postId, duplicate:Boolean(previous) };
   });
 }

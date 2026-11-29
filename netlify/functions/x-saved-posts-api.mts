@@ -16,9 +16,9 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store" } });
 }
 async function bodyOf(request: Request) {
-  if (Number(request.headers.get("content-length")) > 96000) throw Object.assign(new Error("Payload too large"), {status:413});
+  if (Number(request.headers.get("content-length")) > 384000) throw Object.assign(new Error("Payload too large"), {status:413});
   const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > 96000) throw Object.assign(new Error("Payload too large"), {status:413});
+  if (new TextEncoder().encode(raw).length > 384000) throw Object.assign(new Error("Payload too large"), {status:413});
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON"), {status:400}); }
 }
 export default async (request: Request) => {
