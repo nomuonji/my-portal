@@ -148,7 +148,17 @@ async function capture(token, raw) {
     if(previous?.archiveLikes)fields.archiveLikes=previous.archiveLikes;
 
     tx.set(ref, { ...fields, metricHistory:metricHistory(previous?.metricHistory,post.metrics,source,post.provenance.observedAt||now), metrics:{ ...previous?.metrics, ...fields.metrics }, sources:{ ...previous?.sources, [source]:true }, firstSavedAt:previous?.firstSavedAt || now, savedAt:now });
-    return { ok:true, postId:post.postId, duplicate:Boolean(previous) };
+    return { ok:true, postId:post.postId, duplicate:Boolean(previous), verification:{
+      version:1, source, textSourceField:fields.provenance?.textSourceField||null,
+      completeness:fields.provenance?.completeness||fields.textStatus||null,
+      storedLengthUtf16:fields.text.length, storedLengthCodePoints:Array.from(fields.text).length,
+      submittedTextMatches:fields.text===post.text,
+      quoteId:fields.context.quote?.postId||null,
+      quoteLengthUtf16:fields.context.quote?.text?.length??null,
+      quoteTextSourceField:fields.context.quote?.provenance?.textSourceField||null,
+      metricFields:Object.keys(post.metrics), hasAuthorId:Boolean(fields.context.author?.userId),
+      mediaCount:fields.context.mediaDetails?.length||0
+    } };
   });
 }
 async function importLikes(uid, raw, archiveCapturedAt) {
