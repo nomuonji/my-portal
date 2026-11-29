@@ -1,0 +1,22 @@
+name: X saved posts smoke
+on:
+  pull_request:
+    paths:
+      - 'functions/xSavedPostStore.js'
+      - 'netlify/functions/x-saved-posts-api.mts'
+      - 'scripts/x-saved-post-smoke.js'
+      - 'src/components/SavedXPosts.js'
+      - '.github/workflows/x-saved-post-ci.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check functions/xSavedPostStore.js
+      - run: node --experimental-strip-types --check netlify/functions/x-saved-posts-api.mts
+      - run: node --test scripts/x-saved-post-smoke.js
