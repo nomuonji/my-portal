@@ -4,6 +4,10 @@ on:
     paths:
       - 'functions/xSavedPostStore.js'
       - 'functions/xResearchMcp.js'
+      - 'functions/mcpAuthConfig.js'
+      - 'functions/agentIdeasMcp.js'
+      - 'netlify/functions/board-capture-api.mts'
+      - 'scripts/mcp-auth-config-smoke.js'
       - 'netlify/functions/mcp.mts'
       - 'scripts/x-research-mcp-smoke.js'
       - 'netlify/functions/x-saved-posts-api.mts'
@@ -24,4 +28,7 @@ jobs:
       - run: node --experimental-strip-types --check netlify/functions/x-saved-posts-api.mts
       - run: node --check functions/xResearchMcp.js
       - run: node --experimental-strip-types --check netlify/functions/mcp.mts
-      - run: node --test scripts/x-saved-post-smoke.js scripts/x-research-mcp-smoke.js
+      - run: node --check functions/mcpAuthConfig.js
+      - run: node --check functions/agentIdeasMcp.js
+      - run: node --experimental-strip-types --check netlify/functions/board-capture-api.mts
+      - run: node --test scripts/x-saved-post-smoke.js scripts/x-research-mcp-smoke.js scripts/mcp-auth-config-smoke.js
