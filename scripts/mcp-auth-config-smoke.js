@@ -1,0 +1,40 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createHash,randomBytes}=require('node:crypto');
+const {createAuthConfig}=require('../functions/mcpAuthConfig');
+const digest=value=>createHash('sha256').update(value).digest('hex');
+
+test('empty or malformed environment never authenticates or signs',()=>{
+  const env={};const auth=createAuthConfig(name=>env[name]);
+  assert.equal(auth.sameAccessKey(''),false);
+  assert.equal(auth.sameAccessKey('test'),false);
+  assert.equal(auth.oauthConfigured(),false);
+  assert.throws(auth.signingKey,/not configured/);
+  env.AGENT_IDEAS_MCP_ACCESS_KEY_HASH='invalid';
+  env.AGENT_IDEAS_MCP_SIGNING_KEY=randomBytes(48).toString('hex');
+  assert.equal(auth.sameAccessKey('test'),false);
+  assert.equal(auth.oauthConfigured(),false);
+});
+test('configured access key works independently of signing-key rotation',()=>{
+  const original=randomBytes(32).toString('hex');
+  const env={AGENT_IDEAS_MCP_ACCESS_KEY_HASH:digest(original)};
+  const auth=createAuthConfig(name=>env[name]);
+  assert.equal(auth.sameAccessKey(original),true);
+  assert.equal(auth.sameAccessKey(original+'x'),false);
+  assert.equal(auth.sameAccessKey(env.AGENT_IDEAS_MCP_ACCESS_KEY_HASH),false);
+  assert.equal(auth.oauthConfigured(),false);
+  env.AGENT_IDEAS_MCP_SIGNING_KEY=env.AGENT_IDEAS_MCP_ACCESS_KEY_HASH;
+  assert.throws(auth.signingKey,/not configured/);
+  assert.equal(auth.oauthConfigured(),false);
+  env.AGENT_IDEAS_MCP_SIGNING_KEY='too-short';
+  assert.throws(auth.signingKey,/not configured/);
+  env.AGENT_IDEAS_MCP_SIGNING_KEY=randomBytes(48).toString('hex');
+  assert.equal(auth.oauthConfigured(),true);
+  const previous=auth.signingKey();
+  env.AGENT_IDEAS_MCP_SIGNING_KEY=randomBytes(48).toString('hex');
+  assert.notEqual(auth.signingKey(),previous);
+  assert.equal(auth.sameAccessKey(original),true);
+  delete env.AGENT_IDEAS_MCP_ACCESS_KEY_HASH;
+  assert.equal(auth.sameAccessKey(original),false);
+  assert.equal(auth.oauthConfigured(),false);
+});
