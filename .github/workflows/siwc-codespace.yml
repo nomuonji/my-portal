@@ -10,8 +10,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   drain:
+    if: ${{ github.repository == 'nomuonji/my-portal' && github.run_attempt == 1 }}
+    environment: siwc-codespace
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 16
     env:
       SPACE: super-duper-waddle-r6jpx4r676jcx6jx
       GH_PROMPT_DISABLED: '1'
@@ -27,41 +29,69 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "::error::Configure SIWC_CODESPACE_TOKEN first"; exit 1; }
-          jq -e '.protocol == "siwc-codespace-v1" and .freeOnlyConfirmed == true and .action == "drain" and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
+          test -n "$GH_TOKEN" || { echo "::error::Configure SIWC_CODESPACE_TOKEN in the protected siwc-codespace environment"; exit 1; }
+          jq -e '.protocol == "siwc-codespace-v1" and .freeOnlyConfirmed == true and (.action == "drain" or .action == "probe") and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
+          action="$(jq -r .action .siwc/request.json)"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
           data="$(gh api "user/codespaces/$SPACE")"
           jq -e --arg space "$SPACE" '.name == $space and .repository.full_name == "nomuonji/my-portal" and .owner.login == "nomuonji"' <<<"$data" >/dev/null
           state="$(jq -r .state <<<"$data")"
           case "$state" in
-            Available|Shutdown|Starting) ;;
-            *) echo "::error::Unexpected Codespace state: $state"; exit 1;;
+            Available|Shutdown) ;;
+            *) echo "::error::Unexpected Codespace state; no takeover"; exit 1;;
           esac
           echo "verified=true" >> "$GITHUB_OUTPUT"
           if [[ "$state" == "Shutdown" ]]; then echo "was_stopped=true" >> "$GITHUB_OUTPUT"; fi
           echo "Verified dedicated Codespace; initial state $state"
-      - name: Start Codespace and run bounded queue
+      - name: Start Codespace and run bounded SSH command
         id: execute
         env:
           GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
+          MODE: ${{ steps.preflight.outputs.action }}
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: 11
         run: |
           set -euo pipefail
+          [[ "$MODE" == "probe" || "$MODE" == "drain" ]]
           state="$(gh api "user/codespaces/$SPACE" --jq .state)"
           if [[ "$state" == "Shutdown" ]]; then
             gh api -X POST "user/codespaces/$SPACE/start" --silent
           fi
-          # Fresh SSH key for this hosted runner only. Never transfer OAuth credentials.
-          mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
-          ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
-          # GitHub CLI creates the authorized Codespace SSH relay, not a public port.
-          # Preserve the actual SSH status and only grant cleanup ownership after the remote lock is acquired.
+          for i in {1..30}; do
+            state="$(gh api "user/codespaces/$SPACE" --jq .state)"
+            [[ "$state" == "Available" ]] && break
+            sleep 4
+          done
+          [[ "$state" == "Available" ]] || { echo "::error::Codespace did not become available"; exit 1; }
+          echo "CODESPACE AVAILABLE"
+          # An ephemeral key pair, never the owner's existing SSH key.
+          keydir="$(mktemp -d "$RUNNER_TEMP/siwc-ssh.XXXXXX")"
+          trap 'rm -rf -- "$keydir"' EXIT
+          chmod 700 "$keydir"
+          ssh-keygen -q -t ed25519 -N '' -f "$keydir/id_ed25519"
+          # gh establishes the authenticated relay and registers the selected public key.
+          # Keep raw remote logs (including model usage IDs) out of public Actions logs.
+          umask 077
+          log="$keydir/remote.log"
           set +e
-          timeout --signal=TERM --kill-after=20s 8m gh codespace ssh -c "$SPACE" -- -i "$HOME/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -T 'bash -s' < .siwc/remote-drain.sh | tee "$RUNNER_TEMP/siwc-drain.log"
-          result=("${PIPESTATUS[@]}")
+          timeout --signal=TERM --kill-after=20s 8m gh codespace ssh -c "$SPACE" -- -i "$keydir/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -T "bash -s -- $MODE" < .siwc/remote-drain.sh >"$log" 2>&1
+          result=$?
           set -e
-          if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$RUNNER_TEMP/siwc-drain.log"; then echo "owns_worker=true" >> "$GITHUB_OUTPUT"; fi
-          if [[ "${result[0]}" != 0 || "${result[1]}" != 0 ]]; then exit 1; fi
+          if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$log"; then
+            echo "owns_worker=true" >> "$GITHUB_OUTPUT"
+            echo "SSH CONTROLLER READY"
+          fi
+          if [[ "$result" != 0 ]]; then
+            echo "::error::Remote command failed (exit $result); no automatic retry; inspect My Portal queue"
+            exit 1
+          fi
+          if [[ "$MODE" == "probe" ]]; then
+            grep -Fxq "PROBE_OK: SSH, existing runner and drain installation verified; no model call" "$log"
+            echo "PROBE_OK: remote update succeeded; no LLM call"
+          else
+            grep -Fxq "QUEUE DRAINED: no queued requests; exiting worker." "$log"
+            echo "QUEUE DRAINED"
+          fi
       - name: Stop Codespace and verify shutdown (also after errors)
         if: ${{ always() && steps.preflight.outputs.verified == 'true' && (steps.preflight.outputs.was_stopped == 'true' || steps.execute.outputs.owns_worker == 'true') }}
         env:
