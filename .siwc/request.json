@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-native-utterance-20261130-v2"
+  "requestId": "owner-reviewed-invalid-arm-46416965309"
 }
