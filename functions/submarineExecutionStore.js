@@ -8,6 +8,8 @@ const outputStore = require('./outputStore');
 const DB_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const COLLECTIONS = { heads: 'submarineVariantHeads', versions: 'submarineVariantVersions', runs: 'submarineExecutions', locks: 'submarineExecutionLocks', budgets: 'submarineExecutionBudgets' };
 const AMD_URL = 'https://api.tokenlab.amd.com/v1/chat/completions';
+// Explicitly scoped to text models confirmed in the authenticated AMD catalog on 2026-11-30.
+const AMD_COMPARISON_MODELS = Object.freeze(['DeepSeek-V4.1-Flash','DeepSeek-V4-Flash','Qwen3.8-27B','Gemma-4-31B-IT']);
 const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const now = () => new Date().toISOString();
 const requireText = (value, max, name) => {
@@ -37,7 +39,7 @@ function providerConfig() {
 }
 function publicConfig() {
   const { enabled, configured, model, dailyCallLimit } = providerConfig();
-  return { provider: 'amd', enabled, configured, model, dailyCallLimit, dailyLimitMode: configured ? (dailyCallLimit === null ? 'unlimited' : 'capped') : 'unconfigured', maxOutputTokens: 2048, toolMode: 'supplied_public_sources_only', autoRetry: false };
+  return { provider: 'amd', enabled, configured, model, dailyCallLimit, dailyLimitMode: configured ? (dailyCallLimit === null ? 'unlimited' : 'capped') : 'unconfigured', maxOutputTokens: 2048, comparisonModels: AMD_COMPARISON_MODELS, toolMode: 'supplied_public_sources_only', autoRetry: false };
 }
 function normalizeVariant(input) {
   const submarineId = slug(input.submarineId, 'submarineId');
@@ -151,12 +153,19 @@ function createStore(options = {}) {
     const submarineId = slug(input.submarineId,'submarineId');
     const versionId = documentId(input.versionId,'versionId');
     const task = requireText(input.task,5000,'ordinary production task');
-    const sources = sourcePacket(input.sources);
+    const sourceFree = engine === 'amd' && input.sourceFree === true;
+    if (sourceFree && (!Array.isArray(input.sources) || input.sources.length !== 0)) throw new Error('sourceFree requires an empty sources array');
+    const sources = sourceFree ? [] : sourcePacket(input.sources);
     const requestKey = requireText(input.requestKey,160,'idempotency requestKey');
     const cfg = engine === 'amd' ? config() : null;
     if (engine === 'amd' && (!cfg?.configured || input.confirmExternalProcessing !== true)) throw new Error('AMD disabled/unconfigured or external processing not confirmed');
+    const requestedModel = engine === 'amd' ? (input.model ?? cfg.model) : null;
+    if (engine === 'amd' && requestedModel !== cfg.model && !AMD_COMPARISON_MODELS.includes(requestedModel)) throw new Error('model not in AMD comparison allowlist');
+    const maxOutputTokens = input.maxOutputTokens ?? 2048;
+    if (engine === 'amd' && (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 128 || maxOutputTokens > 2048)) throw new Error('maxOutputTokens must be an integer from 128 to 2048');
     const id = sha([submarineId,requestKey]);
-    const requestHash = sha({submarineId,versionId,task,sources,engine,model:cfg?.model||null});
+    // Preserve old default request hashes; nondefault budgets form a distinct experimental condition.
+    const requestHash = sha({submarineId,versionId,task,sources,engine,model:requestedModel,...(engine==='amd'&&maxOutputTokens!==2048?{maxOutputTokens}:{}),...(sourceFree?{sourceFree:true}:{})});
     const runRef = ref(COLLECTIONS.runs,id), lockRef = ref(COLLECTIONS.locks,submarineId);
     const day = new Date().toISOString().slice(0,10), budgetRef = ref(COLLECTIONS.budgets,'amd__'+day);
     const token = randomUUID();
@@ -181,7 +190,7 @@ function createStore(options = {}) {
       if (history.docs.filter(d=>{const r=d.data();return ['completed','partial'].includes(r.status)&&r.harvestStatus==='unreviewed';}).length >= 48) throw new Error('unharvested prototype cap reached (48)');
       if (engine === 'amd' && cfg.dailyCallLimit !== null && (budget?.calls || 0) >= cfg.dailyCallLimit) throw new Error('AMD daily call cap reached');
       if (stale?.status === 'running') tx.set(ref(COLLECTIONS.runs,stale.id),{...stale,status:'abandoned',finishedAt:now(),error:'lease expired; no automatic retry'});
-      const run = {id,submarineId,baseId:variant.baseId,versionId,variantKey:variant.variantKey,variantFingerprint:variant.fingerprint,requestKey,requestHash,task,sources,engine,requestedModel:cfg?.model||null,status:'running',createdAt:now(),leaseTokenHash:sha(token),harvestStatus:'unreviewed',researchOnly:true,limitations:['source excerpts supplied by caller; not independently retrieved by engine','no browsing or tool execution','internal exploratory result, not a human verdict or production approval']};
+      const run = {id,submarineId,baseId:variant.baseId,versionId,variantKey:variant.variantKey,variantFingerprint:variant.fingerprint,requestKey,requestHash,task,sources,engine,requestedModel,...(engine==='amd'?{maxOutputTokens,sourceFree}:{}),status:'running',createdAt:now(),leaseTokenHash:sha(token),harvestStatus:'unreviewed',researchOnly:true,limitations:[sourceFree?'explicit source-free research control; no public corpus supplied':'source excerpts supplied by caller; not independently retrieved by engine','no browsing or tool execution','internal exploratory result, not a human verdict or production approval']};
       tx.set(runRef,run);
       tx.set(lockRef,{runId:id,tokenHash:sha(token),expiresAt:new Date(Date.now()+(engine==='amd'?120000:1800000)).toISOString()});
       if (engine==='amd') tx.set(budgetRef,{day,calls:(budget?.calls||0)+1,updatedAt:now()});
@@ -238,7 +247,7 @@ function createStore(options = {}) {
     try {
       const messages=executionInput(variant,run);
       const cfg=config();
-      const response=await fetcher(AMD_URL,{method:'POST',headers:{Authorization:'Bearer '+cfg.key,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(22000),body:JSON.stringify({model:run.requestedModel,messages:[{role:'system',content:messages.system},{role:'user',content:messages.user}],max_tokens:2048,stream:false})});
+      const response=await fetcher(AMD_URL,{method:'POST',headers:{Authorization:'Bearer '+cfg.key,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(22000),body:JSON.stringify({model:run.requestedModel,messages:[{role:'system',content:messages.system},{role:'user',content:messages.user}],max_tokens:run.maxOutputTokens??2048,stream:false})});
       if (!response.ok) throw new Error('AMD HTTP '+response.status);
       const data=await response.json();
       const choice=data.choices?.[0];
@@ -249,7 +258,8 @@ function createStore(options = {}) {
     } catch(error) {
       // Never store response bodies, credentials, fetch configuration, or raw exception dumps.
       const msg=String(error?.message||'');
-      patch={status:'failed',error:/^(AMD HTTP \d+|provider returned no usable text)$/.test(msg)?msg:'AMD transport/timeout/invalid response; no automatic retry'};
+      const safeError = /^(AMD HTTP \d+|provider returned no usable text)$/.test(msg) ? msg : error?.name==='TimeoutError'||error?.name==='AbortError' ? 'AMD request timeout; no automatic retry' : error?.name==='SyntaxError' ? 'AMD invalid JSON response; no automatic retry' : 'AMD transport/invalid response; no automatic retry';
+      patch={status:'failed',error:safeError};
     }
     return {run:await finish(run.id,token,patch,'amd'),replayed:false};
   }
