@@ -5,7 +5,36 @@ mode="${1:-}"
 [[ "$mode" == "probe" || "$mode" == "drain" ]] || { echo "INVALID_MODE"; exit 1; }
 export PATH="$PATH:/usr/local/bin"
 root="$HOME/.local/share/my-portal-siwc"
-[[ "${CODESPACES:-}" == "true" && "${CODESPACE_NAME:-}" == "super-duper-waddle-r6jpx4r676jcx6jx" ]] || { echo "Wrong execution environment"; exit 1; }
+# Non-interactive Codespaces SSH can omit provider environment variables.
+# Recover only the identity fields from the provider's local metadata, never from
+# the expected name passed by the caller. Do not source or log the full file.
+verified_name="$(python3 - <<'PY'
+import os,json,sys
+from pathlib import Path
+expected='super-duper-waddle-r6jpx4r676jcx6jx'
+name=os.environ.get('CODESPACE_NAME','')
+flag=os.environ.get('CODESPACES','')
+if name and name!=expected or flag and flag!='true':
+    sys.exit('Wrong execution environment: conflicting identity')
+if not name or not flag:
+    try:
+        data=json.loads(Path('/workspaces/.codespaces/shared/environment-variables.json').read_text(encoding='utf-8'))
+        stored=data.get('CODESPACE_NAME')
+        stored_flag=data.get('CODESPACES')
+    except (OSError,ValueError,TypeError,AttributeError):
+        sys.exit('Wrong execution environment: provider metadata unavailable')
+    if stored!=expected or stored_flag not in (None,'true',True):
+        sys.exit('Wrong execution environment: provider metadata mismatch')
+    name=stored
+if name!=expected:
+    sys.exit('Wrong execution environment: target mismatch')
+print(name)
+PY
+)"
+# The authenticated API/SSH target and provider identity have been checked.
+# Normalize the missing variables for the already installed local worker.
+export CODESPACE_NAME="$verified_name" CODESPACES=true
+echo 'CODESPACE IDENTITY VERIFIED'
 [[ -f "$root/runner.mjs" && -f "$root/session.enc" && -f "$root/host.enc" ]] || { echo "Runner/authentication not installed"; exit 1; }
 exec 9>"$root/remote-controller.lock"
 flock -n 9 || { echo "Another controller owns this worker"; exit 1; }
