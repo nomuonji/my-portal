@@ -30,12 +30,16 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::Configure SIWC_CODESPACE_TOKEN in the protected siwc-codespace environment"; exit 1; }
-          jq -e '.protocol == "siwc-codespace-v1" and .freeOnlyConfirmed == true and (.action == "drain" or .action == "probe") and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
+          jq -e '.protocol == "siwc-codespace-v1" and (.action == "auth-check" or (.freeOnlyConfirmed == true and (.action == "drain" or .action == "probe"))) and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
           action="$(jq -r .action .siwc/request.json)"
           echo "action=$action" >> "$GITHUB_OUTPUT"
           data="$(gh api "user/codespaces/$SPACE")"
           jq -e --arg space "$SPACE" '.name == $space and .repository.full_name == "nomuonji/my-portal" and .owner.login == "nomuonji"' <<<"$data" >/dev/null
           state="$(jq -r .state <<<"$data")"
+          if [[ "$action" == "auth-check" ]]; then
+            echo "AUTH_CHECK_OK: Codespace ownership verified; no start or stop requested; state=$state"
+            exit 0
+          fi
           case "$state" in
             Available|Shutdown) ;;
             *) echo "::error::Unexpected Codespace state; no takeover"; exit 1;;
@@ -44,6 +48,7 @@ jobs:
           if [[ "$state" == "Shutdown" ]]; then echo "was_stopped=true" >> "$GITHUB_OUTPUT"; fi
           echo "Verified dedicated Codespace; initial state $state"
       - name: Start Codespace and run bounded SSH command
+        if: ${{ steps.preflight.outputs.verified == 'true' }}
         id: execute
         env:
           GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
