@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
-  "freeOnlyConfirmed": true,
-  "requestId": "bounded-wave-offline-check-20261130-01"
+  "action": "auth-check",
+  "freeOnlyConfirmed": false,
+  "requestId": "dojo-receipt-auth-check-20261130-01"
 }
