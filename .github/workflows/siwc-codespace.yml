@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::Configure SIWC_CODESPACE_TOKEN in the protected siwc-codespace environment"; exit 1; }
-          jq -e '.protocol == "siwc-codespace-v1" and (.action == "auth-check" or (.freeOnlyConfirmed == true and (.action == "drain" or .action == "probe"))) and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
+          jq -e '.protocol == "siwc-codespace-v1" and (.action == "auth-check" or (.freeOnlyConfirmed == true and (.action == "drain" or .action == "probe" or (.action == "recover-reviewed-prepare" and .ownerReviewedIncident == "owner-reviewed-prepare-46379138779")))) and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
           action="$(jq -r .action .siwc/request.json)"
           echo "action=$action" >> "$GITHUB_OUTPUT"
           data="$(gh api "user/codespaces/$SPACE")"
@@ -48,6 +48,7 @@ jobs:
             if [[ "$state" == "Shutdown" ]]; then echo "already_shutdown=true" >> "$GITHUB_OUTPUT"; fi
             exit 0
           fi
+          if [[ "$action" == "recover-reviewed-prepare" && "$state" != "Shutdown" ]]; then echo "::error::Reviewed recovery requires verified stopped worker"; exit 1; fi
           case "$state" in
             Available|Shutdown) ;;
             *) echo "::error::Unexpected Codespace state; no takeover"; exit 1;;
@@ -65,7 +66,7 @@ jobs:
         timeout-minutes: 11
         run: |
           set -euo pipefail
-          [[ "$MODE" == "probe" || "$MODE" == "drain" ]]
+          [[ "$MODE" == "probe" || "$MODE" == "drain" || "$MODE" == "recover-reviewed-prepare" ]]
           state="$(gh api "user/codespaces/$SPACE" --jq .state)"
           if [[ "$state" == "Shutdown" ]]; then
             gh api -X POST "user/codespaces/$SPACE/start" --silent
@@ -91,6 +92,7 @@ jobs:
           result=$?
           set -e
           if grep -Fxq "SSH_TRANSPORT_OK" "$log"; then echo "SSH TRANSPORT OK"; fi
+          if grep -Fxq "OWNER REVIEWED PREPARATION RECOVERY VERIFIED" "$log"; then echo "OWNER REVIEWED PREPARATION RECOVERY VERIFIED"; fi
           if grep -Fxq "BOUNDED_WAVES_TEST_OK" "$log"; then echo "BOUNDED WAVES MOCK TEST PASSED"; fi
           if grep -Fxq "OPTIMIZED: bounded waves already installed" "$log"; then echo "BOUNDED WAVES ALREADY INSTALLED"; fi
           if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$log"; then
