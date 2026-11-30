@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "generation-e2e-yyFEo3aJ3sZqDRMsMxTP"
+  "requestId": "bounded-wave-offline-check-20261130-01"
 }
