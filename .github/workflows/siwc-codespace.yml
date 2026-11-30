@@ -1,0 +1,74 @@
+name: On-demand SIWC Codespace
+on:
+  push:
+    branches: [ops/siwc-codespace]
+    paths: ['.siwc/request.json']
+permissions:
+  contents: read
+concurrency:
+  group: siwc-codespace-single-worker
+  cancel-in-progress: false
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SPACE: super-duper-waddle-r6jpx4r676jcx6jx
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Check out dedicated operations branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify target and explicit free-only authorization
+        id: preflight
+        env:
+          GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Configure SIWC_CODESPACE_TOKEN first"; exit 1; }
+          jq -e '.protocol == "siwc-codespace-v1" and .freeOnlyConfirmed == true and .action == "drain" and (.requestId | type == "string" and length > 0)' .siwc/request.json >/dev/null
+          data="$(gh api "user/codespaces/$SPACE")"
+          jq -e --arg space "$SPACE" '.name == $space and .repository.full_name == "nomuonji/my-portal" and .owner.login == "nomuonji"' <<<"$data" >/dev/null
+          state="$(jq -r .state <<<"$data")"
+          case "$state" in
+            Available|Shutdown|Starting) ;;
+            *) echo "::error::Unexpected Codespace state: $state"; exit 1;;
+          esac
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+          echo "Verified dedicated Codespace; initial state $state"
+      - name: Start Codespace and run bounded queue
+        env:
+          GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          state="$(gh api "user/codespaces/$SPACE" --jq .state)"
+          if [[ "$state" == "Shutdown" ]]; then
+            gh api -X POST "user/codespaces/$SPACE/start" --silent
+          fi
+          # Fresh SSH key for this hosted runner only. Never transfer OAuth credentials.
+          mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
+          # GitHub CLI creates the authorized Codespace SSH relay, not a public port.
+          timeout --signal=TERM --kill-after=20s 8m gh codespace ssh -c "$SPACE" -- -i "$HOME/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -T 'bash -s' < .siwc/remote-drain.sh
+      - name: Stop Codespace and verify shutdown (also after errors)
+        if: ${{ always() && steps.preflight.outputs.verified == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          state="$(gh api "user/codespaces/$SPACE" --jq .state)"
+          if [[ "$state" != "Shutdown" && "$state" != "ShuttingDown" ]]; then
+            gh api -X POST "user/codespaces/$SPACE/stop" --silent
+          fi
+          for i in {1..24}; do
+            state="$(gh api "user/codespaces/$SPACE" --jq .state)"
+            if [[ "$state" == "Shutdown" ]]; then echo "CODESPACE SHUTDOWN VERIFIED"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::Shutdown not confirmed; check Codespaces UI"; exit 1
