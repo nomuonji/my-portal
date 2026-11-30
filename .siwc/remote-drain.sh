@@ -352,6 +352,129 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
 print('OPTIMIZED: exact reservation authority; ledger display window independent')
 PY
+# V6: owner authorized automatic recovery only for locally proven input rejection.
+# Keep durable guard for provider, authorization, prepare/record, timeout, and uncertain errors.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, re, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+marker='// SIWC_LOCAL_INPUT_RECOVERY_V6'
+if marker not in s:
+    def replace(old,new):
+        global s
+        if s.count(old)!=1: raise SystemExit('Runner version differs; local input recovery anchor not unique')
+        s=s.replace(old,new,1)
+    # Only locally thrown validation errors are eligible. Do not classify remote
+    # errors by their message, or infer safety from a failed queue alone.
+    for msg in ('Invalid immutable arm','Invalid public source packet'):
+        pattern=r"""fail\((['"])"""+re.escape(msg)+r"""\1\)"""
+        matches=list(re.finditer(pattern,s))
+        if len(matches)!=1: raise SystemExit('Runner version differs; local validation site not unique')
+        m=matches[0]
+        s=s[:m.start()]+'rejectLocalInput('+repr(msg)+')'+s[m.end():]
+    anchor='async function batch(session,model,dir,rl,portalKey,job=null){'
+    helper="""// SIWC_LOCAL_INPUT_RECOVERY_V6
+class LocalInputRejection extends Error {}
+function rejectLocalInput(message){throw new LocalInputRejection(message);}
+let localBeforeReservation=false;
+let localBatchRejection=null;
+let localTerminalRejection=null;
+export function localInputRejectionEligible(error,beforeReservation){
+  return beforeReservation===true&&error instanceof LocalInputRejection&&['Invalid immutable arm','Invalid public source packet'].includes(error.message);
+}
+export async function archiveLocalInputRejection(dir,guard,error,verifiedTerminal){
+  if(!verifiedTerminal||error!==verifiedTerminal)return false;
+  const fs=await import('node:fs/promises');
+  if((await fs.readdir(dir)).some(n=>/^pending-.*[.]enc$/.test(n)))return false;
+  const info=await fs.lstat(guard);
+  if(!info.isFile()||info.isSymbolicLink())return false;
+  const archive=guard+'.input-rejected-'+Date.now();
+  if(existsSync(archive))return false;
+  await fs.rename(guard,archive);
+  return true;
+}
+"""
+    replace(anchor,helper+anchor+'\n  localBeforeReservation=true;')
+    # The only Portal reservation call is the point of no automatic recovery,
+    # even if the call later fails before a response/lease is received.
+    pattern=r"""(?m)^([ \t]*)([^\n]*await\s+portal\(\s*['"]submarine_execution_prepare['"][^\n]*)$"""
+    matches=list(re.finditer(pattern,s))
+    if len(matches)!=1: raise SystemExit('Runner version differs; exact reservation call not recognized')
+    m=matches[0]
+    start=s.index(anchor)
+    if m.start()<start or 'await generate(' in s[start:m.start()] or 'await ensureSession(' in s[start:m.start()]:
+        raise SystemExit('Runner version differs; pre-inference boundary not verified')
+    s=s[:m.start()]+m.group(1)+'localBeforeReservation=false;\n'+m.group(0)+s[m.end():]
+    replace('const result=await executeBatch(session,model,dir,rl,portalKey,job);',"""localBeforeReservation=false;localBatchRejection=null;localTerminalRejection=null;
+      let result;
+      try{result=await executeBatch(session,model,dir,rl,portalKey,job);}
+      catch(error){if(localInputRejectionEligible(error,localBeforeReservation))localBatchRejection=error;throw error;}""")
+    replace('if(drain)throw new SafeError(message);break;',"""if(drain){
+        const terminal=new SafeError(message);
+        if(localBatchRejection&&message===localBatchRejection.message&&localBeforeReservation){
+          // Failed queue must be durably recorded and match the exact rejection.
+          // Any read error or conflicting state leaves the guard intact.
+          const reply=await portal('output_get',{id:next.id,includeVersions:false,includeFeedback:false});
+          const item=(reply?.structuredContent??reply)?.item;
+          const meta=item?.metadata;
+          if(item?.id===next.id&&item?.type==='siwc_skill_execution_request'&&meta?.protocol==='my-portal-siwc-v1'&&meta?.submarineId==='viral-post'&&meta?.worker==='siwc-local-v1'&&meta?.state==='failed'&&meta?.error===message)localTerminalRejection=terminal;
+        }
+        localBeforeReservation=false;localBatchRejection=null;
+        throw terminal;
+      }break;""")
+    replace("""      await serve(session,payload.model,dir,null,payload.portalKey,true,true);
+      unlinkSync(guard);""","""      try{
+        await serve(session,payload.model,dir,null,payload.portalKey,true,true);
+      }catch(error){
+        if(await archiveLocalInputRejection(dir,guard,error,localTerminalRejection))console.log('AUTO RECOVERED PRE-INFERENCE INPUT REJECTION');
+        throw error;
+      }
+      unlinkSync(guard);""")
+    fd,tmp=tempfile.mkstemp(prefix='runner-input-recovery-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        # Exercise actual imported guard archive with real filesystem state.
+        # Verify unknown errors, and unresolved journals, cannot clear a guard.
+        test=r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+const {archiveLocalInputRejection,localInputRejectionEligible}=await import(process.argv[1]);
+const d=await fs.mkdtemp(path.join(os.tmpdir(),'siwc-recovery-test-'));
+try{
+  const g=path.join(d,'siwc-drain.guard'),e=new Error('Invalid public source packet');
+  await fs.writeFile(g,'guard');
+  assert.equal(localInputRejectionEligible(e,true),false);
+  assert.equal(await archiveLocalInputRejection(d,g,e,null),false);
+  assert.equal(await archiveLocalInputRejection(d,g,e,new Error(e.message)),false);
+  assert.equal(await fs.readFile(g,'utf8'),'guard');
+  await fs.writeFile(path.join(d,'pending-test.enc'),'pending');
+  assert.equal(await archiveLocalInputRejection(d,g,e,e),false);
+  assert.equal(await fs.readFile(g,'utf8'),'guard');
+  await fs.unlink(path.join(d,'pending-test.enc'));
+  assert.equal(await archiveLocalInputRejection(d,g,e,e),true);
+  await assert.rejects(fs.stat(g),{code:'ENOENT'});
+  const a=(await fs.readdir(d)).filter(n=>n.startsWith('siwc-drain.guard.input-rejected-'));
+  assert.equal(a.length,1);
+  assert.equal(await fs.readFile(path.join(d,a[0]),'utf8'),'guard');
+}finally{await fs.rm(d,{recursive:true,force:true});}
+console.log('LOCAL_INPUT_RECOVERY_TEST_OK');
+"""
+        subprocess.run(['node','--input-type=module','-e',test,Path(tmp).as_uri()],check=True)
+        backup=p.with_name('runner.pre-input-recovery-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    if s.count('localBeforeReservation=false;\n')<1 or s.count('AUTO RECOVERED PRE-INFERENCE INPUT REJECTION')!=1 or s.count('localTerminalRejection=terminal')!=1:
+        raise SystemExit('Runner version differs; local input recovery invariant failed')
+    subprocess.run(['node','--check',str(p)],check=True)
+print('OPTIMIZED: local pre-inference input rejection recovery installed')
+PY
 # One-time owner-requested repair of the verified non-provider ledger failure.
 # Review receipt: Actions 46397183447 shutdown step succeeded; queue
 # cuUUgpkxelrgqtMZc1cL failed on the known ledger check; five completed
@@ -385,6 +508,15 @@ if guard.exists() or guard.is_symlink():
     # unharvested output. Do not replay the failed queue.
     elif datetime.fromisoformat('2026-11-30T12:16:29.523880+00:00')<=stamp<=datetime.fromisoformat('2026-11-30T12:17:04.450000+00:00'):
         input_archive=root/'siwc-drain.guard.reviewed-invalid-arm-46416965309'
+        if input_archive.exists() or input_archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: input recovery archive or journal exists')
+        guard.rename(input_archive)
+        print('OWNER REVIEWED INPUT GUARD ARCHIVED')
+    # Owner authorized automatic recovery of verified input-only errors on 2026-11-30.
+    # Actions 46427759852: malformed source packet, 0 reservations, no inference,
+    # stopped worker verified; failed queue dcrRsbSbe8zb2Aerjwj9 retained.
+    elif datetime.fromisoformat('2026-11-30T13:23:02.134164+00:00')<=stamp<=datetime.fromisoformat('2026-11-30T13:23:35.414000+00:00'):
+        input_archive=root/'siwc-drain.guard.reviewed-invalid-source-46427759852'
         if input_archive.exists() or input_archive.is_symlink() or any(root.glob('pending-*.enc')):
             raise SystemExit('SIWC PAUSED: input recovery archive or journal exists')
         guard.rename(input_archive)
