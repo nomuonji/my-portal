@@ -66,6 +66,7 @@ function routeMatches(route, q) {
   return !q || searchable(route).includes(q);
 }
 const LAUNCH = [
+  { to: '/prompts', label: 'プロンプト管理', note: '改善・制作・調査の指示文 / 現行版と履歴', icon: <BookIcon /> },
   { to: '/submarines', label: '全艦の成果', note: 'Discover・仕事DB・未知探索が持ち帰ったもの', icon: <DiscoveryIcon /> },
   { to: '/boards', label: 'ボード', note: '企画・興味・ネタのストック', icon: <BoardIcon /> },
   { to: '/thinking', label: '思考テーマ', note: '長期テーマとContext', icon: <ThinkingIcon /> },
