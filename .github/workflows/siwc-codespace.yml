@@ -5,6 +5,7 @@ on:
     paths: ['.siwc/request.json']
 permissions:
   contents: read
+  statuses: write
 concurrency:
   group: siwc-codespace-single-worker
   cancel-in-progress: false
@@ -18,6 +19,12 @@ jobs:
       SPACE: super-duper-waddle-r6jpx4r676jcx6jx
       GH_PROMPT_DISABLED: '1'
     steps:
+      - name: Mark this request pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=siwc/codespace-lifecycle -f description="Request started; shutdown not verified" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
       - name: Check out dedicated operations branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -38,6 +45,7 @@ jobs:
           state="$(jq -r .state <<<"$data")"
           if [[ "$action" == "auth-check" ]]; then
             echo "AUTH_CHECK_OK: Codespace ownership verified; no start or stop requested; state=$state"
+            if [[ "$state" == "Shutdown" ]]; then echo "already_shutdown=true" >> "$GITHUB_OUTPUT"; fi
             exit 0
           fi
           case "$state" in
@@ -105,6 +113,7 @@ jobs:
             echo "QUEUE DRAINED"
           fi
       - name: Stop Codespace and verify shutdown (also after errors)
+        id: shutdown
         if: ${{ always() && steps.preflight.outputs.verified == 'true' && (steps.preflight.outputs.was_stopped == 'true' || steps.execute.outputs.owns_worker == 'true') }}
         env:
           GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
@@ -118,7 +127,31 @@ jobs:
           fi
           for i in {1..24}; do
             state="$(gh api "user/codespaces/$SPACE" --jq .state)"
-            if [[ "$state" == "Shutdown" ]]; then echo "CODESPACE SHUTDOWN VERIFIED"; exit 0; fi
+            if [[ "$state" == "Shutdown" ]]; then echo "verified_shutdown=true" >> "$GITHUB_OUTPUT"; echo "CODESPACE SHUTDOWN VERIFIED"; exit 0; fi
             sleep 5
           done
           echo "::error::Shutdown not confirmed; check Codespaces UI"; exit 1
+      - name: Publish bounded lifecycle receipt
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ steps.preflight.outputs.action }}
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+          SHUTDOWN: ${{ steps.shutdown.outputs.verified_shutdown }}
+          ALREADY_SHUTDOWN: ${{ steps.preflight.outputs.already_shutdown }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=failure
+          description="Execution or shutdown unverified; owner review required"
+          if [[ "$PREFLIGHT" == "success" && "$ACTION" == "auth-check" && "$ALREADY_SHUTDOWN" == "true" ]]; then
+            state=success
+            description="Read-only check: VM already Shutdown"
+          elif [[ "$PREFLIGHT" == "success" && "$EXECUTE" == "success" && "$SHUTDOWN" == "true" ]]; then
+            state=success
+            description="Requested work completed; VM Shutdown verified"
+          elif [[ "$SHUTDOWN" == "true" ]]; then
+            description="VM Shutdown verified; execution failed; owner review required"
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=siwc/codespace-lifecycle -f description="$description" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
