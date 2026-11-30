@@ -94,6 +94,7 @@ import ConsumerModels from './components/ConsumerModels';
 import Submarines from './components/Submarines';
 import PageErrorBoundary from './components/PageErrorBoundary';
 import Outputs from './components/Outputs';
+import Prompts from './components/Prompts';
 import CleanupCenter from './components/CleanupCenter';
 
 import getAppTheme, { fonts } from './theme';
@@ -641,8 +642,8 @@ function App() {
                 <Route path="/submarines" element={<Submarines />} />
                 <Route path="/consumer-models" element={<ConsumerModels />} />
                 <Route path="/exploration" element={<ExplorationBases />} />
-                <Route path="/outputs" element={<Outputs key="outputs" />} />
-                <Route path="/prompts" element={<Outputs key="prompts" promptOnly />} />
+                <Route path="/outputs" element={<Outputs />} />
+                <Route path="/prompts" element={<Prompts />} />
                 <Route path="/cleanup" element={<CleanupCenter />} />
                 <Route path="/thinking" element={<ThinkingWorkspace />} />
                 <Route path="/feature-requests" element={<FeatureRequests />} />
