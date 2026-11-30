@@ -105,6 +105,7 @@ async function list(input = {}) {
     .limit(scanLimit)
     .get();
   const items = listItems(snapshot).filter((item) => {
+    if (item.metadata?.migratedToPromptId) return false;
     if (status && (item.status || 'active') !== status) return false;
     if (type && String(item.type || '').toLowerCase() !== type) return false;
     if (needle) {
