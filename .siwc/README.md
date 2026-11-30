@@ -1,34 +1,24 @@
 # On-demand personal Codespace runner
 
-Dedicated branch `ops/siwc-codespace`. No Netlify build, no scheduled wakeups or keep-alives.
-The chat queues an existing SS-05 plan through My Portal and writes a unique request to
-`.siwc/request.json` on this branch. The workflow wakes exactly the existing
-`super-duper-waddle-r6jpx4r676jcx6jx`, checks its owner/repo, runs the already authorized
-local ChatGPT-plan runner through GitHub CLI SSH, updates the installed runner if necessary,
-drains queued work, and stops the VM. A shutdown readback is required. Existing encrypted
-SIWC credentials and My Portal access key stay in the VM; do not place them in Actions secrets.
+Dedicated operations branch `ops/siwc-codespace`. Public repository, standard Linux GitHub-hosted runner; no scheduled wakeups, keep-alives, Netlify build, or LLM inference in Actions. The existing dedicated Codespace `super-duper-waddle-r6jpx4r676jcx6jx` runs the owner's already-authorized SIWC app. ChatGPT and My Portal credentials remain inside that VM. Do not rebuild or delete it as part of routine execution.
 
-## One-time setup by owner
-- Confirm GitHub Codespaces AND Actions billing settings: stop usage at budget limit,
-  no additional paid usage. Free quota is not unlimited. A stopped VM still consumes storage.
-- Create a short-lived classic PAT with only `codespace` scope, or a narrower compatible
-  token if the full GitHub CLI SSH lifecycle is verified. Never use the full gh login token.
-  Save as Actions secret `SIWC_CODESPACE_TOKEN` in nomuonji/my-portal. Do not paste it in chat.
-  This token is needed because a repo GITHUB_TOKEN alone cannot control a personal Codespace.
-- This workflow is only for the dedicated existing personal execution VM. No unrelated
-  development should be running in it. Existing vm-serve is asked to exit gracefully.
-- Set Codespaces idle timeout as low as practical as fallback if GitHub Actions is cancelled.
-  The workflow has a bounded timeout; a forced cancellation or GitHub outage may prevent
-  cleanup. Verify the actual shutdown state, do not infer it from runner exit.
-- The automation reads My Portal output_get and submarine_execution_list for actual
-  results. The trigger file contains only request metadata, never credentials or works.
+## Owner setup (one time)
 
-Actions uses its own included compute quota. Keep batches reasonably full to amortize
-startup and stop overhead. No additional credits or charge authorization. If quotas,
-credentials or provider fail, stop and investigate. No auto retry or paid fallback.
+1. Confirm Codespaces billing will stop at the included quota (no paid overage), and use the smallest adequate machine and shortest practical idle timeout. Stopped Codespaces still consume storage. No paid fallback.
+2. Create a short-lived classic PAT with the `codespace` scope only. Do not paste it into chat or source code. This scope grants broad control over the owner's Codespaces; revoke it when no longer needed.
+3. In Settings > Environments of `nomuonji/my-portal`, create environment `siwc-codespace`. Restrict its deployment branches to the exact branch `ops/siwc-codespace` (Selected branches and tags, branch rule). Do not allow PRs or other branches; restrict repository write access to trusted maintainers. Store `SIWC_CODESPACE_TOKEN` as an environment secret there (not a repository-wide secret). If the previous repository-wide secret exists, remove it after setting the environment secret. PowerShell: `gh secret set SIWC_CODESPACE_TOKEN --env siwc-codespace -R nomuonji/my-portal`. Use the interactive secret prompt.
+4. Tell the chat that setup is complete. Do not share the PAT or SSH private key. The workflow generates a disposable SSH key pair in the Actions runner and uses the GitHub CLI Codespaces SSH relay. No personal SSH key is uploaded.
 
-The classic PAT has account-wide Codespaces management scope; use minimal expiry,
-rotate/revoke when no longer needed, and protect repository write/workflow access.
-The fixed workflow targets only the named VM but this does not technically constrain
-a stolen token. Fine-grained lifecycle permissions may be suitable for REST start/stop,
-but the SSH relay requires separate validation. E2E requires owner setup.
+## Control protocol
+
+A new unique request committed to `.siwc/request.json` on the operations branch triggers the workflow. Do not commit credentials. First use `{"protocol":"siwc-codespace-v1","action":"probe","freeOnlyConfirmed":true,"requestId":"unique-id"}` only after the owner confirms the billing and secret setup. Probe verifies the target owner/repository, starts the VM if stopped, connects over SSH, applies the compatible runner update, and stops the VM. It does not call the model. Required log markers: CODESPACE AVAILABLE, SSH CONTROLLER READY, PROBE_OK, CODESPACE SHUTDOWN VERIFIED. A successful run alone does not prove that future model calls will work.
+
+After a successful probe, use action `drain` with a new request ID and actual queued SS-05 fixed experiments in My Portal. The bounded runner consumes the queue, omits startup smoke inference, and returns when no queued work remains. Confirm completion via the My Portal queue and native execution ledger, and verify actual VM shutdown through the workflow. Do not re-run a failed attempt automatically. Do not submit extra queue items if a previous drain remains active. Model and inventory limits remain intact.
+
+## Safety and limits
+
+The workflow verifies the existing target, refuses unexpected lifecycle states, and obtains a remote controller lock before modifying the installed runner. It asks only the known old vm-serve process to exit gracefully and refuses conflicting processes or pending recovery journals. Existing session files are not replaced. If an already-running VM cannot be safely acquired, it is not automatically stopped. The stop step runs after errors if the workflow started the VM or acquired ownership, and polls for Shutdown. Forced cancellation, outage or failure before ownership may prevent cleanup: inspect the Codespaces UI if shutdown is not confirmed. The idle timeout is the fallback; never bypass it.
+
+No raw remote logs, access tokens, prompts, or model bodies are published in Actions logs; only stage markers and exit codes are printed. Actual experimental results and provider receipts are in My Portal. The PAT is available only to lifecycle steps and is not intentionally transferred over SSH. SSH key files are removed at step exit; the hosted runner is disposable. GitHub may retain a now-unusable public key in the VM. Never forward an agent or expose an SSH port publicly.
+
+First real Actions lifecycle run still requires the owner's one-time environment/PAT setup. The existing Windows-to-Codespace SSH and SIWC generation path were tested separately, not this hosted workflow.
