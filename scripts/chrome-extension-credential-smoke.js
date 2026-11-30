@@ -1,0 +1,27 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {makeStore,isOwner}=require('../functions/chromeExtensionCredentials');
+test('only verified configured owner may issue; token stored as digest, rotates, expires and revokes',async()=>{
+ const env=()=> 'owner@example.invalid';
+ assert.equal(isOwner({email:'owner@example.invalid',email_verified:true},env),true);
+ assert.equal(isOwner({email:'owner@example.invalid',email_verified:false},env),false);
+ assert.equal(isOwner({email:'other@example.invalid',email_verified:true},env),false);
+ assert.equal(isOwner({email:'owner@example.invalid',email_verified:true},()=>''),false);
+ let record, time=1700000000000;
+ const db=()=>({collection:()=>({doc:()=>({set:async r=>{record=r},get:async()=>({exists:!!record,data:()=>record}),delete:async()=>{record=undefined}})})});
+ const store=makeStore(db,()=>time);
+ const a=await store.issue();
+ assert.match(a.token,/^portalext\.[a-f0-9]{64}$/);
+ assert.equal(JSON.stringify(record).includes(a.token),false);
+ assert.equal(await store.verify(a.token),true);
+ assert.equal(await store.verify('wrong'),false);
+ const b=await store.issue();
+ assert.equal(await store.verify(a.token),false);
+ assert.equal(await store.verify(b.token),true);
+ time=Date.parse(b.expiresAt);
+ assert.equal(await store.verify(b.token),false);
+ const c=await store.issue();
+ assert.equal(await store.verify(c.token),true);
+ await store.revoke();
+ assert.equal(await store.verify(c.token),false);
+});
