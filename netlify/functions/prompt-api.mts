@@ -2,6 +2,8 @@
 // Auth: the same access key as the My Portal MCP (Authorization: Bearer <access key>),
 // checked against AGENT_IDEAS_MCP_ACCESS_KEY_HASH exactly like netlify/functions/mcp.mts.
 import * as authConfigImport from "../../functions/mcpAuthConfig.js";
+import * as extensionAuthImport from "../../functions/extensionBearerAuth.js";
+const extensionAuth: any = (extensionAuthImport as any).default ?? extensionAuthImport;
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import * as documentDbImport from "../../functions/documentDb.js";
 import * as promptStoreImport from "../../functions/promptStore.js";
@@ -44,11 +46,10 @@ function json(request: Request, value: unknown, status = 200) {
 
 const authConfig: any = ((authConfigImport as any).default ?? authConfigImport).createAuthConfig(env);
 async function authorized(request: Request) {
-  const raw = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
-  if (authConfig.sameAccessKey(raw)) return true;
-  if (!raw.startsWith('portalext.')) return false;
-  ensureFirebaseAdmin();
-  return await chromeCredential.verify(raw);
+  return extensionAuth.authorizeExtensionBearer(request.headers.get("authorization"), authConfig, async (token: string) => {
+    ensureFirebaseAdmin();
+    return chromeCredential.verify(token);
+  });
 }
 
 function ensureFirebaseAdmin() {

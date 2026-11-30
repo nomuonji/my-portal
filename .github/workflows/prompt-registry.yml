@@ -2,6 +2,10 @@ name: Prompt registry checks
 on:
   pull_request:
     paths:
+      - 'functions/extensionBearerAuth.js'
+      - 'scripts/extension-bearer-auth-smoke.js'
+      - 'netlify/functions/board-capture-api.mts'
+      - 'netlify/functions/prompt-api.mts'
       - 'functions/chromeExtensionCredentials.js'
       - 'scripts/chrome-extension-credential-smoke.js'
       - 'functions/promptStore.js'
@@ -18,4 +22,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/prompt-store-smoke.js scripts/chrome-extension-credential-smoke.js
+      - run: node --test scripts/prompt-store-smoke.js scripts/chrome-extension-credential-smoke.js scripts/extension-bearer-auth-smoke.js
