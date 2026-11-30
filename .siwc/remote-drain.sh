@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+mode="${1:-}"
+[[ "$mode" == "probe" || "$mode" == "drain" ]] || { echo "INVALID_MODE"; exit 1; }
 export PATH="$PATH:/usr/local/bin"
 root="$HOME/.local/share/my-portal-siwc"
 [[ "${CODESPACES:-}" == "true" && "${CODESPACE_NAME:-}" == "super-duper-waddle-r6jpx4r676jcx6jx" ]] || { echo "Wrong execution environment"; exit 1; }
@@ -44,6 +46,7 @@ if lock.exists():
     lock.rename(root/('session.lock.orphan-'+str(time.time_ns())))
     print('Recovered orphan session lock')
 PY
+echo 'CONTROLLER READY: exclusive drain worker owns this Codespace'
 python3 - "$root/runner.mjs" <<'PY'
 from pathlib import Path
 import os, subprocess, sys, tempfile, time
@@ -75,7 +78,10 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
     print('OPTIMIZED: vm-drain already installed')
 PY
-echo 'CONTROLLER READY: exclusive drain worker owns this Codespace'
+if [[ "$mode" == "probe" ]]; then
+  echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
+  exit 0
+fi
 # The existing worker accepts only bounded frozen SS-05 plans and fixed model.
 # No startup smoke, no polling after last job, no reauthorization.
 node "$root/runner.mjs" vm-drain
