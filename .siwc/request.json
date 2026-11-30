@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "auth-check",
-  "freeOnlyConfirmed": false,
-  "requestId": "dojo-receipt-auth-check-20261130-01"
+  "action": "drain",
+  "freeOnlyConfirmed": true,
+  "requestId": "dojo-action-social-fork-20261130-v1"
 }
