@@ -37,8 +37,10 @@ jobs:
             *) echo "::error::Unexpected Codespace state: $state"; exit 1;;
           esac
           echo "verified=true" >> "$GITHUB_OUTPUT"
+          if [[ "$state" == "Shutdown" ]]; then echo "was_stopped=true" >> "$GITHUB_OUTPUT"; fi
           echo "Verified dedicated Codespace; initial state $state"
       - name: Start Codespace and run bounded queue
+        id: execute
         env:
           GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
         shell: bash
@@ -53,9 +55,15 @@ jobs:
           mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
           ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
           # GitHub CLI creates the authorized Codespace SSH relay, not a public port.
-          timeout --signal=TERM --kill-after=20s 8m gh codespace ssh -c "$SPACE" -- -i "$HOME/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -T 'bash -s' < .siwc/remote-drain.sh
+          # Preserve the actual SSH status and only grant cleanup ownership after the remote lock is acquired.
+          set +e
+          timeout --signal=TERM --kill-after=20s 8m gh codespace ssh -c "$SPACE" -- -i "$HOME/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -T 'bash -s' < .siwc/remote-drain.sh | tee "$RUNNER_TEMP/siwc-drain.log"
+          result=("${PIPESTATUS[@]}")
+          set -e
+          if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$RUNNER_TEMP/siwc-drain.log"; then echo "owns_worker=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "${result[0]}" != 0 || "${result[1]}" != 0 ]]; then exit 1; fi
       - name: Stop Codespace and verify shutdown (also after errors)
-        if: ${{ always() && steps.preflight.outputs.verified == 'true' }}
+        if: ${{ always() && steps.preflight.outputs.verified == 'true' && (steps.preflight.outputs.was_stopped == 'true' || steps.execute.outputs.owns_worker == 'true') }}
         env:
           GH_TOKEN: ${{ secrets.SIWC_CODESPACE_TOKEN }}
         shell: bash
