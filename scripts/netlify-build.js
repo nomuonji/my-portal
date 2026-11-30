@@ -19,6 +19,8 @@ if (process.env.TURSO_MIGRATE_ON_BUILD === '1') {
   console.log('[turso] migration and count verification completed.');
 }
 
+run(process.execPath, ['--test','scripts/prompt-store-smoke.js']);
+
 console.log('[turso] verifying transaction query compatibility before build.');
 run(process.execPath, ['scripts/turso-transaction-smoke.js']);
 
