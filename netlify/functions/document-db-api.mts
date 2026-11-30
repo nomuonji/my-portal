@@ -7,6 +7,9 @@ const promptStore: any = (promptStoreImport as any).default ?? promptStoreImport
 
 const documentDb: any = (documentDbImport as any).default ?? documentDbImport;
 
+import * as chromeCredentialImport from "../../functions/chromeExtensionCredentials.js";
+const chromeCredential: any = (chromeCredentialImport as any).default ?? chromeCredentialImport;
+
 function env(name: string): string | undefined {
   try {
     const value = (globalThis as any).Netlify?.env?.get(name);
@@ -59,7 +62,7 @@ function collectionPath(value: unknown) {
   if (!path || parts.length % 2 !== 1 || parts.some((part) => part.length > 500)) {
     throw new Error("Invalid collection path");
   }
-  if (["prompts", "prompt_versions"].includes(parts[0])) throw new Error("Use the dedicated prompt API");
+  if (["prompts", "prompt_versions", chromeCredential.COLLECTION].includes(parts[0])) throw new Error("Use the dedicated prompt API");
   return path;
 }
 
@@ -136,6 +139,11 @@ export default async (request: Request) => {
     const user = await requireFirebaseUser(request);
     const body: any = await parseBody(request);
     const action = String(body.action || "");
+    if (action === "chrome_extension_issue" || action === "chrome_extension_revoke") {
+      if (!chromeCredential.isOwner(user, env)) return json({error:"Chrome extension credentials are restricted to the verified owner"},403);
+      if (body.confirm !== true) return json({error:"Explicit confirmation required"},400);
+      return json(await (action === "chrome_extension_issue" ? chromeCredential.issue() : chromeCredential.revoke()));
+    }
     if (Object.prototype.hasOwnProperty.call(promptStore.actions, action)) return json(await promptStore.dispatch(action, body.args || {}));
     const database = documentDb.getDocumentDb("(default)");
 
