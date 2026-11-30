@@ -19,6 +19,8 @@ if (process.env.TURSO_MIGRATE_ON_BUILD === '1') {
   console.log('[turso] migration and count verification completed.');
 }
 
+run(process.execPath, ['--test','scripts/prompt-store-smoke.js']);
+
 console.log('[turso] verifying transaction query compatibility before build.');
 run(process.execPath, ['scripts/turso-transaction-smoke.js']);
 
@@ -36,4 +38,10 @@ run('npm', ['run', 'build'], { shell: process.platform === 'win32' });
 // Explicit, one-time, production-only import authorized by the owner. No source deletion or cutover.
 if (process.env.CONTEXT === 'production' && process.env.CONSUMER_MODEL_SNAPSHOT_IMPORT === '2026-11-18') {
   run(process.execPath, ['scripts/consumer-model-migration.js']);
+}
+
+// Owner correction (2026-11-30): move the three mistakenly registered prompts
+// only in production. The dedicated registry and archive marker commit atomically.
+if (process.env.CONTEXT === 'production') {
+  run(process.execPath, ['scripts/prompt-library-migration.js']);
 }

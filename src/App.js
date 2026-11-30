@@ -94,6 +94,7 @@ import ConsumerModels from './components/ConsumerModels';
 import Submarines from './components/Submarines';
 import PageErrorBoundary from './components/PageErrorBoundary';
 import Outputs from './components/Outputs';
+import Prompts from './components/Prompts';
 import CleanupCenter from './components/CleanupCenter';
 
 import getAppTheme, { fonts } from './theme';
@@ -183,6 +184,7 @@ function App() {
     if (path.startsWith('/consumer-models')) return 'Consumer Models';
     if (path.startsWith('/exploration')) return 'スキル錬成道場';
     if (path.startsWith('/submarines')) return 'Project Submarine';
+    if (path.startsWith('/prompts')) return 'プロンプト管理';
     if (path.startsWith('/outputs')) return 'アウトプットDB';
     if (path.startsWith('/cleanup')) return '削除センター';
     if (path.startsWith('/ideaboard') || path.startsWith('/idea')) return 'アイデア';
@@ -400,6 +402,7 @@ function App() {
       label: '制作・公開',
       items: [
         { to: '/ogiri', label: '大喜利ラボ', hint: '発想の拡散・センス蓄積', icon: <EmojiObjectsIcon /> },
+        { to: '/prompts', label: 'プロンプト管理', hint: '改善・制作・調査の指示文 / 現行版 / 履歴', icon: <CardsIcon /> },
         { to: '/outputs', label: 'アウトプットDB', hint: '成果物 / バージョン / 採点・フィードバック', icon: <MetaIcon /> },
         { to: '/public-cms', label: 'Public CMS', hint: '思考 → 公開 / 複数サイト', icon: <PublicIcon /> },
         { to: '/characters', label: 'キャラクターDB', hint: 'キャラクター設定 / 画像ライブラリ', icon: <CharacterIcon /> },
@@ -640,6 +643,7 @@ function App() {
                 <Route path="/consumer-models" element={<ConsumerModels />} />
                 <Route path="/exploration" element={<ExplorationBases />} />
                 <Route path="/outputs" element={<Outputs />} />
+                <Route path="/prompts" element={<Prompts />} />
                 <Route path="/cleanup" element={<CleanupCenter />} />
                 <Route path="/thinking" element={<ThinkingWorkspace />} />
                 <Route path="/feature-requests" element={<FeatureRequests />} />

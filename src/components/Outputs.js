@@ -576,7 +576,7 @@ export default function Outputs() {
         orderBy('updatedAt', 'desc'),
         limit(300),
       ));
-      const next = fromSnapshot(snapshot);
+      const next = fromSnapshot(snapshot).filter(item => !item.metadata?.migratedToPromptId);
       setItems(next);
       setSelectedId((current) => current && next.some((item) => item.id === current) ? current : '');
     } catch (err) {

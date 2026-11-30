@@ -13,6 +13,7 @@ const DB_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const COLLECTION = 'portalContextAtlas';
 const DOC_ID = 'home';
 const ROUTES = Object.freeze([
+  { id: 'prompt-library', title: 'プロンプト管理', description: '改善・制作・調査など再利用する指示文の正本。現行版と履歴を管理。', keywords: ['プロンプト','改善プロンプト','prompt','テンプレート'], projectId: 'my-portal', primary: 'My Portal prompts / prompt_versions', tools: ['prompt_list','prompt_get','prompt_create','prompt_update','prompt_version_create'], spaceIds: [], url: '/prompts', boundary: 'アウトプットDB・Skill・Method・定期ジョブとは独立。本人の具体的な依頼時のみ登録・改訂。保存は実行を意味しない。' },
   {
     id: 'meta-strategy', title: '興味・暮らし・全活動の提案ストック',
     description: '仕事の進捗だけではなく、趣味・文化・新しい興味・余暇や暮らしのヒント、遠い分野への発見を含む提案を蓄積・評価する。',

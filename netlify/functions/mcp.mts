@@ -33,6 +33,8 @@ import * as publicCmsStoreImport from "../../functions/publicCmsStore.js";
 import * as publicCmsToolsImport from "../../functions/publicCmsToolSchemas.js";
 import * as socialStoreImport from "../../functions/socialArchiveStore.js";
 import * as socialToolsImport from "../../functions/socialArchiveToolSchemas.js";
+import * as promptStoreImport from "../../functions/promptStore.js";
+import * as promptToolsImport from "../../functions/promptToolSchemas.js";
 import * as outputStoreImport from "../../functions/outputStore.js";
 import * as outputToolsImport from "../../functions/outputToolSchemas.js";
 import * as intelligenceStoreImport from "../../functions/intelligenceCorpusStore.js";
@@ -88,6 +90,8 @@ const publicCmsStore: any = (publicCmsStoreImport as any).default ?? publicCmsSt
 const publicCmsToolsModule: any = (publicCmsToolsImport as any).default ?? publicCmsToolsImport;
 const socialStore: any = (socialStoreImport as any).default ?? socialStoreImport;
 const socialToolsModule: any = (socialToolsImport as any).default ?? socialToolsImport;
+const promptStore: any = (promptStoreImport as any).default ?? promptStoreImport;
+const promptTools: any = (promptToolsImport as any).default ?? promptToolsImport;
 const outputStore: any = (outputStoreImport as any).default ?? outputStoreImport;
 const outputToolsModule: any = (outputToolsImport as any).default ?? outputToolsImport;
 const intelligenceStore: any = (intelligenceStoreImport as any).default ?? intelligenceStoreImport;
@@ -122,7 +126,7 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -490,6 +494,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "social_post_update_metadata") return structured(await socialStore.updateMetadata(args));
   if (name === "social_posts_update_metadata") return structured(await socialStore.bulkUpdateMetadata(args));
 
+  if (Object.prototype.hasOwnProperty.call(promptStore.actions, name)) return structured(await promptStore.dispatch(name, args));
   if (name === "output_list") return structured(await outputStore.list(args));
   if (name === "output_get") return structured(await outputStore.get(args));
   if (name === "output_create") return structured(await outputStore.create(args));
