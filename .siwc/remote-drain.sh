@@ -475,6 +475,58 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
 print('OPTIMIZED: local pre-inference input rejection recovery installed')
 PY
+# Preserve the runner's SafeError sanitization while distinguishing local
+# validator exceptions by identity, never by an untrusted error message.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+old="""class LocalInputRejection extends Error {}
+function rejectLocalInput(message){throw new LocalInputRejection(message);}"""
+new="""// SIWC_LOCAL_INPUT_IDENTITY_V6_1
+const localInputRejectionIdentities=new WeakSet();
+export function rejectLocalInput(message){
+  const error=new SafeError(message);
+  localInputRejectionIdentities.add(error);
+  throw error;
+}"""
+old_pred="error instanceof LocalInputRejection"
+new_pred="localInputRejectionIdentities.has(error)"
+if 'SIWC_LOCAL_INPUT_IDENTITY_V6_1' not in s:
+    if s.count(old)!=1 or s.count(old_pred)!=1: raise SystemExit('Runner version differs; local input identity anchors not unique')
+    s=s.replace(old,new,1).replace(old_pred,new_pred,1)
+    fd,tmp=tempfile.mkstemp(prefix='runner-local-identity-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        test=r"""
+import assert from 'node:assert/strict';
+const {rejectLocalInput,localInputRejectionEligible}=await import(process.argv[1]);
+for(const message of ['Invalid immutable arm','Invalid public source packet']){
+  let e;
+  try{rejectLocalInput(message)}catch(err){e=err}
+  assert.equal(e.message,message);
+  assert.equal(localInputRejectionEligible(e,true),true);
+  assert.equal(localInputRejectionEligible(e,false),false);
+  assert.equal(localInputRejectionEligible(new Error(message),true),false);
+}
+let unexpected;
+try{rejectLocalInput('HTTP 429')}catch(err){unexpected=err}
+assert.equal(localInputRejectionEligible(unexpected,true),false);
+console.log('LOCAL_INPUT_IDENTITY_TEST_OK');
+"""
+        subprocess.run(['node','--input-type=module','-e',test,Path(tmp).as_uri()],check=True)
+        backup=p.with_name('runner.pre-local-identity-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    if s.count(new)!=1 or s.count(new_pred)!=1: raise SystemExit('Runner version differs; local input identity invariant failed')
+    subprocess.run(['node','--check',str(p)],check=True)
+print('OPTIMIZED: local input errors retain SafeError identity')
+PY
 # One-time owner-requested repair of the verified non-provider ledger failure.
 # Review receipt: Actions 46397183447 shutdown step succeeded; queue
 # cuUUgpkxelrgqtMZc1cL failed on the known ledger check; five completed
