@@ -2,6 +2,13 @@
 set -euo pipefail
 umask 077
 mode="${1:-}"
+# Explicit, one-time owner-requested repair for the verified preparation-only incident.
+# Never use recovery for provider errors, limits, or uncertain prior inference.
+unset SIWC_REVIEWED_PREPARATION_TICKET
+if [[ "$mode" == "recover-reviewed-prepare" ]]; then
+  export SIWC_REVIEWED_PREPARATION_TICKET=owner-reviewed-prepare-46379138779
+  mode=drain
+fi
 [[ "$mode" == "probe" || "$mode" == "drain" ]] || { echo "INVALID_MODE"; exit 1; }
 export PATH="$PATH:/usr/local/bin"
 root="$HOME/.local/share/my-portal-siwc"
@@ -233,6 +240,54 @@ elif s.count(old)==1 and s.count(new)==0:
 else:
     raise SystemExit('Runner version differs; no changes made')
 print('OPTIMIZED: single active Portal lease; drain remains batched; failure guard unchanged')
+PY
+# Recover only the exact incident reviewed by the owner. Server must first
+# verify and abandon that stopped preparation reservation. Archive, do not
+# delete, the matching local guard; every other guard remains fail-closed.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+old="    if(existsSync(guard))fail('SIWC PAUSED: previous drain did not finish cleanly; owner review required');"
+marker="// SIWC_OWNER_REVIEWED_PREPARATION_V4"
+new="""    // SIWC_OWNER_REVIEWED_PREPARATION_V4
+    if(process.env.SIWC_REVIEWED_PREPARATION_TICKET){
+      if(mode!=='vm-drain'||process.env.SIWC_REVIEWED_PREPARATION_TICKET!=='owner-reviewed-prepare-46379138779'||!existsSync(guard))fail('SIWC PAUSED: recovery ticket or guard mismatch');
+      const fs=await import('node:fs/promises');
+      const info=await fs.lstat(guard);
+      if(!info.isFile()||info.isSymbolicLink())fail('SIWC PAUSED: recovery guard is not a regular file');
+      const stamp=Date.parse((await fs.readFile(guard,'utf8')).trim());
+      if(!Number.isFinite(stamp)||stamp<Date.parse('2026-11-30T08:08:44Z')||stamp>Date.parse('2026-11-30T08:09:46Z'))fail('SIWC PAUSED: guard is not the reviewed incident');
+      const archive=guard+'.reviewed-46379138779';
+      if(existsSync(archive))fail('SIWC PAUSED: recovery ticket already consumed');
+      const recover=await portalClient(payload.portalKey)('submarine_execution_abandon_stopped_preparation',{
+        runId:'3ab9caa4a75960c118d361870f9587f72b07d72d9a464306ef4f4e6bcb219cbb',
+        queueId:'5Hi5ciSr90JRhODCE4Zg',
+        requestKey:'siwc-local-v1-0b9e609751a24869f1f35f367a8cd41915957e08',
+        shutdownReceipt:'https://github.com/nomuonji/my-portal/actions/runs/46379138779',
+        workerShutdownVerified:true,confirm:true
+      });
+      const recovered=recover?.structuredContent??recover;
+      if(recovered?.run?.id!=='3ab9caa4a75960c118d361870f9587f72b07d72d9a464306ef4f4e6bcb219cbb'||recovered.run.status!=='abandoned')fail('SIWC PAUSED: server recovery not verified');
+      await fs.rename(guard,archive);
+      console.log('OWNER REVIEWED PREPARATION RECOVERY VERIFIED');
+    }
+    if(existsSync(guard))fail('SIWC PAUSED: previous drain did not finish cleanly; owner review required');"""
+if marker not in s:
+    if s.count(old)!=1: raise SystemExit('Runner version differs; no changes made')
+    s=s.replace(old,new)
+    fd,tmp=tempfile.mkstemp(prefix='runner-reviewed-recovery-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        backup=p.with_name('runner.pre-reviewed-recovery-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    subprocess.run(['node','--check',str(p)],check=True)
 PY
 if [[ "$mode" == "probe" ]]; then
   echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
