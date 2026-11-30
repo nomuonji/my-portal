@@ -1,0 +1,73 @@
+name: SIWC direct one-shot feasibility test
+on:
+  push:
+    branches: [ops/siwc-actions]
+    paths: ['.siwc-actions/request.json']
+permissions:
+  contents: read
+concurrency:
+  group: siwc-direct-one-shot
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check Node and unauthenticated route (no credits or secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          node --input-type=module <<'JS'
+          const r=await fetch('https://api.openai.com/v1/models',{redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(r.status!==401) throw Error('Unexpected unauthenticated status: '+r.status);
+          console.log('PREFLIGHT_OK: official API reachable; no authentication or model generation attempted');
+          JS
+  smoke:
+    if: ${{ github.actor == 'nomuonji' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[SIWC-ONE-SHOT]') }}
+    needs: preflight
+    environment: siwc-direct-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: One authorized plan request; no checkout, dependencies, refresh or persistent storage
+        env:
+          SIWC_ACCESS_TOKEN: ${{ secrets.SIWC_ONE_SHOT_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          const token=process.env.SIWC_ACCESS_TOKEN;
+          delete process.env.SIWC_ACCESS_TOKEN;
+          if(!token) {console.error('Missing one-shot authorization; no model call');process.exit(1);}
+          const fail=(m)=>{throw Error(m)};
+          async function main(){
+            const model='gpt-6-luna';
+            const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+            const catalog=await fetch('https://api.openai.com/v1/models',{headers,redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!catalog.ok) fail('Model catalog HTTP '+catalog.status);
+            const data=await catalog.json();
+            if(!Array.isArray(data.models)||!data.models.some(m=>m.slug===model&&m.visibility==='list')) fail('Plan model unavailable');
+            const r=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(90000),body:JSON.stringify({model,instructions:'Reply exactly as requested.',input:[{role:'user',content:'Say exactly: Hello, world!'}],store:false,stream:true})});
+            if(!r.ok) fail('Responses HTTP '+r.status+'; no retry');
+            const decoder=new TextDecoder();let pending='',body='',done=null;
+            function event(frame){
+              const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
+              if(!data||data==='[DONE]')return;
+              const e=JSON.parse(data);
+              if(['error','response.failed','response.incomplete'].includes(e.type))fail('Incomplete response');
+              if(e.type==='response.output_text.delta')body+=String(e.delta??'');
+              if(e.type==='response.completed'){if(done)fail('Duplicate completion');done=e.response;}
+            }
+            for await(const chunk of r.body){pending+=decoder.decode(chunk,{stream:true});let m;while((m=/\r?\n\r?\n/.exec(pending))){event(pending.slice(0,m.index));pending=pending.slice(m.index+m[0].length);}}
+            pending+=decoder.decode();if(pending.trim())event(pending);
+            if(done?.status!=='completed'||done.model!==model||body.trim()!=='Hello, world!'||!Number.isFinite(done.usage?.total_tokens))fail('Completion/model/text/usage mismatch');
+            console.log('SIWC_DIRECT_OK model='+model+' total_tokens='+done.usage.total_tokens);
+          }
+          try {await main();} catch(e) {
+            // Never print HTTP bodies, headers, URLs with tokens, raw exceptions or account data.
+            const msg=e?.message;
+            const safe=/^(Model catalog HTTP \d+|Responses HTTP \d+; no retry|Plan model unavailable|Incomplete response|Duplicate completion|Completion\/model\/text\/usage mismatch)$/.test(msg);
+            console.error(safe?msg:'Direct request failed (details redacted); no retry');process.exitCode=1;
+          }
+          JS
