@@ -39,8 +39,8 @@ while runners():
 # The old runner uses an empty exclusive-create lock, not a PID lock.
 # Only recover an orphan after confirming no matching runner process.
 lock=root/'session.lock'
+if any(root.glob('pending-*.enc')): raise SystemExit('Pending recovery journal exists; no automatic retry')
 if lock.exists():
-    if any(root.glob('pending-*.enc')): raise SystemExit('Pending recovery journal exists; no automatic retry')
     lock.rename(root/('session.lock.orphan-'+str(time.time_ns())))
     print('Recovered orphan session lock')
 PY
@@ -75,6 +75,7 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
     print('OPTIMIZED: vm-drain already installed')
 PY
+echo 'CONTROLLER READY: exclusive drain worker owns this Codespace'
 # The existing worker accepts only bounded frozen SS-05 plans and fixed model.
 # No startup smoke, no polling after last job, no reauthorization.
 node "$root/runner.mjs" vm-drain
