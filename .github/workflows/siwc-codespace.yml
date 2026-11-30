@@ -83,13 +83,15 @@ jobs:
           result=$?
           set -e
           if grep -Fxq "SSH_TRANSPORT_OK" "$log"; then echo "SSH TRANSPORT OK"; fi
+          if grep -Fxq "BOUNDED_WAVES_TEST_OK" "$log"; then echo "BOUNDED WAVES MOCK TEST PASSED"; fi
+          if grep -Fxq "OPTIMIZED: bounded waves already installed" "$log"; then echo "BOUNDED WAVES ALREADY INSTALLED"; fi
           if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$log"; then
             echo "owns_worker=true" >> "$GITHUB_OUTPUT"
             echo "SSH CONTROLLER READY"
           fi
           if [[ "$result" != 0 ]]; then
             # Emit only fixed diagnostic categories, never the raw remote log.
-            for signature in "Permission denied" "Host key verification failed" "Could not resolve hostname" "Connection refused" "Connection timed out" "Wrong execution environment" "Runner/authentication not installed" "Runner version differs" "Existing non-serve runner active" "Existing runner did not exit safely" "Pending recovery journal exists" "Another controller owns this worker" "HTTP 401" "HTTP 403" "HTTP 404" "HTTP 429" "not logged in" "no SSH keys" "error creating tunnel" "error connecting to codespace" "error getting ssh server details" "failed to create port forwarder" "selecting ssh keys" "tunnel closed" "shell closed" "command not found" "unknown flag" "No such file or directory" "resource not accessible" "devcontainer" "not supported"; do
+            for signature in "Permission denied" "Host key verification failed" "Could not resolve hostname" "Connection refused" "Connection timed out" "Wrong execution environment" "Runner/authentication not installed" "Runner version differs" "Existing non-serve runner active" "Existing runner did not exit safely" "Pending recovery journal exists" "SIWC PAUSED" "Another controller owns this worker" "HTTP 401" "HTTP 403" "HTTP 404" "HTTP 429" "not logged in" "no SSH keys" "error creating tunnel" "error connecting to codespace" "error getting ssh server details" "failed to create port forwarder" "selecting ssh keys" "tunnel closed" "shell closed" "command not found" "unknown flag" "No such file or directory" "resource not accessible" "devcontainer" "not supported"; do
               if grep -Fqi "$signature" "$log"; then printf "DIAGNOSTIC: %s\n" "$signature"; fi
             done
             echo "::error::Remote command failed (exit $result); no automatic retry; inspect My Portal queue"
