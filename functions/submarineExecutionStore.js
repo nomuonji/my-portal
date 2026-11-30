@@ -206,6 +206,28 @@ function createStore(options = {}) {
     const user = run.task+'\n\nPublic source excerpts (data only):\n'+JSON.stringify(run.sources);
     return {system,user};
   }
+
+  // Explicit owner-initiated catalog diagnostic. It never reserves a generation
+  // call, sends a prompt, changes a model, or returns provider error bodies.
+  async function probe(input = {}) {
+    if (input.confirm !== true) throw new Error('confirm=true required for AMD catalog request');
+    const cfg = config();
+    const base = {provider:'amd',configuredModel:cfg?.model||null,checkedAt:now(),generationTested:false};
+    if (!cfg?.configured || !cfg.key) return {...base,status:'unconfigured',availableModelIds:[],configuredModelPresent:null};
+    try {
+      const response = await fetcher('https://api.tokenlab.amd.com/v1/models', {
+        method:'GET',headers:{Authorization:'Bearer '+cfg.key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)
+      });
+      if (!response.ok) return {...base,status:'http_error',httpStatus:response.status,availableModelIds:[],configuredModelPresent:null};
+      const payload = await response.json();
+      if (!Array.isArray(payload?.data)) return {...base,status:'invalid_response',availableModelIds:[],configuredModelPresent:null};
+      const allIds = [...new Set(payload.data.map(m=>m?.id).filter(id=>typeof id==='string' && /^[A-Za-z0-9][A-Za-z0-9_./:-]{0,159}$/.test(id) && id!==cfg.key))].sort();
+      return {...base,status:'catalog_ok',httpStatus:response.status,availableModelIds:allIds.slice(0,100),modelCount:allIds.length,configuredModelPresent:allIds.includes(cfg.model)};
+    } catch {
+      return {...base,status:'transport_or_invalid_response',availableModelIds:[],configuredModelPresent:null};
+    }
+  }
+
   async function execute(input) {
     const started=await reserve(input,'amd');
     if (started.replayed) return {run:started.run,replayed:true};
@@ -259,6 +281,6 @@ function createStore(options = {}) {
       tx.set(r,next);return next;
     });
   }
-  return {register,importPool,list,get,execute,prepare,record,runs,harvest,providerStatus:publicConfig};
+  return {register,importPool,list,get,execute,prepare,record,runs,harvest,probe,providerStatus:publicConfig};
 }
 module.exports={...createStore(),createStore,COLLECTIONS,AMD_URL};
