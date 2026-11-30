@@ -87,6 +87,10 @@ jobs:
             echo "SSH CONTROLLER READY"
           fi
           if [[ "$result" != 0 ]]; then
+            # Emit only fixed diagnostic categories, never the raw remote log.
+            for signature in "Permission denied" "Host key verification failed" "Could not resolve hostname" "Connection refused" "Connection timed out" "Wrong execution environment" "Runner/authentication not installed" "Runner version differs" "Existing non-serve runner active" "Existing runner did not exit safely" "Pending recovery journal exists" "Another controller owns this worker" "HTTP 401" "HTTP 403" "HTTP 404" "HTTP 429" "not logged in" "no SSH keys" "error creating tunnel" "command not found" "unknown flag"; do
+              if grep -Fqi "$signature" "$log"; then printf "DIAGNOSTIC: %s\n" "$signature"; fi
+            done
             echo "::error::Remote command failed (exit $result); no automatic retry; inspect My Portal queue"
             exit 1
           fi
