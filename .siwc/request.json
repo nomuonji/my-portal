@@ -1,6 +1,7 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "recover-reviewed-prepare",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-action-social-fork-20261130-v1"
+  "ownerReviewedIncident": "owner-reviewed-prepare-46379138779",
+  "requestId": "dojo-action-social-fork-reviewed-repair-20261130-01"
 }
