@@ -206,6 +206,34 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
     print('OPTIMIZED: bounded waves already installed')
 PY
+# The deployed My Portal API has a single active lease per submarine.
+# Two pre-reservations fail before inference; keep one lease per wave until
+# a separately verified backend concurrency contract exists. This migration
+# also updates runners that already installed BOUNDED_WAVES_V2.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+old='  const width=job&&session.persist?2:1;'
+new='  const width=1; // SIWC_SINGLE_PORTAL_LEASE_V3'
+if s.count(new)==1 and s.count(old)==0:
+    subprocess.run(['node','--check',str(p)],check=True)
+elif s.count(old)==1 and s.count(new)==0:
+    s=s.replace(old,new)
+    fd,tmp=tempfile.mkstemp(prefix='runner-single-lease-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        backup=p.with_name('runner.pre-single-lease-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    raise SystemExit('Runner version differs; no changes made')
+print('OPTIMIZED: single active Portal lease; drain remains batched; failure guard unchanged')
+PY
 if [[ "$mode" == "probe" ]]; then
   echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
   exit 0
