@@ -160,3 +160,33 @@ test('timeout is recorded separately from provider quota errors without retries 
  const a=await store.execute(run(v.id,'timeout'));assert.match(a.run.error,/request timeout/);assert.doesNotMatch(JSON.stringify(a.run),/secret diagnostic/);
  assert.equal((await store.execute(run(v.id,'quota'))).run.error,'AMD HTTP 429');assert.equal(count,2);
 });
+
+test('owner-reviewed stopped SIWC preparation recovery frees only the exact lease; no inference or automatic retry',async()=>{
+ const {store,db,calls,run}=setup();
+ const v=await store.register(specimen);
+ const p=await store.prepare(run(v.id,'stopped-prepare'));
+ const record=db.map.get(COLLECTIONS.runs+'/'+p.runId);
+ db.map.set('outputs/failed-queue',{type:'siwc_skill_execution_request',metadata:{protocol:'my-portal-siwc-v1',submarineId:'viral-post',state:'failed',worker:'siwc-local-v1',error:'My Portal submarine_execution_prepare failed; no retry',startedAt:new Date(Date.parse(record.createdAt)-1000).toISOString(),finishedAt:new Date(Date.parse(record.createdAt)+1000).toISOString()}});
+ const args={runId:p.runId,queueId:'failed-queue',requestKey:'stopped-prepare',shutdownReceipt:'https://github.com/nomuonji/my-portal/actions/runs/123',workerShutdownVerified:true,confirm:true};
+ await assert.rejects(store.abandonStoppedPreparation({...args,workerShutdownVerified:false}),/shutdown required/);
+ await assert.rejects(store.abandonStoppedPreparation({...args,requestKey:'different'}),/exact SS-05/);
+ await assert.rejects(store.prepare(run(v.id,'still-locked')),/already at sea/);
+ const original=db.map.get('outputs/failed-queue').metadata;
+ original.error='provider HTTP 429';
+ await assert.rejects(store.abandonStoppedPreparation(args),/stopped preparation failure/);
+ original.error='My Portal submarine_execution_prepare failed; no retry';
+ db.map.get(COLLECTIONS.runs+'/'+p.runId).body='existing original';
+ await assert.rejects(store.abandonStoppedPreparation(args),/possible inference/);
+ delete db.map.get(COLLECTIONS.runs+'/'+p.runId).body;
+ const result=await store.abandonStoppedPreparation(args);
+ assert.equal(result.run.status,'abandoned');
+ assert.equal(result.run.leaseTokenHash,undefined);
+ assert.equal((await store.prepare(run(v.id,'stopped-prepare'))).replayed,true);
+ assert.equal((await store.abandonStoppedPreparation(args)).alreadyAbandoned,true);
+ await assert.rejects(store.record({runId:p.runId,leaseToken:p.leaseToken,body:'not allowed',actualModel:'test'}),/lease mismatch/);
+ for(let i=0;i<6;i++){
+   const next=await store.prepare(run(v.id,'fresh-'+i));
+   assert.equal((await store.record({runId:next.runId,leaseToken:next.leaseToken,body:'mock original '+i,actualModel:'test'})).run.status,'completed');
+ }
+ assert.equal(calls.length,0);
+});
