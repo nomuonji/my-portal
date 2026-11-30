@@ -93,6 +93,10 @@ jobs:
           set -e
           if grep -Fxq "SSH_TRANSPORT_OK" "$log"; then echo "SSH TRANSPORT OK"; fi
           if grep -Fxq "OWNER REVIEWED PREPARATION RECOVERY VERIFIED" "$log"; then echo "OWNER REVIEWED PREPARATION RECOVERY VERIFIED"; fi
+          if grep -Fxq "LEDGER_RANGE_REGRESSION_OK" "$log"; then echo "LEDGER RANGE MOCK TEST PASSED"; fi
+          if grep -Fxq "OWNER REVIEWED LEDGER GUARD ARCHIVED" "$log"; then echo "OWNER REVIEWED LEDGER GUARD ARCHIVED"; fi
+          if grep -Fxq "UNRELATED GUARD RETAINED" "$log"; then echo "UNRELATED GUARD RETAINED"; fi
+          if grep -Fxq "OPTIMIZED: exact reservation authority; ledger display window independent" "$log"; then echo "LEDGER PATCH VERIFIED"; fi
           if grep -Fxq "BOUNDED_WAVES_TEST_OK" "$log"; then echo "BOUNDED WAVES MOCK TEST PASSED"; fi
           if grep -Fxq "OPTIMIZED: bounded waves already installed" "$log"; then echo "BOUNDED WAVES ALREADY INSTALLED"; fi
           if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$log"; then
