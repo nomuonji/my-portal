@@ -289,6 +289,100 @@ if marker not in s:
 else:
     subprocess.run(['node','--check',str(p)],check=True)
 PY
+# Keep the server's exact request-key reservation as the authority for replay.
+# The list API reports aggregate inventory counts independently of its 100-row
+# presentation window. Never infer that a key is new from its absence in that window.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, re, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+marker='// SIWC_EXACT_RESERVATION_V5'
+if marker not in s:
+    # Only remove the known total-count vs returned-window refusal. Fail closed
+    # on an unexpected runner version, rather than editing an arbitrary check.
+    pattern=r"""(?m)^([ \t]*)if\s*\(([^\n]+)\)\s*(?:\{\s*)?fail\(['"]Execution ledger exceeds readable range; stop to avoid duplicate requests['"]\);?\s*(?:\})?[ \t]*$"""
+    matches=list(re.finditer(pattern,s))
+    if len(matches)!=1 or 'runs' not in matches[0].group(2) or 'count' not in matches[0].group(2):
+        raise SystemExit('Runner version differs; ledger range guard not recognized')
+    if s.count('    wave.push({a,prepared});')!=1 or 'submarine_execution_prepare' not in s or 'runs.unharvested+old+wave.length>=48' not in s or 'const width=1; // SIWC_SINGLE_PORTAL_LEASE_V3' not in s:
+        raise SystemExit('Runner version differs; reservation/inventory anchors missing')
+    m=matches[0]
+    s=s[:m.start()]+m.group(1)+'validateLedgerSummary(runs);'+s[m.end():]
+    anchor='    wave.push({a,prepared});'
+    s=s.replace(anchor,'    assertFreshReservation(prepared);\n'+anchor,1)
+    helper="""// SIWC_EXACT_RESERVATION_V5
+// The server atomically reserves by stable requestKey; old replay receipts
+// never authorize a new inference, even if outside the visible list window.
+export function validateLedgerSummary(runs){
+  if(!runs||!Array.isArray(runs.items)||!Number.isSafeInteger(runs.count)||!Number.isSafeInteger(runs.unharvested)||runs.count<runs.items.length||runs.unharvested<0||runs.unharvested>runs.count)fail('Invalid execution ledger summary; stop');
+}
+export function assertFreshReservation(prepared){
+  if(!prepared||prepared.replayed===true||typeof prepared.runId!=='string'||!prepared.runId||typeof prepared.leaseToken!=='string'||!prepared.leaseToken||typeof prepared.executionInput?.system!=='string'||typeof prepared.executionInput?.user!=='string')fail('No fresh execution reservation; stop without inference');
+}
+"""
+    anchor='async function batch(session,model,dir,rl,portalKey,job=null){'
+    if s.count(anchor)!=1: raise SystemExit('Runner version differs; batch anchor missing')
+    s=s.replace(anchor,helper+anchor,1)
+    fd,tmp=tempfile.mkstemp(prefix='runner-ledger-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        test=r"""
+import assert from 'node:assert/strict';
+const {validateLedgerSummary,assertFreshReservation}=await import(process.argv[1]);
+const sample=Array.from({length:100},(_,i)=>({id:'recent-'+i}));
+for(const count of [100,101,10000])assert.doesNotThrow(()=>validateLedgerSummary({items:sample,count,unharvested:0}));
+assert.throws(()=>validateLedgerSummary({items:sample,count:99,unharvested:0}),/Invalid execution ledger summary/);
+assert.throws(()=>validateLedgerSummary({items:sample,count:101,unharvested:undefined}),/Invalid execution ledger summary/);
+assert.throws(()=>validateLedgerSummary({items:sample,count:101,unharvested:102}),/Invalid execution ledger summary/);
+const fresh={runId:'new-id',leaseToken:'mock-token',executionInput:{system:'mock',user:'mock'}};
+assert.doesNotThrow(()=>assertFreshReservation(fresh));
+for(const receipt of [{replayed:true,run:{id:'old-outside-window',status:'completed'}},{...fresh,replayed:true},{runId:'missing-lease'},null])assert.throws(()=>assertFreshReservation(receipt),/No fresh execution reservation/);
+console.log('LEDGER_RANGE_REGRESSION_OK');
+"""
+        subprocess.run(['node','--input-type=module','-e',test,Path(tmp).as_uri()],check=True)
+        backup=p.with_name('runner.pre-ledger-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    if s.count('validateLedgerSummary(runs);')!=1 or s.count('assertFreshReservation(prepared);')!=1 or 'Execution ledger exceeds readable range; stop to avoid duplicate requests' in s:raise SystemExit('Runner version differs; ledger repair invariant failed')
+    subprocess.run(['node','--check',str(p)],check=True)
+print('OPTIMIZED: exact reservation authority; ledger display window independent')
+PY
+# One-time owner-requested repair of the verified non-provider ledger failure.
+# Review receipt: Actions 46397183447 shutdown step succeeded; queue
+# cuUUgpkxelrgqtMZc1cL failed on the known ledger check; five completed
+# executions harvested, no running reservation or pending journal observed.
+# Do NOT retry the failed queue. Archive only this exact incident guard, during
+# a no-inference probe, after the compatible patch and mock checks succeeded.
+if [[ "$mode" == "probe" ]]; then
+python3 - "$root" <<'PY'
+from pathlib import Path
+from datetime import datetime, timezone
+import sys, stat
+root=Path(sys.argv[1])
+guard=root/'siwc-drain.guard'
+archive=root/'siwc-drain.guard.reviewed-ledger-46397183447'
+if guard.exists() or guard.is_symlink():
+    if not stat.S_ISREG(guard.lstat().st_mode) or guard.is_symlink():
+        raise SystemExit('SIWC PAUSED: unexpected guard type')
+    stamp=datetime.fromisoformat(guard.read_text(encoding='utf-8').strip().replace('Z','+00:00'))
+    lo=datetime.fromisoformat('2026-11-30T10:08:37+00:00')
+    hi=datetime.fromisoformat('2026-11-30T10:09:32.017000+00:00')
+    if lo<=stamp<=hi:
+        if archive.exists() or archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
+        guard.rename(archive)
+        print('OWNER REVIEWED LEDGER GUARD ARCHIVED')
+    else:
+        print('UNRELATED GUARD RETAINED')
+else:
+    print('NO ACTIVE DRAIN GUARD')
+PY
+fi
 if [[ "$mode" == "probe" ]]; then
   echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
   exit 0
