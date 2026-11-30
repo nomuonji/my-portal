@@ -134,3 +134,29 @@ test('environment config requires explicit unlimited or a valid numeric cap; mis
   process.env.SUBMARINE_AMD_DAILY_CALL_LIMIT='unlimited';process.env.SUBMARINE_AMD_ENABLED='0';assert.equal(providerStatus().configured,false);
  }finally{for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
 });
+
+test('comparison model and compact output budget are request-bound; explicit source-free control never includes example text',async()=>{
+ const {store,calls,run}=setup();const v=await store.register(specimen);
+ await assert.rejects(store.execute(run(v.id,'bad-model',{model:'unknown-paid-model'})),/allowlist/);
+ await assert.rejects(store.execute(run(v.id,'bad-cap',{maxOutputTokens:32})),/maxOutputTokens/);
+ await assert.rejects(store.execute(run(v.id,'bad-empty',{sources:[]})),/source excerpts/);
+ await assert.rejects(store.execute(run(v.id,'bad-control',{sourceFree:true})),/empty sources/);
+ assert.equal(calls.length,0);
+ const args=run(v.id,'compare',{model:'Qwen3.8-27B',maxOutputTokens:384,sourceFree:true,sources:[]});
+ const r=await store.execute(args);
+ assert.equal(r.run.requestedModel,'Qwen3.8-27B');assert.equal(r.run.maxOutputTokens,384);assert.equal(r.run.sourceFree,true);
+ assert.equal(calls[0].request.model,'Qwen3.8-27B');assert.equal(calls[0].request.max_tokens,384);
+ assert.doesNotMatch(calls[0].request.messages[1].content,/public material/);
+ assert.equal((await store.execute(args)).replayed,true);assert.equal(calls.length,1);
+ await assert.rejects(store.execute({...args,model:'Gemma-4-31B-IT'}),/requestKey/);
+ await assert.rejects(store.execute({...args,maxOutputTokens:512}),/requestKey/);
+ await store.execute(run(v.id,'default'));
+ assert.equal(calls[1].request.model,'amd-test-model');assert.equal(calls[1].request.max_tokens,2048);
+});
+test('timeout is recorded separately from provider quota errors without retries or raw messages',async()=>{
+ let count=0;
+ const {store,run}=setup({fetch:async()=>{count++;if(count===1)throw new DOMException('secret diagnostic','TimeoutError');return {ok:false,status:429};}});
+ const v=await store.register(specimen);
+ const a=await store.execute(run(v.id,'timeout'));assert.match(a.run.error,/request timeout/);assert.doesNotMatch(JSON.stringify(a.run),/secret diagnostic/);
+ assert.equal((await store.execute(run(v.id,'quota'))).run.error,'AMD HTTP 429');assert.equal(count,2);
+});
