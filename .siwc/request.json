@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "auth-check",
-  "freeOnlyConfirmed": false,
-  "requestId": "pat-check-20261130-01"
+  "action": "probe",
+  "freeOnlyConfirmed": true,
+  "requestId": "lifecycle-probe-20261130-01"
 }
