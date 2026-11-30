@@ -109,3 +109,28 @@ test('AMD catalog unavailable, missing model and invalid schema are not successf
  assert.equal((await store.probe({confirm:true})).status,'invalid_response');
  const fail=await store.probe({confirm:true});assert.equal(fail.status,'transport_or_invalid_response');assert.doesNotMatch(JSON.stringify(fail),/server-only-secret/);
 });
+
+test('owner-selected unlimited mode removes local daily cap while preserving accounting, one-call idempotency and provider errors',async()=>{
+ const {store,db,cfg,calls,run}=setup();const v=await store.register(specimen);
+ await store.execute(run(v.id,'before1'));await store.execute(run(v.id,'before2'));
+ await assert.rejects(store.execute(run(v.id,'blocked')),/daily call cap/);
+ cfg.dailyCallLimit=null;
+ for(const key of ['after1','after2','after3']) assert.equal((await store.execute(run(v.id,key))).run.status,'completed');
+ assert.equal((await store.execute(run(v.id,'after1'))).replayed,true);
+ assert.equal(calls.length,5);
+ const budgets=[...db.map].filter(([key])=>key.startsWith(COLLECTIONS.budgets+'/'));
+ assert.equal(budgets.length,1);assert.equal(budgets[0][1].calls,5);
+});
+test('environment config requires explicit unlimited or a valid numeric cap; missing or invalid cap fails closed',()=>{
+ const {providerStatus}=require('../functions/submarineExecutionStore');
+ const keys=['AMD_TOKENLAB_API_KEY','AMD_TOKENLAB_MODEL','SUBMARINE_AMD_ENABLED','SUBMARINE_AMD_DAILY_CALL_LIMIT'];
+ const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ try {
+  process.env.AMD_TOKENLAB_API_KEY='test-only-secret';process.env.AMD_TOKENLAB_MODEL='test-model';process.env.SUBMARINE_AMD_ENABLED='1';
+  for(const [raw,configured,limit,mode] of [['unlimited',true,null,'unlimited'],['1',true,1,'capped'],['100',true,100,'capped'],['101',false,null,'unconfigured'],['0',false,null,'unconfigured'],['',false,null,'unconfigured'],['oops',false,null,'unconfigured']]){
+   process.env.SUBMARINE_AMD_DAILY_CALL_LIMIT=raw;const s=providerStatus();assert.equal(s.configured,configured);assert.equal(s.dailyCallLimit,limit);assert.equal(s.dailyLimitMode,mode);assert.doesNotMatch(JSON.stringify(s),/test-only-secret/);
+  }
+  delete process.env.SUBMARINE_AMD_DAILY_CALL_LIMIT;assert.equal(providerStatus().configured,false);
+  process.env.SUBMARINE_AMD_DAILY_CALL_LIMIT='unlimited';process.env.SUBMARINE_AMD_ENABLED='0';assert.equal(providerStatus().configured,false);
+ }finally{for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
+});
