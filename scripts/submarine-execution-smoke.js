@@ -81,3 +81,31 @@ test('legacy immutable pool migration resolves exact module versions and preserv
  const a=await store.importPool(args);const b=await store.importPool(args);
  assert.equal(a.imported.length,1);assert.equal(b.imported[0].unchanged,true);assert.deepEqual((await store.get({versionId:a.imported[0].id})).modules,specimen.modules);
 });
+
+test('explicit AMD model catalog probe does not consume generation budget or disclose provider errors',async()=>{
+ const seen=[];
+ const {store,db,cfg}=setup({fetch:async(url,req)=>{
+   seen.push({url,method:req.method,body:req.body,redirect:req.redirect,authenticated:req.headers.Authorization==='Bearer server-only-secret'});
+   if(seen.length===1)return {ok:true,status:200,json:async()=>({data:[{id:'amd-test-model'},{id:'Gemma-4-31B-IT'},{id:'amd-test-model'},{id:'server-only-secret'},{id:'bad model'}]})};
+   return {ok:false,status:401,text:async()=>{throw new Error('raw response must not be read');}};
+ }});
+ await assert.rejects(store.probe({}),/confirm=true/);
+ assert.equal(seen.length,0);
+ const ok=await store.probe({confirm:true});
+ assert.equal(ok.status,'catalog_ok');assert.equal(ok.configuredModelPresent,true);
+ assert.deepEqual(ok.availableModelIds,['Gemma-4-31B-IT','amd-test-model']);
+ assert.equal(ok.generationTested,false);
+ assert.deepEqual(seen[0],{url:'https://api.tokenlab.amd.com/v1/models',method:'GET',body:undefined,redirect:'error',authenticated:true});
+ assert.doesNotMatch(JSON.stringify(ok),/server-only-secret/);
+ const failed=await store.probe({confirm:true});
+ assert.equal(failed.status,'http_error');assert.equal(failed.httpStatus,401);assert.equal(failed.configuredModelPresent,null);
+ assert.equal([...db.map.keys()].some(k=>k.startsWith(COLLECTIONS.budgets+'/')||k.startsWith(COLLECTIONS.runs+'/')),false);
+ cfg.configured=false;assert.equal((await store.probe({confirm:true})).status,'unconfigured');assert.equal(seen.length,2);
+});
+test('AMD catalog unavailable, missing model and invalid schema are not successful inference',async()=>{
+ let n=0;
+ const {store}=setup({fetch:async()=>{n++;if(n===1)return {ok:true,status:200,json:async()=>({data:[{id:'another-model'}]})};if(n===2)return {ok:true,status:200,json:async()=>({unexpected:true})};throw new Error('server-only-secret');}});
+ const absent=await store.probe({confirm:true});assert.equal(absent.configuredModelPresent,false);assert.equal(absent.generationTested,false);
+ assert.equal((await store.probe({confirm:true})).status,'invalid_response');
+ const fail=await store.probe({confirm:true});assert.equal(fail.status,'transport_or_invalid_response');assert.doesNotMatch(JSON.stringify(fail),/server-only-secret/);
+});
