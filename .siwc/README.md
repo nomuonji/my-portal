@@ -22,3 +22,33 @@ The workflow verifies the existing target, refuses unexpected lifecycle states, 
 No raw remote logs, access tokens, prompts, or model bodies are published in Actions logs; only stage markers and exit codes are printed. Actual experimental results and provider receipts are in My Portal. The PAT is available only to lifecycle steps and is not intentionally transferred over SSH. SSH key files are removed at step exit; the hosted runner is disposable. GitHub may retain a now-unusable public key in the VM. Never forward an agent or expose an SSH port publicly.
 
 First real Actions lifecycle run still requires the owner's one-time environment/PAT setup. The existing Windows-to-Codespace SSH and SIWC generation path were tested separately, not this hosted workflow.
+
+## Bounded parallel generation (2026-11-30)
+
+The owner requested optimization subject to compliance and no extra charges.
+Only existing owner-authorized SS-05 immutable plans on the dedicated personal VM
+are eligible. Max two independent inference requests per wave, one shared account,
+one existing model; no limit discovery, automatic concurrency increase, account/token
+rotation, paid fallback or retry on provider failure. Two is a local conservative
+choice, not an OpenAI-certified safe threshold. A single request remains the default
+for non-VM/local batch mode. The VM refreshes once per wave and serializes preparation,
+journaling and ledger recording. Each wave is awaited completely before another
+wave begins. Completed siblings are recorded even when another inference fails.
+
+A private siwc-drain.guard file is created before the drain and removed only on
+clean return. Failed/aborted drains block subsequent automatic execution, including
+across VM restarts. The owner must inspect the queue, provider limits and any
+pending encrypted journals before removing the guard; never remove it just to
+repeat a rate-limited request. No automatic reset interval is inferred. See:
+https://openai.com/policies/sign-in-with-chatgpt-terms/
+https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery
+Check ChatGPT Settings > Usage for application-specific limits and paid credits.
+If a usage limit is reached, pause until the owner confirms that usage is available.
+No additional scheduled wakeups are installed. Batch all approved jobs before
+one wake-up and stop after queue drain. An eight-minute SSH bound still applies.
+Only public source packets and nonconfidential experimental Skills; no external
+generic API, distribution of credentials, or automatic posting.
+
+The update runs no-inference mock checks against the patched runner before replacing
+it. A successful mock check proves concurrency and refresh control for the helper,
+not real provider capacity or account safety.
