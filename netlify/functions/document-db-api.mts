@@ -59,6 +59,7 @@ function collectionPath(value: unknown) {
   if (!path || parts.length % 2 !== 1 || parts.some((part) => part.length > 500)) {
     throw new Error("Invalid collection path");
   }
+  if (["prompts", "prompt_versions"].includes(parts[0])) throw new Error("Use the dedicated prompt API");
   return path;
 }
 
