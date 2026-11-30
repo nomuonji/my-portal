@@ -458,7 +458,7 @@ function NativeExecutionPanel({ submarineId }) {
       <Typography variant="body2" color="text.secondary">完成した仮スキルの固定版で通常の制作依頼を実行します。未公開の試作のみ。本人評価・正式リリースとは別です。</Typography>
       {error && <Alert severity="warning">{error}</Alert>}
       <Alert severity={registry?.provider?.configured ? 'info' : 'warning'}>
-        {registry?.provider?.configured ? 'AMD: ' + registry.provider.model + ' / 日次上限 ' + registry.provider.dailyCallLimit + ' 回' : 'AMD未有効化または未設定。既存の定期ランナーは継続可能です。'}
+        {registry?.provider?.configured ? 'AMD: ' + registry.provider.model + (registry.provider.dailyLimitMode === 'unlimited' ? ' / 独自日次上限なし（AMD側の制限あり）' : ' / 日次上限 ' + registry.provider.dailyCallLimit + ' 回') : 'AMD未有効化または未設定。既存の定期ランナーは継続可能です。'}
       </Alert>
       {!registry?.items?.length && <Typography variant="body2">仮スキルが未登録です。道場からネイティブ登録または既存プールの移行を実行してください。</Typography>}
       <TextField select size="small" label="仮スキル固定版" value={variant} onChange={change(setVariant)} disabled={busy || !registry?.items?.length}>

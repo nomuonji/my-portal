@@ -26,16 +26,18 @@ const headId = (sub, key) => sub + '__' + key;
 const verId = (sub, key, n) => headId(sub, key) + '__v' + String(n).padStart(6, '0');
 const env = name => process.env[name] || (() => { try { return globalThis.Netlify?.env?.get(name); } catch { return undefined; } })();
 function providerConfig() {
-  const cap = Number(env('SUBMARINE_AMD_DAILY_CALL_LIMIT'));
+  const rawCap = env('SUBMARINE_AMD_DAILY_CALL_LIMIT');
+  const unlimited = rawCap === 'unlimited';
+  const cap = unlimited ? null : Number(rawCap);
   const model = env('AMD_TOKENLAB_MODEL');
   const key = env('AMD_TOKENLAB_API_KEY');
   const enabled = env('SUBMARINE_AMD_ENABLED') === '1';
-  const configured = enabled && Boolean(key && model && Number.isInteger(cap) && cap >= 1 && cap <= 100);
+  const configured = enabled && Boolean(key && model && (unlimited || (Number.isInteger(cap) && cap >= 1 && cap <= 100)));
   return { enabled, configured, model: model || null, dailyCallLimit: configured ? cap : null, key };
 }
 function publicConfig() {
   const { enabled, configured, model, dailyCallLimit } = providerConfig();
-  return { provider: 'amd', enabled, configured, model, dailyCallLimit, maxOutputTokens: 2048, toolMode: 'supplied_public_sources_only', autoRetry: false };
+  return { provider: 'amd', enabled, configured, model, dailyCallLimit, dailyLimitMode: configured ? (dailyCallLimit === null ? 'unlimited' : 'capped') : 'unconfigured', maxOutputTokens: 2048, toolMode: 'supplied_public_sources_only', autoRetry: false };
 }
 function normalizeVariant(input) {
   const submarineId = slug(input.submarineId, 'submarineId');
@@ -177,7 +179,7 @@ function createStore(options = {}) {
       const budget = engine === 'amd' ? read(await tx.get(budgetRef)) : null;
       const history = await tx.get(db().collection(COLLECTIONS.runs).where('submarineId','==',submarineId));
       if (history.docs.filter(d=>{const r=d.data();return ['completed','partial'].includes(r.status)&&r.harvestStatus==='unreviewed';}).length >= 48) throw new Error('unharvested prototype cap reached (48)');
-      if (engine === 'amd' && (budget?.calls || 0) >= cfg.dailyCallLimit) throw new Error('AMD daily call cap reached');
+      if (engine === 'amd' && cfg.dailyCallLimit !== null && (budget?.calls || 0) >= cfg.dailyCallLimit) throw new Error('AMD daily call cap reached');
       if (stale?.status === 'running') tx.set(ref(COLLECTIONS.runs,stale.id),{...stale,status:'abandoned',finishedAt:now(),error:'lease expired; no automatic retry'});
       const run = {id,submarineId,baseId:variant.baseId,versionId,variantKey:variant.variantKey,variantFingerprint:variant.fingerprint,requestKey,requestHash,task,sources,engine,requestedModel:cfg?.model||null,status:'running',createdAt:now(),leaseTokenHash:sha(token),harvestStatus:'unreviewed',researchOnly:true,limitations:['source excerpts supplied by caller; not independently retrieved by engine','no browsing or tool execution','internal exploratory result, not a human verdict or production approval']};
       tx.set(runRef,run);
