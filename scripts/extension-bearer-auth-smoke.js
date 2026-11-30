@@ -1,0 +1,25 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
+const {createAuthConfig}=require('../functions/mcpAuthConfig');
+const {authorizeExtensionBearer}=require('../functions/extensionBearerAuth');
+const {makeStore}=require('../functions/chromeExtensionCredentials');
+test('real HTTP Headers authenticate both existing MCP key and issued extension key',async()=>{
+ const original='example-only-test-key';
+ const hash=createHash('sha256').update(original).digest('hex');
+ const config=createAuthConfig(name=>name==='AGENT_IDEAS_MCP_ACCESS_KEY_HASH'?hash:'');
+ let record;
+ const store=makeStore(()=>({collection:()=>({doc:()=>({set:async r=>{record=r},get:async()=>({exists:!!record,data:()=>record}),delete:async()=>{record=undefined}})})}));
+ const {token}=await store.issue();
+ const verify=async header=>authorizeExtensionBearer(new Headers(header?{Authorization:header}:{}).get('authorization'),config,store.verify);
+ assert.equal(await verify('Bearer '+original),true);
+ assert.equal(await verify('Bearer '+token),true);
+ assert.equal(await verify('bearer '+token),true);
+ assert.equal(await verify('Bearer wrong'),false);
+ assert.equal(await verify('Bearer\\s'+token),false);
+ assert.equal(await verify('Basic '+token),false);
+ assert.equal(await verify(null),false);
+ await store.revoke();
+ assert.equal(await verify('Bearer '+token),false);
+});
