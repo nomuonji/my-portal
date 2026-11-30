@@ -10,6 +10,9 @@ const documentDb: any = (documentDbImport as any).default ?? documentDbImport;
 const promptStore: any = (promptStoreImport as any).default ?? promptStoreImport;
 
 
+import * as chromeCredentialImport from "../../functions/chromeExtensionCredentials.js";
+const chromeCredential: any = (chromeCredentialImport as any).default ?? chromeCredentialImport;
+
 function env(name: string): string | undefined {
   try {
     const value = (globalThis as any).Netlify?.env?.get(name);
@@ -40,9 +43,12 @@ function json(request: Request, value: unknown, status = 200) {
 }
 
 const authConfig: any = ((authConfigImport as any).default ?? authConfigImport).createAuthConfig(env);
-function authorized(request: Request) {
+async function authorized(request: Request) {
   const raw = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
-  return authConfig.sameAccessKey(raw);
+  if (authConfig.sameAccessKey(raw)) return true;
+  if (!raw.startsWith('portalext.')) return false;
+  ensureFirebaseAdmin();
+  return await chromeCredential.verify(raw);
 }
 
 function ensureFirebaseAdmin() {
@@ -55,9 +61,8 @@ function ensureFirebaseAdmin() {
 
 export default async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
-  if (!authorized(request)) return json(request, { error: "Unauthorized" }, 401);
-
   try {
+    if (!(await authorized(request))) return json(request, { error: "Unauthorized" }, 401);
     ensureFirebaseAdmin();
     if (request.method === "POST") {
       const body = await request.json();
