@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-evidence-collision-20261130-v1"
+  "requestId": "owner-authorized-local-input-recovery-46427759852"
 }
