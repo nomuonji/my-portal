@@ -2,6 +2,9 @@ import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as documentDbImport from "../../functions/documentDb.js";
 
+import * as promptStoreImport from "../../functions/promptStore.js";
+const promptStore: any = (promptStoreImport as any).default ?? promptStoreImport;
+
 const documentDb: any = (documentDbImport as any).default ?? documentDbImport;
 
 function env(name: string): string | undefined {
@@ -132,6 +135,7 @@ export default async (request: Request) => {
     const user = await requireFirebaseUser(request);
     const body: any = await parseBody(request);
     const action = String(body.action || "");
+    if (Object.prototype.hasOwnProperty.call(promptStore.actions, action)) return json(await promptStore.dispatch(action, body.args || {}));
     const database = documentDb.getDocumentDb("(default)");
 
     if (action === "status") {
