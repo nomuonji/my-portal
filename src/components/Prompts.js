@@ -27,7 +27,7 @@ export default function Prompts(){
       <Stack direction="row" spacing={1}><Button onClick={load}>再読み込み</Button><Button variant="contained" onClick={()=>edit('create')} disabled={busy}>新規登録</Button></Stack>
     </Stack>
     {error&&<Alert severity="error" onClose={()=>setError('')} sx={{mb:1}}>{error}</Alert>}{notice&&<Alert onClose={()=>setNotice('')} sx={{mb:1}}>{notice}</Alert>}
-    {!loading&&!items.length&&<Alert severity="info" sx={{mb:2}} action={<Button disabled={busy} onClick={()=>run('prompt_migrate_legacy',{})}>移行</Button>}>旧アウトプットDBに登録した3件が未移行の場合は、ここから移行できます。</Alert>}
+    {!loading&&['CUkIc7P4uq4fDGb9p8YM','6z4YYZY0xI1A8VuuBKJd','Po1fRi9yz4gkQSUkZ3jD'].some(id=>!items.some(item=>item.id===id))&&<Alert severity="info" sx={{mb:2}} action={<Button disabled={busy} onClick={()=>run('prompt_migrate_legacy',{})}>移行</Button>}>旧アウトプットDBに登録した3件が未移行の場合は、ここから移行できます。</Alert>}
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'minmax(250px, 1fr) minmax(0, 2fr)'},gap:2}}>
       <Paper variant="outlined" sx={{p:2,minWidth:0}}>
         <TextField fullWidth size="small" label="タイトル・用途検索" value={search} onChange={e=>setSearch(e.target.value)}/>
