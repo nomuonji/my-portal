@@ -107,6 +107,105 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
     print('OPTIMIZED: vm-drain already installed')
 PY
+# Bounded SIWC waves v2. Patch the known installed drain runner, not credentials.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+marker='// SIWC_BOUNDED_WAVES_V2'
+if marker not in s:
+    def replace(old,new):
+        global s
+        if s.count(old)!=1: raise SystemExit('Runner version differs; no changes made')
+        s=s.replace(old,new)
+    replace("async function generate(session,model,system,user){\n  await ensureSession(session);",
+            "async function generate(session,model,system,user,ready=false){\n  if(!ready)await ensureSession(session);")
+    replace("async function batch(session,model,dir,rl,portalKey,job=null){", """// SIWC_BOUNDED_WAVES_V2
+// One account, one VM, one model. Never discover or probe provider limits.
+// A wave contains at most two independent arms. Refresh once before the wave;
+// wait for every in-flight response, preserving successful siblings on failure.
+export async function executeWave(session,wave,execute,refresh=ensureSession){
+  if(!Array.isArray(wave)||wave.length<1||wave.length>2)fail('Invalid bounded wave');
+  await refresh(session);
+  return Promise.allSettled(wave.map(x=>Promise.resolve().then(()=>execute(x))));
+}
+async function batch(session,model,dir,rl,portalKey,job=null){""")
+    replace("  for(const a of planRows){\n    if(job&&result.completed>=job.maxArms)break;", """  const width=job&&session.persist?2:1;
+  let cursor=0;
+  while(cursor<planRows.length&&(!job||result.completed<job.maxArms)){
+    const wave=[];
+    while(cursor<planRows.length&&wave.length<width&&(!job||result.completed+wave.length<job.maxArms)){
+    const a=planRows[cursor++];""")
+    replace("    if(runs.unharvested+old>=48)fail('Existing unharvested inventory cap reached');",
+            "    if(runs.unharvested+old+wave.length>=48){if(wave.length){cursor--;break;}fail('Existing unharvested inventory cap reached');}")
+    replace("    // Do not run again automatically if provider fails; the existing lease expires normally.\n    const generated=await generate(session,model,prepared.executionInput.system,prepared.executionInput.user);",
+            """    wave.push({a,prepared});
+    }
+    if(!wave.length)continue;
+    const outcomes=await executeWave(session,wave,async ({a,prepared})=>{
+    const generated=await generate(session,model,prepared.executionInput.system,prepared.executionInput.user,true);""")
+    replace("    const saved=await portal('submarine_execution_record',receipt);",
+            """    return {a,prepared,generated,receipt,journal};
+    });
+    let firstFailure=null;
+    // Journal successful inference before writing the ledger. Every success is
+    // saved even if its sibling failed. No new wave after any failure.
+    for(const outcome of outcomes){
+    if(outcome.status==='rejected'){firstFailure??=outcome.reason;continue;}
+    const {a,prepared,generated,receipt,journal}=outcome.value;
+    const saved=await portal('submarine_execution_record',receipt);""")
+    replace("  }\n  return result;\n}\n\n// Only owner-authorized", "    }\n    if(firstFailure)throw firstFailure;\n  }\n  return result;\n}\n\n// Only owner-authorized")
+    replace("    // Drain mode makes no provider calls until an actual queued execution.\n    if(mode==='vm-drain'){await serve(session,payload.model,dir,null,payload.portalKey,true,true);return;}",
+            """    // A durable fail-closed guard survives VM stop, timeout, and process death.
+    // Only the owner may clear it after reviewing the recorded failure/usage.
+    const guard=join(dir,'siwc-drain.guard');
+    if(existsSync(guard))fail('SIWC PAUSED: previous drain did not finish cleanly; owner review required');
+    if(mode==='vm-drain'){
+      writeFileSync(guard,new Date().toISOString(),{flag:'wx',mode:0o600});
+      await serve(session,payload.model,dir,null,payload.portalKey,true,true);
+      unlinkSync(guard);
+      return;
+    }""")
+    replace("    if(e.type==='response.failed'||e.type==='response.incomplete'||e.type==='error')fail('Response not completed; no retry');",
+            """    if(e.type==='response.failed'||e.type==='response.incomplete'||e.type==='error'){
+      const code=e.response?.error?.code??e.error?.code??e.code;
+      const known=['subscription_sharing_usage_limit_exceeded','subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_unsupported_capability','subscription_sharing_invalid_user','chatpass_v2_scope_not_authorized','chatpass_v2_invalid_authorization_context','subscription_sharing_route_not_supported','subscription_sharing_user_unavailable'];
+      fail('Response not completed; '+(known.includes(code)?code+'; ':'')+'no retry');
+    }""")
+    # A rejected stream or HTTP status is terminal for this drain; guard persists.
+    fd,tmp=tempfile.mkstemp(prefix='runner-waves-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        # Exercise the actual imported code without provider, credentials or portal.
+        test=r"""
+import assert from 'node:assert/strict';
+const {executeWave,parseResponseStream}=await import(process.argv[1]);
+let refreshes=0,active=0,peak=0;
+const refresh=async()=>{refreshes++};
+const execute=async n=>{assert.equal(refreshes,1);active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,10));active--;if(n===2)throw Error('simulated 429');return n};
+const r=await executeWave({},[1,2],execute,refresh);
+assert.equal(peak,2);assert.equal(active,0);assert.equal(refreshes,1);
+assert.equal(r[0].status,'fulfilled');assert.equal(r[0].value,1);assert.equal(r[1].status,'rejected');
+await assert.rejects(executeWave({},[1,2,3],()=>assert.fail('excess wave'),()=>assert.fail('refresh')));
+await assert.rejects(executeWave({},[1],()=>assert.fail('generate after failed refresh'),async()=>{throw Error('refresh failed')}));
+const enc=new TextEncoder();
+async function* failure(){yield enc.encode('data: '+JSON.stringify({type:'response.failed',response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}})+'\n\n')}
+await assert.rejects(parseResponseStream(failure()),/subscription_sharing_usage_limit_exceeded/);
+console.log('BOUNDED_WAVES_TEST_OK');
+"""
+        subprocess.run(['node','--input-type=module','-e',test,Path(tmp).as_uri()],check=True)
+        backup=p.with_name('runner.pre-waves-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    print('OPTIMIZED: bounded two-arm waves and durable failure guard installed')
+else:
+    subprocess.run(['node','--check',str(p)],check=True)
+    print('OPTIMIZED: bounded waves already installed')
+PY
 if [[ "$mode" == "probe" ]]; then
   echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
   exit 0
