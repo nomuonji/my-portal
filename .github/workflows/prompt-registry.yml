@@ -1,0 +1,19 @@
+name: Prompt registry checks
+on:
+  pull_request:
+    paths:
+      - 'functions/promptStore.js'
+      - 'functions/promptToolSchemas.js'
+      - 'scripts/prompt-store-smoke.js'
+      - '.github/workflows/prompt-registry.yml'
+permissions:
+  contents: read
+jobs:
+  prompt-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/prompt-store-smoke.js
