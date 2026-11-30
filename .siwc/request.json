@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
+  "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "repair-reviewed-ledger-46397183447-20261130"
+  "requestId": "dojo-resume-c1-20261130-after-ledger-repair"
 }
