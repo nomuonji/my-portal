@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
+  "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "lifecycle-identity-probe-20261130-04"
+  "requestId": "generation-e2e-yyFEo3aJ3sZqDRMsMxTP"
 }
