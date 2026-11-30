@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent,
   Chip, CircularProgress, Dialog, Divider, FormControl, Grid, IconButton, InputLabel, MenuItem,
@@ -543,7 +543,7 @@ function SectionLabel({ children }) {
   return <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 800, letterSpacing: '0.12em' }}>{children}</Typography>;
 }
 
-export default function Outputs({ promptOnly = false }) {
+export default function Outputs() {
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [versions, setVersions] = useState([]);
@@ -556,33 +556,27 @@ export default function Outputs({ promptOnly = false }) {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [tagFilter, setTagFilter] = useState('all');
-  const [showArchived, setShowArchived] = useState(false);
-  const detailRequest = useRef(0);
   const [dialog, setDialog] = useState('');
   const [draft, setDraft] = useState(EMPTY_CONTENT);
   const [versionDraft, setVersionDraft] = useState(EMPTY_VERSION);
   const [feedbackDraft, setFeedbackDraft] = useState(EMPTY_FEEDBACK);
 
   const selected = items.find((item) => item.id === selectedId) || null;
-  const selectedVersions = versions.filter((item) => item.outputId === selectedId);
-  const currentVersion = selectedVersions.find((item) => item.id === selected?.currentVersionId) || selectedVersions.find((item) => item.versionNumber === selected?.currentVersion);
-  const selectedVersion = selectedVersions.find((item) => item.id === selectedVersionId)
-    || currentVersion
-    || selectedVersions[0]
+  const selectedVersion = versions.find((item) => item.id === selectedVersionId)
+    || versions.find((item) => item.versionNumber === selected?.currentVersion)
+    || versions[0]
     || null;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const base = collection(db, 'outputs');
-      const snapshot = await getDocs(promptOnly ? query(base, where('type', '==', 'prompt')) : query(base, orderBy('updatedAt', 'desc'), limit(300)));
-      const next = fromSnapshot(snapshot);
-      if (promptOnly) {
-        const millis = (value) => value?.toDate ? value.toDate().getTime() : Date.parse(value || '') || 0;
-        next.sort((a, b) => millis(b.updatedAt) - millis(a.updatedAt));
-      }
+      const snapshot = await getDocs(query(
+        collection(db, 'outputs'),
+        orderBy('updatedAt', 'desc'),
+        limit(300),
+      ));
+      const next = fromSnapshot(snapshot).filter(item => !item.metadata?.migratedToPromptId);
       setItems(next);
       setSelectedId((current) => current && next.some((item) => item.id === current) ? current : '');
     } catch (err) {
@@ -590,18 +584,13 @@ export default function Outputs({ promptOnly = false }) {
     } finally {
       setLoading(false);
     }
-  }, [promptOnly]);
+  }, []);
 
   const loadDetail = useCallback(async (id) => {
-    const request = ++detailRequest.current;
-    setVersions([]);
-    setFeedbackItems([]);
-    setSelectedVersionId('');
     if (!id) {
       setVersions([]);
       setFeedbackItems([]);
       setSelectedVersionId('');
-      setDetailLoading(false);
       return;
     }
     setDetailLoading(true);
@@ -616,21 +605,19 @@ export default function Outputs({ promptOnly = false }) {
         const right = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
         return right - left;
       });
-      if (request !== detailRequest.current) return;
       setVersions(nextVersions);
       setFeedbackItems(nextFeedback);
       setSelectedVersionId((current) => nextVersions.some((item) => item.id === current)
         ? current
         : nextVersions[0]?.id || '');
     } catch (err) {
-      if (request === detailRequest.current) setError('版履歴または評価履歴を読み込めません: ' + (err.message || String(err)));
+      setError('版履歴または評価履歴を読み込めません: ' + (err.message || String(err)));
     } finally {
-      if (request === detailRequest.current) setDetailLoading(false);
+      setDetailLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (promptOnly) { load(); return; }
     let cancelled = false;
     const initialize = async () => {
       try {
@@ -649,14 +636,12 @@ export default function Outputs({ promptOnly = false }) {
     };
     initialize();
     return () => { cancelled = true; };
-  }, [load, promptOnly]);
+  }, [load]);
   useEffect(() => { loadDetail(selectedId); }, [selectedId, loadDetail]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
     return items.filter((item) => {
-      if (promptOnly && (!showArchived && item.status === 'archived')) return false;
-      if (promptOnly && tagFilter !== 'all' && !(item.tags || []).includes(tagFilter)) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (!needle) return true;
       const haystack = [
@@ -664,8 +649,7 @@ export default function Outputs({ promptOnly = false }) {
       ].join(' ').toLocaleLowerCase();
       return haystack.includes(needle);
     });
-  }, [items, search, typeFilter, promptOnly, showArchived, tagFilter]);
-  const availableTags = useMemo(() => [...new Set(items.flatMap((item) => item.tags || []))].sort(), [items]);
+  }, [items, search, typeFilter]);
 
   const counts = useMemo(() => ({
     total: items.length,
@@ -674,7 +658,7 @@ export default function Outputs({ promptOnly = false }) {
   }), [items]);
 
   const openCreate = () => {
-    setDraft(promptOnly ? { ...EMPTY_CONTENT, type: 'prompt', contentFormat: 'text' } : EMPTY_CONTENT);
+    setDraft(EMPTY_CONTENT);
     setDialog('create');
     setError('');
   };
@@ -692,7 +676,7 @@ export default function Outputs({ promptOnly = false }) {
     setError('');
   };
   const openVersion = () => {
-    setVersionDraft(promptOnly && selectedVersion ? { ...EMPTY_VERSION, content: selectedVersion.content || '', contentFormat: selectedVersion.contentFormat || 'text', externalUrl: selectedVersion.externalUrl || '', promptNotes: selectedVersion.promptNotes || '', model: selectedVersion.model || '' } : { ...EMPTY_VERSION, contentFormat: selectedVersion?.contentFormat || 'markdown' });
+    setVersionDraft({ ...EMPTY_VERSION, contentFormat: selectedVersion?.contentFormat || 'markdown' });
     setDialog('version');
     setError('');
   };
@@ -708,13 +692,13 @@ export default function Outputs({ promptOnly = false }) {
     try {
       const title = draft.title.trim();
       if (!title) throw new Error('タイトルを入力してください');
-      if (!draft.content.trim() && (promptOnly || !draft.externalUrl.trim())) throw new Error('本文または外部URLを入力してください');
+      if (!draft.content.trim() && !draft.externalUrl.trim()) throw new Error('本文または外部URLを入力してください');
       const metadata = parseObject(draft.metadataText, 'メタデータ');
       const outputRef = doc(collection(db, 'outputs'));
       const versionRef = doc(collection(db, 'output_versions'));
       const batch = writeBatch(db);
       batch.set(outputRef, {
-        title, type: promptOnly ? 'prompt' : draft.type || 'other', summary: draft.summary.trim(),
+        title, type: draft.type || 'other', summary: draft.summary.trim(),
         tags: splitTags(draft.tagsText), metadata, status: 'active',
         currentVersion: 1, versionCount: 1, currentVersionId: versionRef.id,
         ratingCount: 0, ratingTotal: 0, ratingAverage: null,
@@ -746,7 +730,7 @@ export default function Outputs({ promptOnly = false }) {
       const title = draft.title.trim();
       if (!title) throw new Error('タイトルを入力してください');
       await updateDoc(doc(db, 'outputs', selected.id), {
-        title, type: promptOnly ? 'prompt' : draft.type || 'other', summary: draft.summary.trim(),
+        title, type: draft.type || 'other', summary: draft.summary.trim(),
         tags: splitTags(draft.tagsText), metadata: parseObject(draft.metadataText, 'メタデータ'),
         updatedAt: serverTimestamp(),
       });
@@ -765,7 +749,7 @@ export default function Outputs({ promptOnly = false }) {
     setSaving(true);
     setError('');
     try {
-      if (!versionDraft.content.trim() && (promptOnly || !versionDraft.externalUrl.trim())) throw new Error('本文または外部URLを入力してください');
+      if (!versionDraft.content.trim() && !versionDraft.externalUrl.trim()) throw new Error('本文または外部URLを入力してください');
       const versionNumber = Math.max(Number(selected.currentVersion) || 0, Number(selected.versionCount) || 0) + 1;
       const versionRef = doc(collection(db, 'output_versions'));
       const batch = writeBatch(db);
@@ -843,20 +827,8 @@ export default function Outputs({ promptOnly = false }) {
     }
   };
 
-  const copyPrompt = async (version) => {
-    try {
-      if (!version || !version.content) throw new Error('本文がありません');
-      await navigator.clipboard.writeText(version.content);
-      setNotice('v' + version.versionNumber + ' をコピーしました');
-    } catch (err) { setError('コピーできません: ' + (err.message || String(err))); }
-  };
-  const restorePrompt = async () => {
-    if (!selected) return;
-    try { await updateDoc(doc(db, 'outputs', selected.id), { status: 'active', updatedAt: serverTimestamp() }); await load(); setNotice('アーカイブを解除しました'); }
-    catch (err) { setError(err.message || '解除に失敗しました'); }
-  };
   const dialogTitle = {
-    create: promptOnly ? '新しいプロンプト' : '新しいアウトプット',
+    create: '新しいアウトプット',
     metadata: '基本情報を編集',
     version: '新しいバージョン',
     feedback: 'バージョンを採点',
@@ -866,10 +838,10 @@ export default function Outputs({ promptOnly = false }) {
     <Box sx={{ maxWidth: 1440, mx: 'auto', pb: 7 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} alignItems={{ md: 'center' }} justifyContent="space-between" gap={2} sx={{ mb: 2.5 }}>
         <Box>
-          <SectionLabel>{promptOnly ? 'PROMPT LIBRARY' : 'OUTPUT LIBRARY'}</SectionLabel>
-          <Typography variant="h4" sx={{ fontWeight: 900, letterSpacing: '-0.045em' }}>{promptOnly ? 'プロンプト管理' : 'アウトプットDB'}</Typography>
+          <SectionLabel>OUTPUT LIBRARY</SectionLabel>
+          <Typography variant="h4" sx={{ fontWeight: 900, letterSpacing: '-0.045em' }}>アウトプットDB</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {promptOnly ? '改善・制作・調査など、繰り返し使う指示を管理。現行版をコピーし、変更は新しい版として保存できます。' : '曲・歌詞・文章・動画・画像・コードなど、生成物を版履歴と評価付きで蓄積します。'}
+            曲・歌詞・文章・動画・画像・コードなど、生成物を版履歴と評価付きで蓄積します。
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -895,23 +867,19 @@ export default function Outputs({ promptOnly = false }) {
             <CardContent sx={{ pb: 1 }}>
               <Stack direction="row" spacing={1}>
                 <TextField size="small" fullWidth placeholder="タイトル・タグ・メタデータ検索" value={search} onChange={(event) => setSearch(event.target.value)} />
-                {!promptOnly && <FormControl size="small" sx={{ minWidth: 112 }}>
+                <FormControl size="small" sx={{ minWidth: 112 }}>
                   <InputLabel>タイプ</InputLabel>
                   <Select label="タイプ" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
                     <MenuItem value="all">すべて</MenuItem>
                     {TYPE_OPTIONS.map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
                   </Select>
-                </FormControl>}
+                </FormControl>
               </Stack>
-              {promptOnly && <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                <FormControl size="small" fullWidth><InputLabel>用途タグ</InputLabel><Select label="用途タグ" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}><MenuItem value="all">すべて</MenuItem>{availableTags.map((tag) => <MenuItem key={tag} value={tag}>{tag}</MenuItem>)}</Select></FormControl>
-                <Button size="small" variant={showArchived ? 'contained' : 'outlined'} onClick={() => setShowArchived((value) => !value)} sx={{ flexShrink: 0 }}>アーカイブ{showArchived ? ' 含む' : ''}</Button>
-              </Stack>}
             </CardContent>
             <Divider />
             <Box sx={{ overflowY: 'auto', flex: 1, p: 1 }}>
               {loading ? <Box sx={{ display: 'grid', placeItems: 'center', py: 5 }}><CircularProgress size={26} /></Box>
-                : filtered.length === 0 ? <Typography color="text.secondary" variant="body2" sx={{ p: 2 }}>{promptOnly ? '該当するプロンプトがありません。' : 'まだ成果物がありません。「新規登録」から追加できます。'}</Typography>
+                : filtered.length === 0 ? <Typography color="text.secondary" variant="body2" sx={{ p: 2 }}>まだ成果物がありません。「新規登録」から追加できます。</Typography>
                 : filtered.map((item) => (
                   <Card
                     key={item.id}
@@ -950,7 +918,7 @@ export default function Outputs({ promptOnly = false }) {
             <Card variant="outlined" sx={{ minHeight: 280, display: 'grid', placeItems: 'center', p: 3 }}>
               <Box sx={{ textAlign: 'center' }}>
                 <HistoryIcon sx={{ fontSize: 34, color: 'text.secondary', mb: 1 }} />
-                <Typography variant="h6">{promptOnly ? 'プロンプトを選択' : '成果物を選択'}</Typography>
+                <Typography variant="h6">成果物を選択</Typography>
                 <Typography variant="body2" color="text.secondary">左の一覧から選ぶと、本文・バージョン履歴・評価が表示されます。</Typography>
               </Box>
             </Card>
@@ -973,10 +941,9 @@ export default function Outputs({ promptOnly = false }) {
                       </Stack>
                     </Box>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap">
-                      {promptOnly && <Button size="small" variant="contained" startIcon={<CopyIcon />} disabled={!currentVersion?.content || detailLoading} onClick={() => copyPrompt(currentVersion)}>現行版コピー</Button>}
                       <Button size="small" variant="outlined" startIcon={<EditIcon />} onClick={openMetaEdit}>基本情報</Button>
                       <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={openVersion} disabled={selected.status === 'archived'}>新しい版</Button>
-                      {promptOnly && selected.status === 'archived' ? <Button size="small" onClick={restorePrompt}>復元</Button> : <IconButton size="small" title="アーカイブ" onClick={archiveOutput} disabled={selected.status === 'archived'}><ArchiveIcon /></IconButton>}
+                      <IconButton size="small" title="アーカイブ" onClick={archiveOutput} disabled={selected.status === 'archived'}><ArchiveIcon /></IconButton>
                     </Stack>
                   </Stack>
                   <Stack direction="row" spacing={0.6} useFlexGap flexWrap="wrap" sx={{ mt: 1.2 }}>
@@ -995,7 +962,7 @@ export default function Outputs({ promptOnly = false }) {
                     <Stack direction="row" spacing={0.5}>
                       <Button size="small" variant="outlined" startIcon={<FeedbackIcon />} onClick={openFeedback} disabled={!selectedVersion}>採点</Button>
                       {selectedVersion && (
-                        <IconButton size="small" title="本文をコピー" onClick={() => promptOnly ? copyPrompt(selectedVersion) : navigator.clipboard?.writeText(selectedVersion.content || selectedVersion.externalUrl || '')}>
+                        <IconButton size="small" title="本文をコピー" onClick={() => navigator.clipboard?.writeText(selectedVersion.content || selectedVersion.externalUrl || '')}>
                           <CopyIcon fontSize="small" />
                         </IconButton>
                       )}
@@ -1113,15 +1080,15 @@ export default function Outputs({ promptOnly = false }) {
             {['create', 'metadata'].includes(dialog) && (
               <>
                 <TextField label="タイトル" fullWidth value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required />
-                {!promptOnly && <TextField label="成果物タイプ（自由入力）" fullWidth value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })} helperText="例: song / lyrics / article / image / video / code / 3d-model" />}
+                <TextField label="成果物タイプ（自由入力）" fullWidth value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })} helperText="例: song / lyrics / article / image / video / code / 3d-model" />
                 <TextField label="概要" fullWidth multiline minRows={2} value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
-                <TextField label={promptOnly ? "用途タグ（改善、制作、調査など）" : "タグ（カンマ区切り）"} fullWidth value={draft.tagsText} onChange={(event) => setDraft({ ...draft, tagsText: event.target.value })} />
+                <TextField label="タグ（カンマ区切り）" fullWidth value={draft.tagsText} onChange={(event) => setDraft({ ...draft, tagsText: event.target.value })} />
                 <TextField label="メタデータ（JSON）" fullWidth multiline minRows={4} value={draft.metadataText} onChange={(event) => setDraft({ ...draft, metadataText: event.target.value })} />
               </>
             )}
             {dialog === 'create' && (
               <>
-                <TextField label={promptOnly ? "プロンプト本文" : "本文・歌詞・コードなど"} fullWidth multiline minRows={10} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
+                <TextField label="本文・歌詞・コードなど" fullWidth multiline minRows={10} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <FormControl fullWidth size="small">
                     <InputLabel>本文形式</InputLabel>
