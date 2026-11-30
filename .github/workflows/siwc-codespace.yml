@@ -96,6 +96,12 @@ jobs:
           if grep -Fxq "LEDGER_RANGE_REGRESSION_OK" "$log"; then echo "LEDGER RANGE MOCK TEST PASSED"; fi
           if grep -Fxq "OWNER REVIEWED LEDGER GUARD ARCHIVED" "$log"; then echo "OWNER REVIEWED LEDGER GUARD ARCHIVED"; fi
           if grep -Fxq "OWNER REVIEWED INPUT GUARD ARCHIVED" "$log"; then echo "OWNER REVIEWED INPUT GUARD ARCHIVED"; fi
+          if grep -Fxq "LOCAL_INPUT_RECOVERY_TEST_OK" "$log"; then echo "LOCAL INPUT RECOVERY TEST PASSED"; fi
+          if grep -Fxq "OPTIMIZED: local pre-inference input rejection recovery installed" "$log"; then echo "LOCAL INPUT RECOVERY INSTALLED"; fi
+          if grep -Fxq "AUTO RECOVERED PRE-INFERENCE INPUT REJECTION" "$log"; then
+            echo "AUTO RECOVERED PRE-INFERENCE INPUT REJECTION"
+            echo "input_rejected=true" >> "$GITHUB_OUTPUT"
+          fi
           if grep -Fxq "UNRELATED GUARD RETAINED" "$log"; then echo "UNRELATED GUARD RETAINED"; fi
           if grep -Fxq "OPTIMIZED: exact reservation authority; ledger display window independent" "$log"; then echo "LEDGER PATCH VERIFIED"; fi
           if grep -Fxq "BOUNDED_WAVES_TEST_OK" "$log"; then echo "BOUNDED WAVES MOCK TEST PASSED"; fi
@@ -145,6 +151,7 @@ jobs:
           ACTION: ${{ steps.preflight.outputs.action }}
           PREFLIGHT: ${{ steps.preflight.outcome }}
           EXECUTE: ${{ steps.execute.outcome }}
+          INPUT_REJECTED: ${{ steps.execute.outputs.input_rejected }}
           SHUTDOWN: ${{ steps.shutdown.outputs.verified_shutdown }}
           ALREADY_SHUTDOWN: ${{ steps.preflight.outputs.already_shutdown }}
         shell: bash
@@ -158,6 +165,8 @@ jobs:
           elif [[ "$PREFLIGHT" == "success" && "$EXECUTE" == "success" && "$SHUTDOWN" == "true" ]]; then
             state=success
             description="Requested work completed; VM Shutdown verified"
+          elif [[ "$SHUTDOWN" == "true" && "$INPUT_REJECTED" == "true" ]]; then
+            description="Input rejected before inference; VM Shutdown verified; correct input"
           elif [[ "$SHUTDOWN" == "true" ]]; then
             description="VM Shutdown verified; execution failed; owner review required"
           fi
