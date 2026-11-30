@@ -6,6 +6,27 @@ async function api(action,args={}) {
   const res=await fetch('/api/document-db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,args})});
   const data=await res.json();if(!res.ok)throw Error(data.error||'Request failed');return data;
 }
+function ChromeConnection(){
+  const [open,setOpen]=useState(false),[credential,setCredential]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const run=async(action)=>{
+    setBusy(true);setError('');setNotice('');setCredential(null);
+    try{
+      const token=await auth.currentUser.getIdToken();
+      const response=await fetch('/api/document-db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action,confirm:true})});
+      const data=await response.json();if(!response.ok)throw Error(data.error||'接続キーの操作に失敗しました');
+      if(data.token)setCredential(data);else setNotice('拡張専用キーを無効化しました。');
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  };
+  const close=()=>{if(!busy){setOpen(false);setCredential(null);setError('');setNotice('');}};
+  return <><Button variant="outlined" onClick={()=>setOpen(true)}>Chrome拡張の接続</Button>
+    <Dialog open={open} onClose={close} fullWidth maxWidth="sm"><DialogTitle>Chrome拡張専用キー</DialogTitle><DialogContent><Stack spacing={2}>
+      <Typography>アクセスキーで接続できない場合は、ここからChrome拡張専用キーを発行し、拡張の設定画面のアクセスキー欄に貼り付けてください。</Typography>
+      <Alert severity="info">有効期間90日。発行すると以前の拡張専用キーは無効になります。MCPキー・X同期キーには影響しません。</Alert>
+      {credential&&<><TextField label="拡張専用キー（一度だけ表示）" value={credential.token} fullWidth InputProps={{readOnly:true}}/><Button variant="contained" onClick={async()=>{try{await navigator.clipboard.writeText(credential.token);setNotice('コピーしました');}catch{setError('コピーできません。手動で選択してください。');}}}>キーをコピー</Button><Typography variant="caption">有効期限: {new Date(credential.expiresAt).toLocaleString('ja-JP')}</Typography></>}
+      {notice&&<Alert severity="success">{notice}</Alert>}{error&&<Alert severity="error">{error}</Alert>}
+    </Stack></DialogContent><DialogActions><Button disabled={busy} onClick={close}>閉じる</Button><Button disabled={busy} color="error" onClick={()=>run('chrome_extension_revoke')}>無効化</Button><Button disabled={busy} variant="contained" onClick={()=>run('chrome_extension_issue')}>発行・再発行</Button></DialogActions></Dialog></>;
+}
+
 const empty={title:'',summary:'',tagsText:'',content:'',changeSummary:''};
 export default function Prompts(){
   const [items,setItems]=useState([]),[selected,setSelected]=useState(''),[detail,setDetail]=useState(null),[version,setVersion]=useState(''),[search,setSearch]=useState(''),[tag,setTag]=useState(''),[archived,setArchived]=useState(false),[draft,setDraft]=useState(empty),[mode,setMode]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -24,7 +45,7 @@ export default function Prompts(){
   return <Box sx={{maxWidth:1300,mx:'auto',pb:5}}>
     <Stack direction={{xs:'column',sm:'row'}} justifyContent="space-between" gap={2} sx={{mb:2}}>
       <Box><Typography variant="overline" color="text.secondary">PROMPT LIBRARY</Typography><Typography variant="h4" fontWeight={900}>プロンプト管理</Typography><Typography color="text.secondary" variant="body2">繰り返し使う指示文。実行結果やSkillとは独立して管理します。</Typography></Box>
-      <Stack direction="row" spacing={1}><Button onClick={load}>再読み込み</Button><Button variant="contained" onClick={()=>edit('create')} disabled={busy}>新規登録</Button></Stack>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap"><ChromeConnection/><Button onClick={load}>再読み込み</Button><Button variant="contained" onClick={()=>edit('create')} disabled={busy}>新規登録</Button></Stack>
     </Stack>
     {error&&<Alert severity="error" onClose={()=>setError('')} sx={{mb:1}}>{error}</Alert>}{notice&&<Alert onClose={()=>setNotice('')} sx={{mb:1}}>{notice}</Alert>}
     {!loading&&['CUkIc7P4uq4fDGb9p8YM','6z4YYZY0xI1A8VuuBKJd','Po1fRi9yz4gkQSUkZ3jD'].some(id=>!items.some(item=>item.id===id))&&<Alert severity="info" sx={{mb:2}} action={<Button disabled={busy} onClick={()=>run('prompt_migrate_legacy',{})}>移行</Button>}>旧アウトプットDBに登録した3件が未移行の場合は、ここから移行できます。</Alert>}
