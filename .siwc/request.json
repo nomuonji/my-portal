@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-scene-editor-20261130-v1"
+  "requestId": "repair-reviewed-ledger-46397183447-20261130"
 }
