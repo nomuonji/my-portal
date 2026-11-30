@@ -52,3 +52,7 @@ generic API, distribution of credentials, or automatic posting.
 The update runs no-inference mock checks against the patched runner before replacing
 it. A successful mock check proves concurrency and refresh control for the helper,
 not real provider capacity or account safety.
+
+## Ledger range repair (2026-11-30)
+
+The native list endpoint returns at most 100 rows, but its `count` and `unharvested` aggregates cover all history. The runner now validates those aggregates without requiring the visible window to contain every record. Stable request-key reservation in the server transaction is the duplicate authority: a replay, absent lease, or malformed preparation never reaches model inference. The existing 48-unharvested cap, single active lease, and provider stop rules remain intact. No historical runs are deleted. A one-time no-inference probe may archive only the specifically owner-reviewed local guard from Actions run 46397183447; other guards and the original failed queue remain intact. The probe tests 100, 101 and 10000-row summary counts and rejects replay/malformed receipts before installing the patch. These mock tests do not prove live throughput or provider capacity.
