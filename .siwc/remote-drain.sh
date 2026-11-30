@@ -377,6 +377,18 @@ if guard.exists() or guard.is_symlink():
             raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
         guard.rename(archive)
         print('OWNER REVIEWED LEDGER GUARD ARCHIVED')
+    # Owner explicitly requested recovery of the malformed immutable arm incident.
+    # Actions 46416965309: Invalid immutable arm before any execution reservation;
+    # shutdown verified. 46417328944: guard refusal, shutdown verified again.
+    # Portal queue hnIgtKu7taLZI8adUNtx failed; corrected QoU92A3N0t9Y8ZaxUILa
+    # is still queued. Execution ledger count 162, no active reservation or
+    # unharvested output. Do not replay the failed queue.
+    elif datetime.fromisoformat('2026-11-30T12:16:29.523880+00:00')<=stamp<=datetime.fromisoformat('2026-11-30T12:17:04.450000+00:00'):
+        input_archive=root/'siwc-drain.guard.reviewed-invalid-arm-46416965309'
+        if input_archive.exists() or input_archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: input recovery archive or journal exists')
+        guard.rename(input_archive)
+        print('OWNER REVIEWED INPUT GUARD ARCHIVED')
     else:
         print('UNRELATED GUARD RETAINED')
 else:
