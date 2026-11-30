@@ -268,6 +268,34 @@ function createStore(options = {}) {
     if (started.replayed) return {run:started.run,replayed:true};
     return {runId:started.run.id,leaseToken:started.token,executionInput:executionInput(started.variant,started.run),versionId:started.variant.id,limitations:started.run.limitations};
   }
+  // Explicit operator recovery only after a verified stopped SIWC worker and
+  // a preparation-only failure. Never use this to retry inference or provider limits.
+  async function abandonStoppedPreparation(input) {
+    if (input.confirm !== true || input.workerShutdownVerified !== true) throw new Error('owner confirmation and verified worker shutdown required');
+    const id=documentId(input.runId,'runId'), queueId=documentId(input.queueId,'queueId');
+    const requestKey=requireText(input.requestKey,160,'exact requestKey');
+    const receipt=requireText(input.shutdownReceipt,500,'verified GitHub Actions shutdown receipt');
+    if (!/^https:\/\/github\.com\/nomuonji\/my-portal\/actions\/runs\/[0-9]+$/.test(receipt)) throw new Error('exact shutdown receipt required');
+    const runRef=ref(COLLECTIONS.runs,id), lockRef=ref(COLLECTIONS.locks,'viral-post'), queueRef=ref('outputs',queueId);
+    return db().runTransaction(async tx=>{
+      const run=read(await tx.get(runRef)), lock=read(await tx.get(lockRef)), queue=read(await tx.get(queueRef));
+      const m=queue?.metadata;
+      if (!run || run.submarineId!=='viral-post' || run.engine!=='agent' || run.requestKey!==requestKey || run.researchOnly!==true) throw new Error('exact SS-05 agent reservation required');
+      if (queue?.type!=='siwc_skill_execution_request' || m?.protocol!=='my-portal-siwc-v1' || m?.submarineId!=='viral-post' || m?.state!=='failed' || m?.error!=='My Portal submarine_execution_prepare failed; no retry' || m?.worker!=='siwc-local-v1') throw new Error('exact stopped preparation failure required');
+      const created=Date.parse(run.createdAt), start=Date.parse(m.startedAt), end=Date.parse(m.finishedAt);
+      if (![created,start,end].every(Number.isFinite) || created<start || created>end) throw new Error('reservation does not belong to failed queue interval');
+      if (run.body!==undefined || run.actualModel!==undefined || run.usage!==undefined || run.providerResponseId!==undefined) throw new Error('possible inference receipt; do not abandon');
+      if (run.status==='abandoned' && run.recovery?.queueId===queueId && run.recovery?.shutdownReceipt===receipt) {
+        if (lock?.runId===id) throw new Error('inconsistent recovery state');
+        return {run:publicRun(run),alreadyAbandoned:true};
+      }
+      if (run.status!=='running' || lock?.runId!==id || !run.leaseTokenHash || lock.tokenHash!==run.leaseTokenHash) throw new Error('reservation no longer owns the exact lock');
+      const next={...run,status:'abandoned',finishedAt:now(),leaseTokenHash:null,error:'operator verified stopped preparation; no automatic retry',recovery:{queueId,shutdownReceipt:receipt,workerShutdownVerified:true,at:now()}};
+      tx.set(runRef,next);
+      tx.set(lockRef,{runId:null,tokenHash:null,expiresAt:now()});
+      return {run:publicRun(next),alreadyAbandoned:false};
+    });
+  }
   async function record(input) {
     const id=documentId(input.runId,'runId'), token=requireText(input.leaseToken,100,'leaseToken');
     const body=requireText(input.body,50000,'actual generated body');
@@ -293,6 +321,6 @@ function createStore(options = {}) {
       tx.set(r,next);return next;
     });
   }
-  return {register,importPool,list,get,execute,prepare,record,runs,harvest,probe,providerStatus:publicConfig};
+  return {register,importPool,list,get,execute,prepare,record,abandonStoppedPreparation,runs,harvest,probe,providerStatus:publicConfig};
 }
 module.exports={...createStore(),createStore,COLLECTIONS,AMD_URL};
