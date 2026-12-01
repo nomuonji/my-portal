@@ -167,10 +167,10 @@ async function getExecutableSkill(input={}) {
  }
  // Casebooks supplement approved text, and never silently authorize a new
  // method or treat observed user examples as general rules.
- if(dojos.length){
+ if(dojos.length&&input.includeQualitativeEvidence!==false){
   const store=require('./explorationBaseStore');
   executable.qualitativeEvidence=await Promise.all(dojos.map(async d=>{
-    try{return await store.skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:input.includeRelations===false?2:4,topic:input.topic,hypothesisIds:input.hypothesisIds});}
+    try{return await store.skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:input.includeRelations===false?2:4,topic:input.topic,hypothesisIds:input.casebookTargets?.[d.baseId]??input.hypothesisIds});}
     catch(error){return {baseId:d.baseId,status:'unavailable',reason:String(error.message||error).slice(0,300)};}
   }));
  }
@@ -187,7 +187,7 @@ async function resolveExecutableSkillRelations(executable,input={},loaded=new Ma
    root:executable,intent:input.intent,
    getPolicy:async id=>relationStore.ensureMigrated({id}),
    decorate:relationStore.decorate,
-   getApprovedSkill:async id=>loaded.get(id)||getExecutableSkill({id,includeRelations:false,topic:input.topic}),
+   getApprovedSkill:async id=>loaded.get(id)||getExecutableSkill({id,includeRelations:false,topic:input.topic,includeQualitativeEvidence:input.includeQualitativeEvidence,casebookTargets:input.casebookTargets}),
    maxDepth:3,maxRelated:10,
  });
  const policy=resolved.relationPolicy;
