@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-20261202-computed-observation-v1"
+  "requestId": "recover-plan-format-46682579614-20261202"
 }
