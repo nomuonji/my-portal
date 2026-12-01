@@ -53,7 +53,7 @@ function selectedStage(variant,scope){
 // and independent review. Older snapshots compile byte-for-byte as before.
 function consumerReference(variant,phase){
   const model=variant.snapshot?.consumerModel;
-  if(!model||variant.snapshot?.researchCandidate?.referencePolicy!=='creative_core_v1'||
+  if(!model||!['creative_core_v1','creative_core_v2'].includes(variant.snapshot?.researchCandidate?.referencePolicy)||
      !phase||!['compose','invent','expression','edit','voice','transform'].includes(phase.stage)||
      phase.includesEntry||phase.ids.has('consumer-model-context')||phase.ids.has('baka-culture-content-engine'))
     return {model,policy:'full_frozen'};
@@ -63,7 +63,7 @@ function consumerReference(variant,phase){
   if(definition&&typeof definition==='object'&&!Array.isArray(definition)){
     picked.definition=Object.fromEntries(['model','notAssumed','targeting'].filter(k=>Object.hasOwn(definition,k)).map(k=>[k,definition[k]]));
   }else if(definition!==undefined)picked.definition=definition;
-  return {model:picked,policy:'creative_core_v1'};
+  return {model:picked,policy:variant.snapshot.researchCandidate.referencePolicy};
 }
 function inputMetrics(messages){
   return {inputHash:sha(messages),systemHash:sha(messages.system),userHash:sha(messages.user),
@@ -120,11 +120,37 @@ function activeSkillSections(variant,phase){
   sections.push(...variant.snapshot.supportInstructions.map(p=>({skillId:p.id,revision:p.versionNumber,body:p.body,kind:'supporting_pack'})));
   return sections;
 }
+// New research snapshots only: do not inject a non-selected supporting
+// Pack's general instructions into the isolated compose operation. The
+// complete frozen instructions remain available to the host; selected
+// Skill modules, selected supporting stages and root instructions stay intact.
+// Never change the meaning of historical immutable inputs or approved runs.
+function stageSupportInstructions(variant,phase){
+  const c=variant.snapshot;
+  if(!c)return {active:[],deferred:[]};
+  const all=c.supportInstructions;
+  if(c.researchCandidate?.referencePolicy!=='creative_core_v2'||
+     phase?.packId!=='viral-post-pack'||phase?.stage!=='compose'||phase.includesEntry||
+     phase.ids.has('consumer-model-context')||phase.ids.has('baka-culture-content-engine'))
+    return {active:all,deferred:[]};
+  const deferred=all.filter(p=>{
+    if(p.id===phase.packId||p.id===c.packs[0]?.id)return false;
+    const pack=c.packs.find(x=>x.id===p.id);
+    // Fail conservatively for missing/ambiguous topology or chosen stages.
+    return !!pack&&Array.isArray(pack.stages)&&pack.stages.length===0;
+  });
+  const ids=new Set(deferred.map(p=>p.id));
+  return {active:all.filter(p=>!ids.has(p.id)),deferred};
+}
 function hostInstructions(variant,phase){
   if(!variant.snapshot)return [];
-  return activeSkillSections(variant,phase).flatMap(s=>portableSkill(s.body).host.map((body,i)=>({
+  const existing=activeSkillSections(variant,phase).flatMap(s=>portableSkill(s.body).host.map((body,i)=>({
     skillId:s.skillId,revision:s.revision,kind:s.kind||'skill',section:i+1,bodyHash:sha(body),body
   })));
+  return existing.concat(stageSupportInstructions(variant,phase).deferred.map(p=>{
+    const body=portableSkill(p.body).modelBody;
+    return {skillId:p.id,revision:p.versionNumber,kind:'supporting_pack_stage_reference',section:0,bodyHash:sha(body),body};
+  }));
 }
 function executionManifest(variant,stageScope){
   const phase=selectedStage(variant,stageScope);
@@ -222,8 +248,8 @@ function createStore(options = {}) {
       throw Error('Explicit selected Pack stages required (empty for required-only)');
     const candidate=request.researchCandidate;
     if(candidate!==undefined&&(!candidate||typeof candidate!=='object'||Array.isArray(candidate)||Object.keys(candidate).some(k=>!['skillVersions','referencePolicy'].includes(k))||!Array.isArray(candidate.skillVersions)||candidate.skillVersions.length>12))throw Error('Explicit research candidate skillVersions array required');
-    const referencePolicy=candidate===undefined?undefined:(candidate.referencePolicy??'creative_core_v1');
-    if(referencePolicy!==undefined&&!['creative_core_v1','full_frozen'].includes(referencePolicy))throw Error('Unknown research consumer reference policy');
+    const referencePolicy=candidate===undefined?undefined:(candidate.referencePolicy??(rootId==='viral-post-pack'?'creative_core_v2':'creative_core_v1'));
+    if(referencePolicy!==undefined&&!['creative_core_v1','creative_core_v2','full_frozen'].includes(referencePolicy))throw Error('Unknown research consumer reference policy');
     const overrides=new Map();
     for(const row of candidate?.skillVersions||[]){
       if(!row||Object.keys(row).some(k=>!['skillId','versionNumber'].includes(k)))throw Error('Invalid research Skill override');
@@ -587,7 +613,7 @@ function createStore(options = {}) {
     if(variant.snapshot){
       const c=variant.snapshot;
       system+='\n\n# Execution boundary\nThis is a single unpublished prototype with frozen Skill bodies. Use supplied resources only. Tool instructions describe work for the host; do not pretend to invoke tools, read absent sources, record trials or complete independent gates. If a required observation is unavailable, identify the limitation. Do not expose internal deliberation or report a human verdict.\n\n'+
-        c.supportInstructions.map(p=>'## '+p.id+' v'+p.versionNumber+'\n'+bodyFor(p.body)).join('\n\n');
+        stageSupportInstructions(variant,phase).active.map(p=>'## '+p.id+' v'+p.versionNumber+'\n'+bodyFor(p.body)).join('\n\n');
       if(phase)system+='\nSelected stage: '+phase.packId+' / '+phase.stage+'. Do not perform or certify other stages. The host owns the workflow, evidence handoffs and final gates.';
       else system+='\n\nFrozen Pack composition (host owns execution):\n'+c.packs.map(p=>p.id+' v'+p.versionNumber+': '+p.members.filter(m=>m.selected).map(m=>m.stage+'='+m.skillId).join(', ')).join('\n');
       // No comparison identity, expected outcome, hypothesis labels or
