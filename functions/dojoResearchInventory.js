@@ -11,14 +11,27 @@ const {artifact}=require('./dojoTextureEvidence');
 const HYPOTHESES_PER_PAGE = 12;
 const FEEDBACK_PER_PAGE = 10; // original artifacts are included; keep pages readable
 
-function buildResearchInventory(hypotheses = [], trials = [], feedbackLog = [], runs = []) {
-  const originals=new Map(trials.map(t=>[t.id,artifact(t)]));
-  const ratings = ratedEntries(trials, feedbackLog).map(e => ({
+function researchFeedback(trials,feedbackLog){
+  const originals=new Map(trials.filter(t=>t.status==='rated'&&t.verdict!=='withdrawn').map(t=>[t.id,artifact(t)]));
+  return ratedEntries(trials, feedbackLog).map(e => ({
     id: e.id, kind: e.kind, verdict: e.verdict, userWords: e.userWords || '',
     failStage: e.failStage || '', label: e.label || '', at: e.at || '',
     version: e.version || null, hypothesisIds: e.hypothesisIds || [],
     originalArtifact:e.kind==='trial'?(originals.get(e.id)||null):null,
   }));
+}
+function researchFeedbackDigest(trials=[],feedbackLog=[]){
+  return createHash('sha256').update(JSON.stringify(researchFeedback(trials,feedbackLog))).digest('hex');
+}
+function buildResearchInventory(hypotheses = [], trials = [], feedbackLog = [], runs = []) {
+  const ratings=researchFeedback(trials,feedbackLog);
+  const runResultsByHypothesis=new Map();
+  for(const run of runs)if(run.status==='finished')for(const verdict of run.verdicts||[]){
+    const results=runResultsByHypothesis.get(verdict.hypothesisId)||[];
+    results.push({runId:run.id,result:verdict.result,observed:verdict.observed||''});
+    if(results.length>8)results.shift();
+    runResultsByHypothesis.set(verdict.hypothesisId,results);
+  }
   const byHypothesis = new Map();
   for (const e of ratings) for (const id of new Set(e.hypothesisIds)) {
     const counts = byHypothesis.get(id) || { pass: 0, partial: 0, fail: 0 };
@@ -40,9 +53,7 @@ function buildResearchInventory(hypotheses = [], trials = [], feedbackLog = [], 
         at: e.at || '', reason: e.reason || '', before: e.before || {}, after: e.after || {},
       })),
       humanResults: byHypothesis.get(h.id) || { pass: 0, partial: 0, fail: 0 },
-      runResults: runs.filter(r => r.status === 'finished')
-        .flatMap(r => (r.verdicts || []).filter(v => v.hypothesisId === h.id)
-          .map(v => ({ runId:r.id, result:v.result, observed:v.observed || '' }))).slice(-8),
+      runResults: runResultsByHypothesis.get(h.id)||[],
     }));
   const feedbackDigest = createHash('sha256').update(JSON.stringify(ratings)).digest('hex');
   const hash = createHash('sha256').update(JSON.stringify([ordered, ratings])).digest('hex');
@@ -127,4 +138,4 @@ function validateResearchSynthesis(raw, inventory) {
   };
 }
 
-module.exports={buildResearchInventory,researchPage,validateResearchSynthesis,HYPOTHESES_PER_PAGE,FEEDBACK_PER_PAGE};
+module.exports={buildResearchInventory,researchFeedbackDigest,researchPage,validateResearchSynthesis,HYPOTHESES_PER_PAGE,FEEDBACK_PER_PAGE};
