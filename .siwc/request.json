@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
+  "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "recover-plan-format-46682579614-20261202"
+  "requestId": "dojo-20261202-compose-ablation-computed-v2"
 }
