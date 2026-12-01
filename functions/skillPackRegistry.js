@@ -137,10 +137,8 @@ async function get(input={}){
   const hasEntry=Boolean(definition.entrySkillId);
   const entry=hasEntry?resolved[0]:null;
   const members=hasEntry?resolved.slice(1):resolved;
-  const resourceView=entry?await chatSkills.getExecutableSkill({
-    id:entry.id,intent:input.intent,consumerModelId:input.consumerModelId,
-    consumerModelVersion:input.consumerModelVersion,includeRelations:true,
-  }):null;
+  const resourceView=entry?await chatSkills.resolveExecutableSkillRelations(entry,input,
+    new Map(resolved.map(skill=>[skill.id,skill]))):null;
   result.execution={entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
       versionPolicy:entry.versionPolicy,body:entry.body,qualitativeEvidence:entry.qualitativeEvidence||[]}:null,
     qualitativeEvidence:await Promise.all(release.map(async d=>{
@@ -211,10 +209,8 @@ async function getLegacyPack(input={}){
   const hasEntry=Boolean(result.definition.entrySkillId);
   const actualEntry=hasEntry?entry:null;
   const actualMembers=hasEntry?members:[entry,...members].filter(Boolean);
-  const resourceView=actualEntry?await chatSkills.getExecutableSkill({
-    id:actualEntry.id,intent:input.intent,consumerModelId:input.consumerModelId,
-    consumerModelVersion:input.consumerModelVersion,includeRelations:true,
-  }):null;
+  const resourceView=actualEntry?await chatSkills.resolveExecutableSkillRelations(actualEntry,input,
+    new Map([actualEntry,...actualMembers].map(skill=>[skill.id,skill]))):null;
   result.execution={
     qualitativeEvidence:await Promise.all((release.dojos||[]).map(async d=>{
       try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}
