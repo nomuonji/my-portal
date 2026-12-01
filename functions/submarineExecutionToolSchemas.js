@@ -21,7 +21,8 @@ const packSnapshot={type:'object',properties:{
   intent:{type:'string',enum:['character_ideation','serious_creation','technical_edit','humor_ideation','personal_voice','distribution']},
   topic:str('Topic for historical reference selection',500),
   consumerModelId:str('Explicit consumer model ID',64),consumerModelVersion:str('Exact model version',12),
-  examples:{type:'string',enum:['include','exclude'],description:'Freeze historical casebook examples; exclude for blind/held-out controls'}
+  examples:{type:'string',enum:['include','exclude'],description:'Freeze historical casebook examples; exclude for blind/held-out controls'},
+  exampleTargets:{type:'array',maxItems:8,items:{type:'object',properties:{baseId:str('Dojo ID of the actual examples',90),hypothesisIds:{type:'array',minItems:1,maxItems:12,items:str('Exact H-ID within this dojo',40)}},required:['baseId','hypothesisIds'],additionalProperties:false}}
 },required:['id','versionNumber','stages'],additionalProperties:false};
 const comparison={type:'object',properties:{baselineVersionId:ver,skillId:str('Exactly one baseline Skill to change',90),versionNumber:revision,omit:bool('Explicit research ablation only')},required:['baselineVersionId','skillId'],additionalProperties:false};
 const TOOLS=[
