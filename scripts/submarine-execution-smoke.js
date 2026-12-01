@@ -203,7 +203,7 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
       {skillId:'creative-thinking',required:true,stage:'transform'},{skillId:'quality-gate',required:true,stage:'gate'},
       {skillId:'unselected-extra',required:false,stage:'extra'}]},execution:{versionNumber:1,
       entry:{id:'entry',revision:85,body:'Entry v85',versionPolicy:'latest_dojo_release'},
-      members:[shared(),{skillId:'quality-gate',revision:12,body:'Mandatory gate',stage:'gate'}],
+      members:[shared(),{skillId:'quality-gate',revision:12,body:'Mandatory gate\n<!-- execution:host -->\nPersist the actual review receipt through host tool\n<!-- /execution:host -->',stage:'gate'}],
       relatedSkills:[{id:'consumer-context',revision:2,body:'Consumer context body'}],
       selectedConsumerModel:{id:'audience',version:'1.7',description:'Actual audience model'},
       resourceDependencies:[{kind:'consumer_model',id:'audience',loadState:'resolved_in_my_portal'}]}};
@@ -235,6 +235,10 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
   assert.equal(a.executionManifest.modules.length,3);
   assert.match(a.executionInput.system,/Entry v85.*Creative method v7.*Mandatory gate.*Consumer context body.*Support instructions/s);
   assert.match(a.executionInput.user,/Historical artifact/);
+  assert.doesNotMatch(a.executionInput.system,/Persist the actual review receipt/);
+  assert.equal(a.hostInstructions[0].skillId,'quality-gate');
+  assert.match(a.hostInstructions[0].body,/Persist the actual review receipt/);
+  assert.equal(a.executionManifest.hostSections[0].body,undefined);
   assert.match(a.executionInput.user,/Actual audience model/);
   assert.doesNotMatch(JSON.stringify(a.executionInput),/Candidate creative method|baselineFingerprint|SECRET_HYPOTHESIS/);
   await assert.rejects(store.record({runId:a.runId,leaseToken:a.leaseToken,body:'text',actualModel:'external',inputHash:'wrong'}),/Reported input hash/);
@@ -278,6 +282,8 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
   const gatePreview=await store.preview(gateArgs);
   assert.match(gatePreview.executionInput.user,/stage output/);
   assert.match(gatePreview.executionInput.system,/Mandatory gate/);
+  assert.doesNotMatch(gatePreview.executionInput.system,/Persist the actual review receipt/);
+  assert.equal(gatePreview.hostInstructions.length,1);
   assert.doesNotMatch(gatePreview.executionInput.system,/Creative method v7/);
   assert.equal(gatePreview.handoffs[0].runId,phase.runId);
   assert.equal(gatePreview.handoffs[0].body,undefined);
