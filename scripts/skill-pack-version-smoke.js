@@ -7,6 +7,7 @@ const path=require('node:path');
 const documents=new Map();
 const documentReads=[];
 let scans=0;
+let transactions=0;
 const key=(collection,id)=>collection+'/'+id;
 const ref=(collection,id)=>({
   key:key(collection,id),
@@ -25,7 +26,7 @@ const db={
         .map(([k,v])=>({id:k.slice(collection.length+1),data:()=>v}))};
     }}),
   }),
-  runTransaction:async fn=>fn({get:r=>r.get(),set:(r,v)=>documents.set(r.key,structuredClone(v))}),
+  runTransaction:async fn=>{transactions++;return fn({get:r=>r.get(),set:(r,v)=>documents.set(r.key,structuredClone(v))});},
 };
 let approved=1;
 const skillReads=[];
@@ -98,6 +99,7 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   const first=await packs.createVersion({pack:manifest,expectedCurrentVersion:0,
     changeSummary:'Introduce reusable cognitive capability Pack',confirm:true});
   assert.equal(first.pack.currentVersionNumber,1);
+  assert.equal(documents.has('skillPacks/viral-post-pack'),false,'unrelated Pack writes do not initialize Buzz');
   assert.equal(first.definition.skillType,'intelligence');
   assert.equal(first.definition.entrySkillId,null);
   const updated={...manifest,summary:'A revised method that must be released by its dojo'};
@@ -123,6 +125,8 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   await packs.createVersion({pack:newUnreleased,expectedCurrentVersion:0,
     changeSummary:'A candidate Pack with no approval yet',confirm:true});
   await assert.rejects(()=>packs.get({id:newUnreleased.id,resolve:true}),/no released dojo version/);
+  const initialBuzz=await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true});
+  assert.equal(initialBuzz.definition.versionNumber,1,'missing legacy Pack is initialized on demand');
   const buzzV2={...packs.SEED,summary:'A candidate revision to the originally approved Buzz Pack'};
   await packs.createVersion({pack:buzzV2,expectedCurrentVersion:1,
     changeSummary:'Candidate Pack composition change requires dojo review',confirm:true});
@@ -137,7 +141,10 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   assert.equal(buzzLive.versionPolicy,'legacy_entry_approved_pack_baseline');
   await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true}),/Unapproved/);
   const readsBefore=skillReads.length;
+  const txBefore=transactions,docsBeforePack=documentReads.length;
   const manifestOnly=await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true});
+  assert.equal(transactions,txBefore,'existing Pack lookup opens no bootstrap transaction');
+  assert.deepEqual(documentReads.slice(docsBeforePack),['skillPacks/viral-post-pack','skillPackVersions/viral-post-pack--v1']);
   assert.deepEqual(manifestOnly.definition,buzzLive.definition);
   assert.equal(manifestOnly.pack.currentVersionNumber,2);
   assert.equal(manifestOnly.execution,undefined);
@@ -147,7 +154,9 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   await assert.rejects(()=>packs.get({id:newUnreleased.id,resolve:true,manifestOnly:true}),/no released dojo version/);
   await assert.rejects(()=>packs.get({id:'viral-post-pack',manifestOnly:true}),/manifestOnly requires/);
   await assert.rejects(()=>packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true,stages:['source']}),/manifestOnly requires/);
+  const docsBeforeLegacy=documentReads.length;
   const legacy=await packs.get({id:'marketing-creative-cognition',resolve:true,manifestOnly:true});
+  assert.equal(documentReads.length,docsBeforeLegacy,'legacy projection does not read the unrelated Buzz seed');
   assert.equal(legacy.definition.versionNumber,4);
   assert.equal(legacy.execution,undefined);
   assert.equal(skillReads.length,readsBefore,'legacy manifest must not load Skills either');
