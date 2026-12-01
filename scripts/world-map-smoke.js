@@ -5,6 +5,9 @@ const fs = require('node:fs');
 
 const originalLoad = Module._load;
 const documentMap = new Map();
+const documentReads=[];
+const collectionReads=[];
+let directoryUnavailable=false;
 const data = {
   projects: [{ id: 'site-operations', name: 'Site Operations', status: 'active', repositories: [{ fullName: 'nomuonji/keywords' }], mcpTools: [{ name: 'Sites Operator' }] }],
   spaces: [{ id: 'seo-space', title: 'SEO研究', status: 'active', themeOwner:'user', tags: ['seo'] },
@@ -18,6 +21,8 @@ function documentRef(collection,id) {
   return {
     id:key.split('/').pop(),
     get: async () => {
+      documentReads.push(key);
+      if(directoryUnavailable&&key==='portalContextAtlas/home')throw Error('Directory unavailable');
       const value=documentMap.get(key) || (data[collection]||[]).find(x=>x.id===id);
       return value ? {id:key.split('/').pop(),exists:true,data:()=>value} : {exists:false};
     },
@@ -28,15 +33,17 @@ function database() {
   return {
     collection: name => ({
       doc: id => documentRef(name,id),
-      limit: () => ({ get: async () => ({
-        docs: [...(data[name]||[]).map(value => ({id:value.id,data:()=>value})),
-          ...[...documentMap.entries()].filter(([key])=>key.startsWith(name+'/')).map(([key,value])=>({id:key.split('/').pop(),data:()=>value}))],
-      }) }),
-      where: (field, op, expected) => ({ limit: () => ({ get: async () => ({
-        docs: [...(data[name]||[]).map(value => ({id:value.id,data:()=>value})),
+      limit: () => ({ get: async () => {
+        collectionReads.push(name);
+        return {docs: [...(data[name]||[]).map(value => ({id:value.id,data:()=>value})),
+          ...[...documentMap.entries()].filter(([key])=>key.startsWith(name+'/')).map(([key,value])=>({id:key.split('/').pop(),data:()=>value}))]};
+      } }),
+      where: (field, op, expected) => ({ limit: () => ({ get: async () => {
+        collectionReads.push(name);
+        return {docs: [...(data[name]||[]).map(value => ({id:value.id,data:()=>value})),
           ...[...documentMap.entries()].filter(([key])=>key.startsWith(name+'/')).map(([key,value])=>({id:key.split('/').pop(),data:()=>value}))]
-          .filter(doc => doc.data()[field] === expected),
-      }) }) }),
+          .filter(doc => doc.data()[field] === expected)};
+      } }) }),
     }),
     runTransaction: async action => action({
       get: ref => ref.get(),
@@ -62,6 +69,15 @@ try {
     assert.throws(() => world.cleanRoute({ id: '__proto__', title:'invalid' }), /kebab-case/);
     assert.throws(() => world.cleanRoute({ id:'ok' }), /title required/);
 
+    const coldBoot=await world.getBootstrap();
+    assert.equal(coldBoot.view,'bootstrap');
+    assert.equal(coldBoot.agentGuideStorage,'persisted');
+    assert.deepEqual([...documentMap.keys()],['portalContextAtlas/home'],'cold bootstrap seeds only the Guide');
+    assert.equal(collectionReads.length,0);
+    assert.ok(documentReads.every(x=>x==='portalContextAtlas/home'));
+    assert.ok(Object.values(coldBoot.coverage).every(x=>x==='not_loaded'));
+    assert.equal(coldBoot.chatSkills,undefined);
+    assert.equal(coldBoot.contexts,undefined);
     const before = await world.get();
     assert.equal(before.metadataRevision, 0);
     assert.equal(before.agentGuideStorage,'persisted');
@@ -94,6 +110,19 @@ try {
     assert.ok(compactView.contexts.every(c=>!('decisions' in c)&&!('currentState' in c)));
     assert.ok(compactView.layers.some(l=>l.layer.includes('Exploration Base')));
     assert.equal(compactView.routes.length,before.routes.length);
+    documentReads.length=0;collectionReads.length=0;
+    const warmBoot=await world.getBootstrap();
+    assert.deepEqual(warmBoot.agentGuide,compactView.agentGuide,'retain every canonical instruction');
+    assert.deepEqual(warmBoot.routes,compactView.routes,'retain route boundaries and overrides');
+    assert.deepEqual(warmBoot.layers,compactView.layers);
+    assert.deepEqual(warmBoot.boundaries,compactView.boundaries);
+    assert.deepEqual(documentReads,['portalContextAtlas/home']);
+    assert.equal(collectionReads.length,0);
+    directoryUnavailable=true;
+    const unavailable=await world.getBootstrap();
+    assert.equal(unavailable.agentGuideStorage,'fallback-unavailable');
+    assert.ok(unavailable.warnings.some(x=>x.includes('Directory unavailable')));
+    directoryUnavailable=false;
     const contexts=require('../functions/contextRegistry');
     const chatContext=require('../functions/chatContextRegistry');
     assert.equal(chatContext.cleanSkill({id:'custom',title:'My Skill',body:'A'.repeat(70)}).id,'custom');
@@ -154,6 +183,9 @@ try {
     assert.equal(after.metadataRevision, 1);
     assert.equal(after.routes.find(r => r.id === 'site-seo').title, 'Site SEO');
     assert.equal(after.routes.some(r => r.id === 'keywords'), true);
+    const afterBoot=await world.getBootstrap();
+    assert.equal(afterBoot.routes.find(r=>r.id==='site-seo').title,'Site SEO');
+    assert.equal(afterBoot.metadataRevision,after.metadataRevision);
     const originalGuide=after.agentGuide.instructions;
     const edited=await world.update({confirm:true,expectedRevision:1,agentGuide:{title:'Chat Entry Guide',instructions:originalGuide+'\nFinal: always preserve context.',minimalCustomInstruction:'最初にMy Portalの world_map_get を読んでください。'}});
     assert.equal(edited.metadataRevision,2);
@@ -163,6 +195,7 @@ try {
     const stable=await world.get();
     assert.equal(stable.agentGuide.instructions,edited.agentGuide.instructions);
     assert.equal(stable.agentGuide.version,2);
+    assert.deepEqual((await world.getBootstrap()).agentGuide,stable.agentGuide,'new Guide version visible without loading indexes');
     await assert.rejects(()=>world.update({confirm:true,expectedRevision:2,agentGuide:{title:'Bad',instructions:'short',minimalCustomInstruction:'world_map_get'}}),/250-20000/);
     await assert.rejects(() => world.update({ confirm:true, expectedRevision:0, boundaries:['test'] }), /revision conflict/);
 
