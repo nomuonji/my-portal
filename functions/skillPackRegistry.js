@@ -178,7 +178,7 @@ async function get(input={}){
   const resourceView=entry?await chatSkills.resolveExecutableSkillRelations(entry,input,
     new Map(resolved.map(skill=>[skill.id,skill]))):null;
   const frozenClosure=await frozenExecutionClosure(input,entry,members,resourceView);
-  result.execution={entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
+  result.execution={versionNumber:definition.versionNumber,entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
       versionPolicy:entry.versionPolicy,body:entry.body,qualitativeEvidence:entry.qualitativeEvidence||[]}:null,
     qualitativeEvidence:await Promise.all(release.map(async d=>{
       try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}
