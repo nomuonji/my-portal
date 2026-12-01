@@ -344,3 +344,45 @@ test('explicit consumer snapshot is never silently dropped; example targets and 
   await assert.rejects(store.register({...common,variantKey:'invalid-target',packSnapshot:{...request,examples:'include',exampleTargets:[{baseId:'unrelated-dojo',hypothesisIds:['H-001']}]}}),/Requested example dojo/);
   await assert.rejects(store.register({...common,variantKey:'invalid-blind',packSnapshot:{...request,examples:'exclude',exampleTargets:[target]}}),/Example targets require/);
 });
+
+test('research creative-stage reference projection preserves frozen evidence and old compilation',async()=>{
+  const fullModel={id:'audience',version:'1.7',name:'Audience',role:'market_research_premise',
+    definition:{model:'bounded situation model',notAssumed:['fixed demographic'],targeting:'context',observedShift:['historical metrics'],latentDemand:'market evidence'},
+    variables:[{key:'attention'}],objectives:{reach:['share'],separationRule:'not sales'},
+    evidencePolicy:{labels:['UNKNOWN']},antiPatterns:['never infer sales from likes'],
+    searchEvidence:[{keyword:'historical shopping example',volume:90500}],voices:[{quote:'shopping quote'}],
+    provenance:{source:'evidence history'},preferences:{like:['ranking']},researchProcedure:['market procedure']};
+  const resolver=async args=>({versionPolicy:'latest_dojo_release',definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[
+    {skillId:'creative-thinking',stage:'compose',required:true},{skillId:'human-web-voice',stage:'compose',required:true},{skillId:'consumer-model-context',stage:'audience',required:true},{skillId:'quality-gate',stage:'gate',required:true}]},
+    execution:{versionNumber:1,entry:{id:'entry',revision:1,body:'Entry'},
+      members:[{skillId:'creative-thinking',revision:1,body:'Creative instructions'},{skillId:'human-web-voice',revision:1,body:'Voice instructions'},
+        {skillId:'consumer-model-context',revision:1,body:'Audience instructions'},{skillId:'quality-gate',revision:1,body:'Gate instructions'}],
+      selectedConsumerModel:fullModel}});
+  const {store,run}=setup({resolvePack:resolver,resolveCandidatePack:resolver});
+  const args={submarineId:specimen.submarineId,baseId:specimen.baseId,variantKey:'projection',expectedRevision:0,confirm:true,
+    packSnapshot:{id:'main-pack',versionNumber:1,stages:[],consumerModelId:'audience',examples:'exclude'}};
+  const old=await store.register({...args,variantKey:'original'});
+  const compact=await store.register({...args,packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[]}}});
+  const full=await store.register({...args,variantKey:'full-control',packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[],referencePolicy:'full_frozen'}}});
+  const frozen=await store.get({versionId:compact.id});
+  assert.deepEqual(frozen.snapshot.consumerModel,fullModel);
+  const prev=(id,stage)=>store.preview(run(id,'reference-preview',stage?{stageScope:{packId:'main-pack',stage}}:{}));
+  const c=await prev(compact.id,'compose'),f=await prev(full.id,'compose'),o=await prev(old.id,'compose');
+  assert.deepEqual(o.executionInput,f.executionInput);
+  assert.equal(c.executionManifest.consumerReference.policy,'creative_core_v1');
+  assert.equal(f.executionManifest.consumerReference.policy,'full_frozen');
+  assert.equal(c.executionInput.system,f.executionInput.system);
+  assert.notEqual(c.inputHash,f.inputHash);
+  assert.ok(c.inputMetrics.characters<f.inputMetrics.characters);
+  assert.match(c.executionInput.user,/bounded situation model|not sales/);
+  assert.match(c.executionInput.user,/never infer sales from likes/);
+  assert.doesNotMatch(c.executionInput.user,/historical shopping example|shopping quote|market procedure|historical metrics|evidence history/);
+  assert.match(f.executionInput.user,/historical shopping example/);
+  assert.match(c.executionInput.system,/Creative instructions.*Voice instructions/s);
+  for(const stage of ['audience','gate',undefined]){
+    const p=await prev(compact.id,stage),q=await prev(full.id,stage);
+    assert.deepEqual(p.executionInput,q.executionInput);
+    assert.equal(p.executionManifest.consumerReference.policy,'full_frozen');
+  }
+  await assert.rejects(store.register({...args,variantKey:'bad-profile',packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[],referencePolicy:'drop_everything'}}}),/Unknown research consumer reference policy/);
+});
