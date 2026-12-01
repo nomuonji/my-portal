@@ -63,6 +63,7 @@ function clean(def){
 // user trials and Intelligence Pack documents are not modified.
 async function ensureLegacyPack(){
   const ref=db().collection(PACKS).doc(SEED.id);
+  if((await ref.get()).exists)return;
   const vref=db().collection(VERSIONS).doc(versionDocId(SEED.id,1));
   await db().runTransaction(async tx=>{
     const [index,version]=await Promise.all([tx.get(ref),tx.get(vref)]);
@@ -103,11 +104,15 @@ function selectMemberSkills(definition,stages){
 async function get(input={}){
   if(input.manifestOnly===true&&(input.resolve!==true||input.stages!==undefined))
     throw Error('manifestOnly requires resolve=true without stages');
-  await ensureLegacyPack();
   const id=String(input.id||'');
   if(bridge.owned(id))return getLegacyPack(input);
   if(!ID.test(id))throw Error('Skill Pack id is required');
-  const index=snapshot(await db().collection(PACKS).doc(id).get());
+  const ref=db().collection(PACKS).doc(id);
+  let index=snapshot(await ref.get());
+  if(!index&&id===SEED.id){
+    await ensureLegacyPack();
+    index=snapshot(await ref.get());
+  }
   if(!index)throw Error('Skill Pack not found: '+id);
   const release=input.resolve===true?await require('./explorationBaseStore').trainersOf({kind:'skill_pack',id}):[];
   const approved=[...new Set(release.map(x=>Number(x.releasedVersion)).filter(n=>Number.isInteger(n)&&n>0))];
@@ -164,7 +169,7 @@ async function createVersion(input={}){
   if(!Number.isInteger(expected)||expected<0)throw Error('expectedCurrentVersion must be a nonnegative integer');
   const changeSummary=String(input.changeSummary||'').trim();
   if(changeSummary.length<8||changeSummary.length>1200)throw Error('A specific changeSummary (8-1200 chars) is required');
-  await ensureLegacyPack();
+  if(definition.id===SEED.id)await ensureLegacyPack();
   const packRef=db().collection(PACKS).doc(definition.id);
   const next=expected+1;
   const versionRef=db().collection(VERSIONS).doc(versionDocId(definition.id,next));
