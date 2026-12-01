@@ -63,6 +63,7 @@ function clean(def){
 // user trials and Intelligence Pack documents are not modified.
 async function ensureLegacyPack(){
   const ref=db().collection(PACKS).doc(SEED.id);
+  if((await ref.get()).exists)return;
   const vref=db().collection(VERSIONS).doc(versionDocId(SEED.id,1));
   await db().runTransaction(async tx=>{
     const [index,version]=await Promise.all([tx.get(ref),tx.get(vref)]);
@@ -101,11 +102,17 @@ function selectMemberSkills(definition,stages){
   return definition.skills.filter(s=>s.required || (stages||[]).includes(s.stage));
 }
 async function get(input={}){
-  await ensureLegacyPack();
+  if(input.manifestOnly===true&&(input.resolve!==true||input.stages!==undefined))
+    throw Error('manifestOnly requires resolve=true without stages');
   const id=String(input.id||'');
   if(bridge.owned(id))return getLegacyPack(input);
   if(!ID.test(id))throw Error('Skill Pack id is required');
-  const index=snapshot(await db().collection(PACKS).doc(id).get());
+  const ref=db().collection(PACKS).doc(id);
+  let index=snapshot(await ref.get());
+  if(!index&&id===SEED.id){
+    await ensureLegacyPack();
+    index=snapshot(await ref.get());
+  }
   if(!index)throw Error('Skill Pack not found: '+id);
   const release=input.resolve===true?await require('./explorationBaseStore').trainersOf({kind:'skill_pack',id}):[];
   const approved=[...new Set(release.map(x=>Number(x.releasedVersion)).filter(n=>Number.isInteger(n)&&n>0))];
@@ -128,17 +135,15 @@ async function get(input={}){
     historicDojoRetained:definition.dojoBaseId,
     versionPolicy:approved.length?'latest_dojo_release':(input.resolve===true&&legacyBaseline?'legacy_entry_approved_pack_baseline':'latest_registry_version'),
     dojos:release};
-  if(input.resolve!==true)return result;
+  if(input.resolve!==true||input.manifestOnly===true)return result;
   const selected=selectMemberSkills(definition,input.stages);
   const resolved=await Promise.all([definition.entrySkillId,...selected.map(s=>s.skillId)]
     .filter(Boolean).map(id=>chatSkills.getExecutableSkill({id,includeRelations:false,topic:input.topic})));
   const hasEntry=Boolean(definition.entrySkillId);
   const entry=hasEntry?resolved[0]:null;
   const members=hasEntry?resolved.slice(1):resolved;
-  const resourceView=entry?await chatSkills.getExecutableSkill({
-    id:entry.id,intent:input.intent,consumerModelId:input.consumerModelId,
-    consumerModelVersion:input.consumerModelVersion,includeRelations:true,
-  }):null;
+  const resourceView=entry?await chatSkills.resolveExecutableSkillRelations(entry,input,
+    new Map(resolved.map(skill=>[skill.id,skill]))):null;
   result.execution={entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
       versionPolicy:entry.versionPolicy,body:entry.body,qualitativeEvidence:entry.qualitativeEvidence||[]}:null,
     qualitativeEvidence:await Promise.all(release.map(async d=>{
@@ -164,7 +169,7 @@ async function createVersion(input={}){
   if(!Number.isInteger(expected)||expected<0)throw Error('expectedCurrentVersion must be a nonnegative integer');
   const changeSummary=String(input.changeSummary||'').trim();
   if(changeSummary.length<8||changeSummary.length>1200)throw Error('A specific changeSummary (8-1200 chars) is required');
-  await ensureLegacyPack();
+  if(definition.id===SEED.id)await ensureLegacyPack();
   const packRef=db().collection(PACKS).doc(definition.id);
   const next=expected+1;
   const versionRef=db().collection(VERSIONS).doc(versionDocId(definition.id,next));
@@ -195,7 +200,7 @@ async function getLegacyPack(input={}){
   result.executionPolicy='Legacy immutable Intelligence Pack history projected into the composite Skill interface. Skill texts use current dojo releases.';
   result.versionPolicy=release.versionNumber?'latest_dojo_release':'latest_registry_version';
   result.dojos=release.dojos;
-  if(input.resolve!==true)return result;
+  if(input.resolve!==true||input.manifestOnly===true)return result;
   const stages=result.definition.stages||[];
   if(input.stages!==undefined&&(!Array.isArray(input.stages)||input.stages.some(x=>!stages.some(s=>s.id===x))))
     throw Error('Unknown selected Skill Pack stages for '+id);
@@ -209,10 +214,8 @@ async function getLegacyPack(input={}){
   const hasEntry=Boolean(result.definition.entrySkillId);
   const actualEntry=hasEntry?entry:null;
   const actualMembers=hasEntry?members:[entry,...members].filter(Boolean);
-  const resourceView=actualEntry?await chatSkills.getExecutableSkill({
-    id:actualEntry.id,intent:input.intent,consumerModelId:input.consumerModelId,
-    consumerModelVersion:input.consumerModelVersion,includeRelations:true,
-  }):null;
+  const resourceView=actualEntry?await chatSkills.resolveExecutableSkillRelations(actualEntry,input,
+    new Map([actualEntry,...actualMembers].map(skill=>[skill.id,skill]))):null;
   result.execution={
     qualitativeEvidence:await Promise.all((release.dojos||[]).map(async d=>{
       try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}

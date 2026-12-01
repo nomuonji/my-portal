@@ -35,13 +35,14 @@ const TOOL_DEFINITIONS=[
     inputSchema:{type:'object',properties:{
       id:{type:'string',minLength:2,maxLength:90},
       versionNumber:{type:'integer',minimum:1},
-      resolve:{type:'boolean',description:'Load approved entry Skill and selected member Skills.'},
+      resolve:{type:'boolean',description:'Resolve the execution version; by default load approved entry and member Skill bodies.'},
+      manifestOnly:{type:'boolean',description:'With resolve=true and no stages, return the resolved definition without loading any Skill bodies. Use definition (not the latest pack summary), then read needed Skills with chat_skill_get. Required Skills and gates still apply.'},
       intent:{type:'string',enum:['character_ideation','serious_creation','technical_edit','humor_ideation','personal_voice','distribution']},
       consumerModelId:{type:'string',maxLength:64,description:'Explicit target consumer model; never infer a segment.'},
       topic:{type:'string',maxLength:500,description:'Current task for relevant positive/negative case retrieval.'},
       consumerModelVersion:{type:'string',maxLength:12,description:'Optional frozen model version for comparing human-rated outcomes.'},
       stages:{type:'array',items:{type:'string',maxLength:80},maxItems:20,uniqueItems:true,
-        description:'Optional stage IDs from the Pack definition.'},
+        description:'Optional stage IDs for additional optional members; all required members still load.'},
     },required:['id'],additionalProperties:false}},
 ];
 module.exports={TOOLS:TOOL_DEFINITIONS};

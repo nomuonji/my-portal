@@ -111,24 +111,36 @@ function dojoNotice(dojos,id,revision){
   return head+'v'+revision+' はまだ道場を通っていないので実行には使われない。使うには、根拠（終わったrunか本人の判断）と練習問題の結果を添えて exploration_method_version_set({baseId:"'+d.baseId+'", method:{bodyRef:{kind:"chat_skill", location:"'+id+'", versionNumber:'+revision+'}, ...}}) で合格させる。';
  }).join('\n');
 }
-async function getSkill(input) {
- await bootstrapSkills();
+// Existing records need no collection-wide bootstrap. Preserve seed-on-miss.
+async function readSkillDocument(collection,id) {
+ const ref=db().collection(collection).doc(id);
+ let snap=await ref.get();
+ if(!snap.exists){
+  await bootstrapSkills();
+  snap=await ref.get();
+ }
+ return snap;
+}
+async function readCurrentSkill(input) {
  const id=safeString(input.id,90);
- const snap=await db().collection(SKILLS).doc(id).get();
+ const snap=await readSkillDocument(SKILLS,id);
  if(!snap.exists)throw new Error('Unknown chat Skill: '+id);
- const skill=skillData(snap);
+ return skillData(snap);
+}
+async function getSkill(input) {
+ const skill=await readCurrentSkill(input);
+ const id=skill.id;
  const dojos=await dojosFor(id);
  return dojos.length?{...skill,dojos,dojoNotice:dojoNotice(dojos,id,skill.revision)}:skill;
 }
 // Read a single immutable version by ID, independent of the 30-entry history
 // display window. Dojo-approved execution must never fall back to a draft.
 async function skillVersionGet(input={}) {
- await bootstrapSkills();
  const id=safeString(input.id,90);
  const number=Number(input.versionNumber);
  if(!/^[a-z][a-z0-9-]*$/.test(id))throw new Error('Skill ID must be kebab-case');
  if(!Number.isInteger(number)||number<1)throw new Error('versionNumber must be a positive integer');
- const doc=await db().collection(SKILL_VERSIONS).doc(id+'__'+String(number).padStart(6,'0')).get();
+ const doc=await readSkillDocument(SKILL_VERSIONS,id+'__'+String(number).padStart(6,'0'));
  if(!doc.exists)throw new Error('Chat Skill version not found: '+id+' v'+number);
  const item=doc.data();
  if(item.id!==id||Number(item.versionNumber)!==number)throw new Error('Chat Skill version record mismatch');
@@ -138,7 +150,8 @@ async function skillVersionGet(input={}) {
 // Public execution view always contains the newest approved body.
 // Editing must opt into getSkill, which retains the Registry draft and revision.
 async function getExecutableSkill(input={}) {
- const current=await getSkill(input);
+ const current=await readCurrentSkill(input);
+ // Execution always checks the authoritative release, and does not swallow errors.
  const dojos=await require('./explorationBaseStore').trainersOf({kind:'chat_skill',id:current.id});
  let executable;
  if(!dojos.length) executable={...current,versionPolicy:'latest_registry_version',registryRevision:current.revision};
@@ -162,13 +175,19 @@ async function getExecutableSkill(input={}) {
   }));
  }
  if(input.includeRelations===false)return executable;
+ return resolveExecutableSkillRelations(executable,input);
+}
+
+// Internal only: reuse the approved bodies already resolved in this request.
+// No cross-request cache or externally supplied approval/version data.
+async function resolveExecutableSkillRelations(executable,input={},loaded=new Map()) {
  const relationStore=require('./chatSkillRelationsStore');
  const {resolveRelatedSkills}=require('./chatSkillResolution');
  const resolved=await resolveRelatedSkills({
    root:executable,intent:input.intent,
    getPolicy:async id=>relationStore.ensureMigrated({id}),
    decorate:relationStore.decorate,
-   getApprovedSkill:async id=>getExecutableSkill({id,includeRelations:false,topic:input.topic}),
+   getApprovedSkill:async id=>loaded.get(id)||getExecutableSkill({id,includeRelations:false,topic:input.topic}),
    maxDepth:3,maxRelated:10,
  });
  const policy=resolved.relationPolicy;
@@ -308,4 +327,4 @@ async function removeSkill(input={}) {
  await ref.delete();
  return {id,title:current.title,deletedVersions:versions.docs.length,deleted:true};
 }
-module.exports={listSkills,getSkill,getExecutableSkill,upsertSkill,skillVersions,skillVersionGet,removeSkill,listNotes,createNote,cleanSkill,skillSizeNotice,SKILL_BODY_LIMIT,SKILL_BODY_BUDGET};
+module.exports={listSkills,getSkill,getExecutableSkill,resolveExecutableSkillRelations,upsertSkill,skillVersions,skillVersionGet,removeSkill,listNotes,createNote,cleanSkill,skillSizeNotice,SKILL_BODY_LIMIT,SKILL_BODY_BUDGET};

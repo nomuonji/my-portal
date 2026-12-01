@@ -5,45 +5,82 @@ const Module=require('node:module');
 const path=require('node:path');
 
 const documents=new Map();
+const documentReads=[];
+let scans=0;
+let transactions=0;
 const key=(collection,id)=>collection+'/'+id;
 const ref=(collection,id)=>({
   key:key(collection,id),
   get:async()=>{
+    documentReads.push(key(collection,id));
     const data=documents.get(key(collection,id));
-    return data?{exists:true,data:()=>data}:{exists:false};
+    return data?{id,exists:true,data:()=>data}:{id,exists:false};
   },
 });
 const db={
   collection:collection=>({
     doc:id=>ref(collection,id),
-    limit:()=>({get:async()=>({
-      docs:[...documents.entries()].filter(([k])=>k.startsWith(collection+'/'))
-        .map(([k,v])=>({id:k.slice(collection.length+1),data:()=>v})),
-    })}),
+    limit:()=>({get:async()=>{
+      scans++;
+      return {docs:[...documents.entries()].filter(([k])=>k.startsWith(collection+'/'))
+        .map(([k,v])=>({id:k.slice(collection.length+1),data:()=>v}))};
+    }}),
   }),
-  runTransaction:async fn=>fn({get:r=>r.get(),set:(r,v)=>documents.set(r.key,structuredClone(v))}),
+  runTransaction:async fn=>{transactions++;return fn({get:r=>r.get(),set:(r,v)=>documents.set(r.key,structuredClone(v))});},
 };
 let approved=1;
+const skillReads=[];
+const resourceReads=[];
+let releaseChecks=0;
+let skillRelease=1;
+let releaseUnavailable=false;
 const original=Module._load;
 Module._load=function(request,parent,isMain){
   const filename=parent?.filename||'';
   if(filename.endsWith(path.join('functions','skillPackRegistry.js'))){
     if(request==='./documentDb')return {getDocumentDb:()=>db};
-    if(request==='./chatContextRegistry')return {getExecutableSkill:async ({id})=>({
-      id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body',
-    })};
+    if(request==='./chatContextRegistry')return {
+      getExecutableSkill:async ({id})=>{
+        skillReads.push(id);
+        return {id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body'};
+      },
+      resolveExecutableSkillRelations:async (entry,input,loaded)=>{
+        resourceReads.push({entry:entry.id,loaded:[...loaded.keys()]});
+        assert.equal(loaded.get(entry.id),entry);
+        return {requiredResourcesNotYetUsed:[{id:'example-required-tool'}]};
+      },
+    };
     if(request==='./intelligenceSkillBridge')return {
       owned:id=>id==='marketing-creative-cognition',
       legacyList:async()=>[],
+      resolvedVersionForPack:async()=>({versionNumber:4,dojos:[]}),
+      legacyGet:async({id,versionNumber})=>({pack:{id,currentVersionNumber:5},definition:{id,versionNumber,entrySkillId:null,stages:[{id:'creative-lens'}],skills:[{skillId:'creative-thinking',stage:'creative-lens',required:true}]}}),
     };
     if(request==='./explorationBaseStore')return {
       trainersOf:async ({kind,id})=>kind==='skill_pack'&&id==='skill-pack-example'
         ?[{baseId:'dojo-example',releasedVersion:approved}]:[],
     };
   }
+  if(filename.endsWith(path.join('functions','chatContextRegistry.js'))){
+    if(request==='./documentDb')return {getDocumentDb:()=>db,FieldValue:{serverTimestamp:()=>new Date().toISOString()}};
+    if(request==='./chatSkillSeeds')return [{id:'seeded-skill',title:'Seeded',body:'A seeded Skill containing enough text for normal registry validation.'}];
+    if(request==='./explorationBaseStore')return {
+      trainersOf:async ({id})=>{
+        releaseChecks++;
+        if(releaseUnavailable)throw Error('Release service unavailable');
+        return id==='approved-skill'?[{baseId:'skill-dojo',releasedVersion:skillRelease}]:[];
+      },
+      skillCasebook:async()=>({items:[]}),
+    };
+    if(request==='./chatSkillRelationsStore')return {
+      ensureMigrated:async ({id})=>({id,defaultIntent:'serious_creation',source:'test',revision:1,resources:id==='dependency-skill'?[{kind:'tool',id:'consumer_model_get',intents:['serious_creation'],requiredness:'required'}]:[]}),
+      decorate:policy=>policy.id==='approved-skill'?[{skillId:'dependency-skill',requiredness:'required',active:true,autoLoad:true,intent:'serious_creation'}]:[],
+    };
+  }
   return original.call(this,request,parent,isMain);
 };
 const packs=require('../functions/skillPackRegistry');
+const registry=require('../functions/chatContextRegistry');
 test.after(()=>{Module._load=original;});
 
 test('Skill Pack shares immutable version lifecycle but never bypasses Dojo release',async()=>{
@@ -62,6 +99,7 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   const first=await packs.createVersion({pack:manifest,expectedCurrentVersion:0,
     changeSummary:'Introduce reusable cognitive capability Pack',confirm:true});
   assert.equal(first.pack.currentVersionNumber,1);
+  assert.equal(documents.has('skillPacks/viral-post-pack'),false,'unrelated Pack writes do not initialize Buzz');
   assert.equal(first.definition.skillType,'intelligence');
   assert.equal(first.definition.entrySkillId,null);
   const updated={...manifest,summary:'A revised method that must be released by its dojo'};
@@ -87,11 +125,72 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   await packs.createVersion({pack:newUnreleased,expectedCurrentVersion:0,
     changeSummary:'A candidate Pack with no approval yet',confirm:true});
   await assert.rejects(()=>packs.get({id:newUnreleased.id,resolve:true}),/no released dojo version/);
+  const initialBuzz=await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true});
+  assert.equal(initialBuzz.definition.versionNumber,1,'missing legacy Pack is initialized on demand');
   const buzzV2={...packs.SEED,summary:'A candidate revision to the originally approved Buzz Pack'};
   await packs.createVersion({pack:buzzV2,expectedCurrentVersion:1,
     changeSummary:'Candidate Pack composition change requires dojo review',confirm:true});
+  const beforeBuzz=skillReads.length;
   const buzzLive=await packs.get({id:'viral-post-pack',resolve:true});
+  const buzzReads=skillReads.slice(beforeBuzz);
+  assert.equal(buzzReads.length,7);
+  assert.equal(new Set(buzzReads).size,7,'no repeated approved entry read');
+  assert.deepEqual(resourceReads.at(-1).loaded,buzzReads);
+  assert.deepEqual(buzzLive.execution.requiredResourcesNotYetUsed,[{id:'example-required-tool'}]);
   assert.equal(buzzLive.definition.versionNumber,1,'legacy Buzz Pack v2 must not auto-activate');
   assert.equal(buzzLive.versionPolicy,'legacy_entry_approved_pack_baseline');
   await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true}),/Unapproved/);
+  const readsBefore=skillReads.length;
+  const txBefore=transactions,docsBeforePack=documentReads.length;
+  const manifestOnly=await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true});
+  assert.equal(transactions,txBefore,'existing Pack lookup opens no bootstrap transaction');
+  assert.deepEqual(documentReads.slice(docsBeforePack),['skillPacks/viral-post-pack','skillPackVersions/viral-post-pack--v1']);
+  assert.deepEqual(manifestOnly.definition,buzzLive.definition);
+  assert.equal(manifestOnly.pack.currentVersionNumber,2);
+  assert.equal(manifestOnly.execution,undefined);
+  assert.equal(skillReads.length,readsBefore,'manifest lookup must not load entry/member Skills');
+  assert.ok(manifestOnly.definition.skills.some(s=>s.required&&s.skillId==='social-post-quality-gate'));
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true,manifestOnly:true}),/Unapproved/);
+  await assert.rejects(()=>packs.get({id:newUnreleased.id,resolve:true,manifestOnly:true}),/no released dojo version/);
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',manifestOnly:true}),/manifestOnly requires/);
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true,stages:['source']}),/manifestOnly requires/);
+  const docsBeforeLegacy=documentReads.length;
+  const legacy=await packs.get({id:'marketing-creative-cognition',resolve:true,manifestOnly:true});
+  assert.equal(documentReads.length,docsBeforeLegacy,'legacy projection does not read the unrelated Buzz seed');
+  assert.equal(legacy.definition.versionNumber,4);
+  assert.equal(legacy.execution,undefined);
+  assert.equal(skillReads.length,readsBefore,'legacy manifest must not load Skills either');
+  await assert.rejects(()=>packs.get({id:'marketing-creative-cognition',resolve:true,versionNumber:5,manifestOnly:true}),/Unapproved/);
+});
+
+test('existing Skill reads skip full registry scans, preserve exact release and reuse same-request dependencies',async()=>{
+  const approvedBody='Approved version with `dependency-skill` and enough text to distinguish it from the draft.';
+  documents.set('chatSkills/approved-skill',{id:'approved-skill',title:'Approved',revision:2,body:'Unapproved draft',status:'available'});
+  documents.set('chatSkillVersions/approved-skill__000001',{id:'approved-skill',title:'Approved',versionNumber:1,body:approvedBody});
+  documents.set('chatSkillVersions/approved-skill__000002',{id:'approved-skill',title:'Approved',versionNumber:2,body:'Later released version'});
+  documents.set('chatSkills/dependency-skill',{id:'dependency-skill',title:'Dependency',revision:1,body:'Dependency text'});
+  const scansBefore=scans,checksBefore=releaseChecks;
+  const a=await registry.getExecutableSkill({id:'approved-skill',includeRelations:false});
+  assert.equal(a.body,approvedBody);
+  assert.equal(a.revision,1);
+  assert.equal(a.registryRevision,2);
+  assert.equal(scans,scansBefore,'existing approved version reads must not scan the registry');
+  assert.equal(releaseChecks-checksBefore,1,'resolve release exactly once');
+  const dep=await registry.getExecutableSkill({id:'dependency-skill',includeRelations:false});
+  const docsBefore=documentReads.length;
+  const full=await registry.resolveExecutableSkillRelations(a,{intent:'serious_creation'},new Map([[dep.id,dep]]));
+  assert.equal(documentReads.length,docsBefore,'reuse bodies already resolved during this request');
+  assert.equal(full.relatedSkills[0].body,dep.body);
+  assert.ok(full.requiredResourcesNotYetUsed.some(x=>x.id==='consumer_model_get'),'reuse does not omit required resource preflight');
+  skillRelease=2;
+  assert.equal((await registry.getExecutableSkill({id:'approved-skill',includeRelations:false})).body,'Later released version','next request must see changed release');
+  skillRelease=3;
+  await assert.rejects(()=>registry.getExecutableSkill({id:'approved-skill',includeRelations:false}),/version not found/);
+  releaseUnavailable=true;
+  await assert.rejects(()=>registry.getExecutableSkill({id:'approved-skill',includeRelations:false}),/Release service unavailable/);
+  releaseUnavailable=false;
+  const seed=await registry.getExecutableSkill({id:'seeded-skill',includeRelations:false});
+  assert.equal(seed.revision,1);
+  assert.equal((await registry.skillVersionGet({id:'seeded-skill',versionNumber:1})).body,seed.body);
+  await assert.rejects(()=>registry.getExecutableSkill({id:'does-not-exist',includeRelations:false}),/Unknown chat Skill/);
 });

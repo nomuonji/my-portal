@@ -49,10 +49,13 @@ function tokens(s){
  for(const word of japanese)for(let i=0;i<word.length-1;i++)words.push(word.slice(i,i+2));
  return new Set(words);
 }
-function relevance(query,body){
- const a=tokens(query),b=tokens(body);
+function tokenRelevance(a,body){
  if(!a.size)return 0;
+ const b=tokens(body);
  return [...a].filter(x=>b.has(x)).length/a.size;
+}
+function relevance(query,body){
+ return tokenRelevance(tokens(query),body);
 }
 function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=[]}){
   const rated=trials.filter(t=>t.status==='rated'&&['pass','partial','fail'].includes(t.verdict)&&(t.body||t.imageUrl||t.mediaUrl||t.ref))
@@ -65,12 +68,19 @@ function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=
   }
   const requested=new Set(Array.isArray(hypothesisIds)?hypothesisIds:[]);
   const itemById=new Map(items.map(h=>[h.id,h]));
+  const query=tokens(topic);
+  const scores=new Map();
   const score=t=>{
-    const h=(t.hypothesisIds||[]).map(id=>itemById.get(id)).filter(Boolean);
-    const refs=(t.sourceIds||[]).map(id=>itemById.get(id)).filter(Boolean);
-    return 3*(t.hypothesisIds||[]).filter(id=>requested.has(id)).length+
-      relevance(topic,[t.label,t.body,...h.flatMap(x=>[x.title,x.statement,x.textureReview?.distinction]),
+    if(scores.has(t))return scores.get(t);
+    let value=3*(t.hypothesisIds||[]).filter(id=>requested.has(id)).length;
+    if(query.size){
+      const h=(t.hypothesisIds||[]).map(id=>itemById.get(id)).filter(Boolean);
+      const refs=(t.sourceIds||[]).map(id=>itemById.get(id)).filter(Boolean);
+      value+=tokenRelevance(query,[t.label,t.body,...h.flatMap(x=>[x.title,x.statement,x.textureReview?.distinction]),
         ...refs.flatMap(x=>[x.title,x.originalProof?.excerpt])].join(' '));
+    }
+    scores.set(t,value);
+    return value;
   };
   const relevant=Boolean(topic||requested.size);
   if(relevant)rated.sort((a,b)=>score(b)-score(a));
@@ -87,7 +97,12 @@ function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=
     .map(h=>({id:h.id,statement:h.statement,textureReview:h.textureReview}));
   const sourceIds=new Set(chosen.flatMap(t=>t.sourceIds||[]));
   const sourcePool=items.filter(s=>s.kind==='source'&&s.sourceRole==='observation'&&(s.originalProof||s.fieldObservation));
-  const sourceScore=s=> (sourceIds.has(s.id)?2:0)+relevance(topic,[s.title,s.coverage,s.originalProof?.excerpt,s.fieldObservation?.context].join(' '));
+  const sourceScores=new Map();
+  const sourceScore=s=>{
+    if(!sourceScores.has(s))sourceScores.set(s,(sourceIds.has(s.id)?2:0)+
+      tokenRelevance(query,[s.title,s.coverage,s.originalProof?.excerpt,s.fieldObservation?.context].join(' ')));
+    return sourceScores.get(s);
+  };
   const sources=sourcePool.filter(s=>sourceScore(s)>0).sort((a,b)=>sourceScore(b)-sourceScore(a)).slice(0,4)
     .map(s=>({...sourceArtifact(s),...(s.fieldObservation?{fieldObservation:s.fieldObservation}:{}),
       relevance:sourceScore(s)}));

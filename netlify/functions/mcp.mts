@@ -579,6 +579,8 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "submarine_haul_feedback") return structured(await submarineStore.haulFeedback(args));
   if (name === "submarine_haul_list") return structured(await submarineStore.haulList(args));
 
+  // Bootstrap is intentionally independent of legacy project/Method migrations.
+  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
   await ensureAgentData();
   if (name === "world_map_get") return structured(args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
   if (name === "portal_workspace_open") {
