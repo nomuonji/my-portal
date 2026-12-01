@@ -319,3 +319,28 @@ test('Pack snapshot fails closed for missing required skill/resource, unapproved
   assert.equal(calls.length,0);
   assert.ok(![...db.map.keys()].some(k=>k.startsWith(COLLECTIONS.versions+'/')));
 });
+
+test('explicit consumer snapshot is never silently dropped; example targets and exclusion are passed to the real resolver contract',async()=>{
+  const reads=[],models=[];
+  const {store}=setup({resolvePack:async args=>{
+    reads.push(clone(args));
+    const targets=args.casebookTargets?.[specimen.baseId]||[];
+    return {definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[]},
+      execution:{versionNumber:1,entry:{id:'entry',revision:1,body:'Portable creation method',qualitativeEvidence:args.includeQualitativeEvidence?
+        [{baseId:specimen.baseId,retrieval:{hypothesisIds:targets},cases:[{id:'T-001',body:'Exact historical example'}]}]:[]},members:[]}};
+  },readConsumerModel:async args=>{models.push(args);return {model:{id:args.id,version:args.version||'1.7',description:'Explicit audience evidence'}};}});
+  const common={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true};
+  const request={id:'main-pack',versionNumber:1,stages:[],consumerModelId:'audience',consumerModelVersion:'1.7'};
+  const target={baseId:specimen.baseId,hypothesisIds:['H-001']};
+  const v=await store.register({...common,variantKey:'targeted',packSnapshot:{...request,examples:'include',exampleTargets:[target]}});
+  const snapshot=(await store.get({versionId:v.id})).snapshot;
+  assert.deepEqual(models,[{id:'audience',version:'1.7'}]);
+  assert.equal(snapshot.consumerModel.version,'1.7');
+  assert.deepEqual(reads[0].casebookTargets,{[specimen.baseId]:['H-001']});
+  assert.equal(snapshot.historicalEvidence[0].value.cases[0].body,'Exact historical example');
+  const blind=await store.register({...common,variantKey:'blind',packSnapshot:{...request,examples:'exclude'}});
+  assert.equal(reads.at(-1).includeQualitativeEvidence,false);
+  assert.deepEqual((await store.get({versionId:blind.id})).snapshot.historicalEvidence,[]);
+  await assert.rejects(store.register({...common,variantKey:'invalid-target',packSnapshot:{...request,examples:'include',exampleTargets:[{baseId:'unrelated-dojo',hypothesisIds:['H-001']}]}}),/Requested example dojo/);
+  await assert.rejects(store.register({...common,variantKey:'invalid-blind',packSnapshot:{...request,examples:'exclude',exampleTargets:[target]}}),/Example targets require/);
+});
