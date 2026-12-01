@@ -1790,3 +1790,36 @@ test('casebook preserves exact original contrast while skipping unrelated items 
   }
   await assert.rejects(()=>store.skillCasebook({baseId:base.id,releasedVersion:2}),/release changed/);
 });
+
+test('shadow research delta restores complete original history, including corrections and removals, without granting any gate',()=>{
+  const {buildResearchInventory,buildResearchDelta,applyResearchDelta}=require('../functions/dojoResearchInventory');
+  const hs=[
+    {kind:'hypothesis',id:'H-001',statement:'具体的な日常の観察',mechanism:'選択を変える',status:'open'},
+    {kind:'hypothesis',id:'H-002',statement:'対立する説明',status:'rejected',polarity:'negative'},
+    ...Array.from({length:96},(_,i)=>({kind:'hypothesis',id:'H-'+(100+i),statement:'未検証の異なる仮説 '+i,limits:'条件 '+i})),
+  ];
+  const rated=Array.from({length:242},(_,i)=>({id:'T-'+String(i+1).padStart(3,'0'),status:'rated',verdict:i%3===0?'pass':'fail',label:'原文 '+i,body:'実際の試験本文 '+i+'\n   第二段落。'.repeat(20),userWords:i%3===0?'合格':'ボツ',hypothesisIds:['H-001'],ratedAt:new Date(Date.UTC(2026,0,i+1)).toISOString()}));
+  const haul=[{haulId:'T-001',ref:'unique-haul',decision:'confirmed',at:'2026-01-01',comment:'評価原文'}];
+  const prior=buildResearchInventory(hs,rated,haul,[]);
+  const changedHypotheses=hs.map(h=>h.id==='H-002'?{...h,status:'retired',counterexamples:['実例の反証']}:h).filter(h=>h.id!=='H-100');
+  const corrected=rated.map((x,i)=>i===0?{...x,verdict:'fail',userWords:'訂正、ボツ',ratedAt:'2026-12-01T01:00:00Z'}:i===1?{...x,body:x.body+'\n原文補完'}:i===2?{...x,verdict:'withdrawn'}:x);
+  corrected.push({...rated[3],id:'T-300',body:'新しい原文',ratedAt:'2026-12-01T02:00:00Z'});
+  const after=buildResearchInventory(changedHypotheses,corrected,haul,[{id:'R-100',status:'finished',verdicts:[{hypothesisId:'H-002',result:'contradicted',observed:'反証'}]}]);
+  const delta=buildResearchDelta(prior,after);
+  assert.equal(delta.mode,'shadow_delta_not_review');
+  assert.deepEqual(applyResearchDelta(prior,delta),after);
+  assert.ok(delta.feedback.changed.some(f=>f.id==='T-001'&&f.kind==='trial'&&f.userWords==='訂正、ボツ'));
+  assert.ok(delta.feedback.changed.some(f=>f.id==='T-002'&&f.originalArtifact.body.endsWith('原文補完')));
+  assert.ok(delta.feedback.removed.includes(JSON.stringify(['trial','T-003'])));
+  assert.deepEqual(delta.hypotheses.removed,['H-100']);
+  assert.ok(delta.hypotheses.changed.some(h=>h.id==='H-002'&&h.status==='retired'));
+  assert.ok(delta.hypotheses.changed.some(h=>h.id==='H-001'),'human result aggregates must change with feedback');
+  assert.ok(JSON.stringify(delta).length<JSON.stringify(after).length,'localized changes should transfer fewer bytes on this corpus');
+  assert.throws(()=>applyResearchDelta(after,delta),/baseline mismatch/);
+  const incomplete=structuredClone(delta);incomplete.feedback.changed=[];
+  assert.throws(()=>applyResearchDelta(prior,incomplete),/Missing research delta record|reconstruction mismatch/);
+  const tampered=structuredClone(delta);tampered.feedback.changed[0].userWords='改変';
+  assert.throws(()=>applyResearchDelta(prior,tampered),/reconstruction mismatch/);
+  const duplicate=buildResearchInventory([...hs,hs[0]],rated,haul,[]);
+  assert.throws(()=>buildResearchDelta(prior,duplicate),/Duplicate research identity/);
+});
