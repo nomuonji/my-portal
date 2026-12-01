@@ -25,15 +25,23 @@ const db={
 };
 let approved=1;
 const skillReads=[];
+const resourceReads=[];
 const original=Module._load;
 Module._load=function(request,parent,isMain){
   const filename=parent?.filename||'';
   if(filename.endsWith(path.join('functions','skillPackRegistry.js'))){
     if(request==='./documentDb')return {getDocumentDb:()=>db};
-    if(request==='./chatContextRegistry')return {getExecutableSkill:async ({id})=>{
-      skillReads.push(id);
-      return {id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body'};
-    }};
+    if(request==='./chatContextRegistry')return {
+      getExecutableSkill:async ({id})=>{
+        skillReads.push(id);
+        return {id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body'};
+      },
+      resolveExecutableSkillRelations:async (entry,input,loaded)=>{
+        resourceReads.push({entry:entry.id,loaded:[...loaded.keys()]});
+        assert.equal(loaded.get(entry.id),entry);
+        return {requiredResourcesNotYetUsed:[{id:'example-required-tool'}]};
+      },
+    };
     if(request==='./intelligenceSkillBridge')return {
       owned:id=>id==='marketing-creative-cognition',
       legacyList:async()=>[],
@@ -94,7 +102,13 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   const buzzV2={...packs.SEED,summary:'A candidate revision to the originally approved Buzz Pack'};
   await packs.createVersion({pack:buzzV2,expectedCurrentVersion:1,
     changeSummary:'Candidate Pack composition change requires dojo review',confirm:true});
+  const beforeBuzz=skillReads.length;
   const buzzLive=await packs.get({id:'viral-post-pack',resolve:true});
+  const buzzReads=skillReads.slice(beforeBuzz);
+  assert.equal(buzzReads.length,7);
+  assert.equal(new Set(buzzReads).size,7,'no repeated approved entry read');
+  assert.deepEqual(resourceReads.at(-1).loaded,buzzReads);
+  assert.deepEqual(buzzLive.execution.requiredResourcesNotYetUsed,[{id:'example-required-tool'}]);
   assert.equal(buzzLive.definition.versionNumber,1,'legacy Buzz Pack v2 must not auto-activate');
   assert.equal(buzzLive.versionPolicy,'legacy_entry_approved_pack_baseline');
   await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true}),/Unapproved/);
