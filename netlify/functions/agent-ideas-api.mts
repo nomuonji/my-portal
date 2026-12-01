@@ -226,6 +226,7 @@ export default async (request: Request) => {
         return json(await submarineStore.list({ status: url.searchParams.get("status") || undefined }));
       }
       if (resource === "submarine") return json(await submarineStore.get({ id: url.searchParams.get("id") || "", view: "full" }));
+      if (resource === "submarine_variant") return json(await submarineExecution.get({versionId:url.searchParams.get("id")||""}));
       if (resource === "submarine_variants") return json(await submarineExecution.list({submarineId:url.searchParams.get("id")||""}));
       if (resource === "submarine_executions") return json(await submarineExecution.runs({submarineId:url.searchParams.get("id")||"",limit:Number(url.searchParams.get("limit"))||30}));
       if (resource === "submarine_haul") return json(await submarineStore.haulList({ status: url.searchParams.get("status") || undefined, submarineId: url.searchParams.get("sub") || undefined, cursor: url.searchParams.get("cursor") || undefined, limit: Number(url.searchParams.get("limit")) || 15 }));
@@ -375,6 +376,9 @@ export default async (request: Request) => {
         }
         return json(updated);
       }
+      if (action === "submarine_variant_register") return json(await submarineExecution.register(body));
+      if (action === "submarine_execution_prepare") return json(await submarineExecution.prepare(body));
+      if (action === "submarine_execution_record") return json(await submarineExecution.record(body));
       if (action === "submarine_variant_import") return json(await submarineExecution.importPool(body));
       if (action === "submarine_execute") return json(await submarineExecution.execute(body));
       if (action === "submarine_execution_harvest") return json(await submarineExecution.harvest(body));
