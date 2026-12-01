@@ -15,6 +15,7 @@ const now = () => new Date().toISOString();
 // A snapshot is a one-shot production-context prototype, not proof that
 // upstream research, downstream independent review, or publishing occurred.
 const scopeOf = variant => variant.snapshot?.comparison?'pack_skill_comparison':variant.snapshot?'pack_bound_prototype':'isolated_prototype';
+const COMPILER_VERSION='frozen-pack-input-v1';
 const contextLimit = 180000;
 const storageLimit = 750000;
 function assertContextBudget(spec){
@@ -49,7 +50,7 @@ function selectedStage(variant,scope){
 }
 function executionManifest(variant,stageScope){
   const phase=selectedStage(variant,stageScope);
-  return {scope:phase?'pack_stage_prototype':scopeOf(variant),versionId:variant.id,variantFingerprint:variant.fingerprint,
+  return {compilerVersion:COMPILER_VERSION,scope:phase?'pack_stage_prototype':scopeOf(variant),versionId:variant.id,variantFingerprint:variant.fingerprint,
     ...(phase?{stageScope:{packId:phase.packId,stage:phase.stage},includesEntry:phase.includesEntry}:{}),
     packs:variant.snapshot?.packs||[],entry:variant.snapshot?.entry||null,
     modules:(phase?phase.members:variant.modules).map(({skillId,revision,stage,body})=>({skillId,revision,stage,bodyHash:sha(body)})),
@@ -265,7 +266,7 @@ function createStore(options = {}) {
       const ship = read(await tx.get(shipRef(spec.submarineId)));
       assertShip(ship,spec.baseId);
       const current = read(await tx.get(h));
-      if (current?.fingerprint === fingerprint) return { id: current.versionId, revision: current.revision, unchanged: true };
+      if (current?.fingerprint === fingerprint) return { id: current.versionId, revision: current.revision, unchanged: true, scope:scopeOf(spec) };
       const expected = input.expectedRevision;
       if (!Number.isInteger(expected) || expected !== (current?.revision || 0)) throw new Error('variant revision conflict');
       if (current && current.baseId !== spec.baseId) throw new Error('dojo cannot change');
@@ -276,8 +277,8 @@ function createStore(options = {}) {
       const revision = expected + 1, id = verId(spec.submarineId,spec.variantKey,revision);
       const immutable = { ...spec, id, revision, fingerprint, createdAt: now() };
       tx.set(ref(COLLECTIONS.versions,id), immutable);
-      tx.set(h, { submarineId:spec.submarineId,baseId:spec.baseId,variantKey:spec.variantKey,revision,versionId:id,fingerprint,status:'ready',updatedAt:now(),cardIds:spec.cardIds });
-      return { id, revision, unchanged: false };
+      tx.set(h, { submarineId:spec.submarineId,baseId:spec.baseId,variantKey:spec.variantKey,revision,versionId:id,fingerprint,status:'ready',scope:scopeOf(spec),updatedAt:now(),cardIds:spec.cardIds });
+      return { id, revision, unchanged: false, scope:scopeOf(spec) };
     });
   }
   async function exactOutput(id, versionId, type) {
