@@ -1819,4 +1819,24 @@ test('research pages load only actual hypotheses and rated trials, preserve full
   const rated=allTrials.find(t=>t.status==='rated');
   db.records.set(T+baseId+'__'+rated.id,{...rated,userWords:'訂正'});
   await assert.rejects(store.researchSynthesize({baseId,runId:started.runId,synthesis:{}}),/Historical evidence changed/);
+  db.records.set(T+baseId+'__'+rated.id,rated);
+  const synthesis={thesisId:'H-001',thesisAnchor:hypothesis.statement,relationship:'unresolved',
+    action:'retain',passFeedbackId:rated.id,passFeedbackAnchor:'合格',
+    tension:'The earlier example supports a hypothesis but does not establish causality.',
+    proposedClaim:'The effect might depend on the actual motive in the selected source.',
+    comparison:'Contrast source-matched examples with and without the proposed change.',
+    falsification:'A contradictory observed response would refute the proposed distinction.'};
+  const textureReview={cases:[
+    {caseId:rated.id,anchor:rated.body,observation:'The rated example is the actual prior artifact.',context:'The experiment retains the original response for comparison.'},
+    {caseId:'S-1005',anchor:'source 1004',observation:'The directly cited source is beyond the former read limit.',context:'An original observation can test the proposed distinction.'}
+  ],distinction:'Compare an actual historical artifact with a directly recorded source observation.',
+    transfer:'Use the observed difference only in an independent source-matched test.',
+    boundary:'The source observation alone is not a human-approved example.',
+    uncertainty:'No causal claim is established by the stored text.'};
+  await assert.rejects(store.researchSynthesize({baseId,runId:started.runId,synthesis,textureReview:{...textureReview,cases:[textureReview.cases[0],{...textureReview.cases[1],anchor:'fabricated source'}]}}),/anchor must quote exact/);
+  db.reads.length=0;
+  const done=await store.researchSynthesize({baseId,runId:started.runId,synthesis,textureReview});
+  assert.equal(done.status,'synthesized');
+  assert.equal(db.reads.filter(x=>x.startsWith(H)).length,3,'only hypotheses plus one cited observation are read');
+  assert.ok(db.reads.includes(H+baseId+'__S-1005'));
 });
