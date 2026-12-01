@@ -386,3 +386,59 @@ test('research creative-stage reference projection preserves frozen evidence and
   }
   await assert.rejects(store.register({...args,variantKey:'bad-profile',packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[],referencePolicy:'drop_everything'}}}),/Unknown research consumer reference policy/);
 });
+
+
+test('v2 research compose defers unselected supporting Pack instructions without changing old snapshots or gates',async()=>{
+  const root='viral-post-pack',child='marketing-creative-cognition';
+  const rootInstructions='ROOT CREATIVE CONTRACT: preserve source and editorial gate';
+  const childInstructions='UNSELECTED MARKET CONTRACT: conversion, transaction, revenue';
+  const model={id:'audience',version:'1.7',variables:[{key:'attention'}],searchEvidence:['historical market evidence']};
+  const resolve=async args=>{
+    const isRoot=args.id===root;
+    const skills=isRoot?[
+      {skillId:'creative-thinking',stage:'compose',required:true},
+      {skillId:'quality-gate',stage:'gate',required:true}
+    ]:[{skillId:'market-discovery',stage:'source',required:true}];
+    return {versionPolicy:'latest_dojo_release',
+      definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:isRoot?'entry':null,skills,
+        supportingPackIds:isRoot?[child]:[],instructions:isRoot?rootInstructions:childInstructions},
+      execution:{versionNumber:1,entry:isRoot?{id:'entry',revision:1,body:'Entry'}:null,
+        members:skills.map(s=>({skillId:s.skillId,revision:1,body:s.skillId==='creative-thinking'?'CREATE DISTINCT ORIGINAL WORK':s.skillId==='quality-gate'?'CHECK INDEPENDENT GATE':'MARKET RESEARCH MEMBER'})),
+        selectedConsumerModel:isRoot?model:null}};
+  };
+  const {store,run}=setup({resolvePack:resolve,resolveCandidatePack:resolve});
+  const args={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true,
+    packSnapshot:{id:root,versionNumber:1,stages:['compose'],examples:'exclude'}};
+  const create=(variantKey,packSnapshot)=>store.register({...args,variantKey,packSnapshot});
+  const v1=await create('stage-old',{...args.packSnapshot,researchCandidate:{skillVersions:[],referencePolicy:'creative_core_v1'}});
+  const v2=await create('stage-new',{...args.packSnapshot,researchCandidate:{skillVersions:[]}});
+  const full=await create('stage-full',{...args.packSnapshot,researchCandidate:{skillVersions:[],referencePolicy:'full_frozen'}});
+  const approved=await create('stage-approved',args.packSnapshot);
+  const selected=await create('stage-selected',{...args.packSnapshot,supportingStages:[{id:child,stages:['source']}],researchCandidate:{skillVersions:[]}});
+  const prev=(id,stage,packId=root)=>store.preview(run(id,'stage-preview',stage?{stageScope:{packId,stage}}:{}));
+  const a=await prev(v1.id,'compose'),b=await prev(v2.id,'compose'),f=await prev(full.id,'compose'),o=await prev(approved.id,'compose');
+  assert.match(a.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.doesNotMatch(b.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.match(b.executionInput.system,/ROOT CREATIVE CONTRACT/);
+  assert.match(b.executionInput.system,/CREATE DISTINCT ORIGINAL WORK/);
+  assert.equal(a.executionInput.user,b.executionInput.user);
+  assert.deepEqual(f.executionInput,o.executionInput);
+  assert.equal(b.executionManifest.consumerReference.policy,'creative_core_v2');
+  assert.notEqual(a.inputHash,b.inputHash);
+  const deferred=b.hostInstructions.find(x=>x.kind==='supporting_pack_stage_reference');
+  assert.equal(deferred.skillId,child);
+  assert.equal(deferred.body,childInstructions);
+  assert.ok(b.executionManifest.hostSections.some(x=>x.bodyHash===deferred.bodyHash));
+  assert.equal((await store.get({versionId:v2.id})).snapshot.supportInstructions.find(p=>p.id===child).body,childInstructions);
+  for(const stage of ['gate',undefined,'entry']){
+    const x=await prev(v1.id,stage),y=await prev(v2.id,stage);
+    assert.deepEqual(x.executionInput,y.executionInput);
+    assert.ok(!y.hostInstructions.some(h=>h.kind==='supporting_pack_stage_reference'));
+  }
+  const explicit=await prev(selected.id,'compose');
+  assert.match(explicit.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  const support=await prev(v2.id,'source',child);
+  assert.match(support.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  const aAgain=await prev(v1.id,'compose');
+  assert.equal(aAgain.inputHash,a.inputHash);
+});
