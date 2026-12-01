@@ -429,6 +429,14 @@ function NativeExecutionPanel({ submarineId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [requestKey, setRequestKey] = useState('');
+  const [inputPreview, setInputPreview] = useState(null);
+  const [promptTokens, setPromptTokens] = useState('');
+  const [contextWindow, setContextWindow] = useState('');
+  const [tokenizer, setTokenizer] = useState('');
+  const selectedVariant=registry?.items?.find(v=>v.versionId===variant);
+  const needsBudget=['pack_bound_prototype','pack_skill_comparison'].includes(selectedVariant?.scope);
+  const budgetReady=Boolean(inputPreview&&Number.isInteger(Number(promptTokens))&&Number(promptTokens)>0&&
+    Number.isInteger(Number(contextWindow))&&Number(contextWindow)>=Number(promptTokens)+2048&&tokenizer.trim());
   const reload = useCallback(async () => {
     try {
       const q = '&id=' + encodeURIComponent(submarineId);
@@ -438,7 +446,13 @@ function NativeExecutionPanel({ submarineId }) {
     } catch (err) { setError(err.message); }
   }, [submarineId]);
   useEffect(() => { reload(); }, [reload]);
-  const change = setter => event => { setter(event.target.value); setRequestKey(''); };
+  const change = setter => event => { setter(event.target.value); setRequestKey(''); setInputPreview(null); setPromptTokens(''); };
+  const sources = () => [{url:sourceUrl.trim(),excerpt,retrievedAt:new Date(retrievedAt).toISOString()}];
+  const previewInput = async () => {
+    setBusy(true); setError(''); setInputPreview(null); setPromptTokens(''); setRequestKey('');
+    try { setInputPreview(await api('',{action:'submarine_execution_preview',submarineId,versionId:variant,task,sources:sources(),confirm:true})); }
+    catch(err){setError(err.message);} finally{setBusy(false);}
+  };
   const run = async () => {
     setBusy(true); setError('');
     const key = requestKey || window.crypto.randomUUID();
@@ -446,7 +460,8 @@ function NativeExecutionPanel({ submarineId }) {
     try {
       const result = await api('', {
         action: 'submarine_execute', submarineId, versionId: variant, requestKey: key, task,
-        sources: [{url: sourceUrl.trim(), excerpt, retrievedAt: new Date(retrievedAt).toISOString()}],
+        sources: sources(),
+        ...(needsBudget?{model:registry.provider.model,inputBudget:{model:registry.provider.model,inputHash:inputPreview.inputHash,promptTokens:Number(promptTokens),contextWindowTokens:Number(contextWindow),tokenizer:tokenizer.trim()}}:{}),
         confirm: true, confirmExternalProcessing: consent,
       });
       await reload();
@@ -471,9 +486,24 @@ function NativeExecutionPanel({ submarineId }) {
       <TextField label="確認済み公開原典URL" size="small" value={sourceUrl} onChange={change(setSourceUrl)} disabled={busy}/>
       <TextField label="実際に取得した原典の抜粋" multiline minRows={3} value={excerpt} onChange={change(setExcerpt)} disabled={busy}/>
       <TextField label="原典の取得日時" type="datetime-local" size="small" InputLabelProps={{shrink:true}} value={retrievedAt} onChange={change(setRetrievedAt)} disabled={busy}/>
+      {needsBudget && <Box sx={{border:'1px solid '+V.rule,borderRadius:1.5,p:1.5}}>
+        <Stack gap={1}>
+          <Typography variant="subtitle2">モデル容量の確認（Pack固定版）</Typography>
+          <Typography variant="caption" color="text.secondary">モデル固有のトークン計測と対応コンテキスト上限を指定します。文字数をトークン数とみなさないでください。通常の自動生成はMCP/RESTのpreviewを使って計測します。</Typography>
+          <Button size="small" variant="outlined" disabled={busy||!variant||!task.trim()||!sourceUrl.trim()||!excerpt.trim()||!retrievedAt} onClick={previewInput}>入力をプレビュー（生成なし）</Button>
+          {inputPreview && <>
+            <Typography variant="caption">{inputPreview.inputMetrics.characters.toLocaleString()}字 / {inputPreview.inputMetrics.utf8Bytes.toLocaleString()} bytes · {registry?.provider?.model}</Typography>
+            <Button size="small" onClick={async()=>{try{await navigator.clipboard.writeText(JSON.stringify([{role:'system',content:inputPreview.executionInput.system},{role:'user',content:inputPreview.executionInput.user}]));}catch(err){setError(err.message);}}}>計測用メッセージをコピー</Button>
+            <TextField size="small" type="number" label="実測入力トークン数（メッセージ枠を含む）" value={promptTokens} onChange={e=>{setPromptTokens(e.target.value);setRequestKey('');}} disabled={busy}/>
+            <TextField size="small" type="number" label="対象モデルのコンテキスト上限" value={contextWindow} onChange={e=>{setContextWindow(e.target.value);setRequestKey('');}} disabled={busy}/>
+            <TextField size="small" label="実際のtokenizer / 計測方法" value={tokenizer} onChange={e=>{setTokenizer(e.target.value);setRequestKey('');}} disabled={busy}/>
+            <Typography variant="caption" color="text.secondary">出力用2,048トークンを確保します。</Typography>
+          </>}
+        </Stack>
+      </Box>}
       <FormControlLabel control={<Checkbox checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy}/>} label="仮スキル・依頼・公開原典をAMDへ送信することに同意する（秘密情報は含めない）"/>
       <Stack direction="row" gap={1} flexWrap="wrap">
-        <Button variant="contained" disabled={busy || !registry?.provider?.configured || !variant || !task.trim() || !sourceUrl.trim() || !excerpt.trim() || !retrievedAt || !consent} onClick={run}>{busy ? '実行中' : requestKey ? '同じ実行結果を確認' : '試作を1件実行'}</Button>
+        <Button variant="contained" disabled={busy || !registry?.provider?.configured || !variant || !task.trim() || !sourceUrl.trim() || !excerpt.trim() || !retrievedAt || !consent || (needsBudget&&!budgetReady)} onClick={run}>{busy ? '実行中' : requestKey ? '同じ実行結果を確認' : '試作を1件実行'}</Button>
         <Button disabled={busy || !requestKey} onClick={()=>setRequestKey('')}>別の試作として準備</Button>
         <Button disabled={busy} onClick={reload}>履歴更新</Button>
       </Stack>
@@ -485,6 +515,11 @@ function NativeExecutionPanel({ submarineId }) {
           {r.executionManifest.stageScope ? ' · '+r.executionManifest.stageScope.stage : ''}
           {r.executionManifest.comparison ? ' · '+r.executionManifest.comparison.skillId+' v'+r.executionManifest.comparison.from+' → '+(r.executionManifest.comparison.to===null?'除外':'v'+r.executionManifest.comparison.to) : ''}
           {' · '+(r.engine==='amd'?'API直接':'外部実行の申告')}
+        </Typography>}
+        {r.inputMetrics && <Typography variant="caption" display="block" color="text.secondary">
+          入力 {r.inputMetrics.characters?.toLocaleString()}字 · {r.inputMetrics.budgetStatus==='adapter_reported'?'計測済み '+r.inputMetrics.promptTokens.toLocaleString()+' tokens':'モデル容量未計測'}
+          {r.usage?.cachedPromptTokens!=null?' · cache '+r.usage.cachedPromptTokens.toLocaleString()+' tokens':''}
+          {r.handoffs?.length?' · 前工程 '+r.handoffs.length+'件':''}
         </Typography>}
         <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:14,mt:0.7}}>{r.body || r.error || '結果なし'}</Typography>
       </Box>)}

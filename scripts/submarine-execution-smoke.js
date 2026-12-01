@@ -203,7 +203,7 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
       {skillId:'creative-thinking',required:true,stage:'transform'},{skillId:'quality-gate',required:true,stage:'gate'},
       {skillId:'unselected-extra',required:false,stage:'extra'}]},execution:{versionNumber:1,
       entry:{id:'entry',revision:85,body:'Entry v85',versionPolicy:'latest_dojo_release'},
-      members:[shared(),{skillId:'quality-gate',revision:12,body:'Mandatory gate',stage:'gate'}],
+      members:[shared(),{skillId:'quality-gate',revision:12,body:'Mandatory gate\n<!-- execution:host -->\nPersist the actual review receipt through host tool\n<!-- /execution:host -->',stage:'gate'}],
       relatedSkills:[{id:'consumer-context',revision:2,body:'Consumer context body'}],
       selectedConsumerModel:{id:'audience',version:'1.7',description:'Actual audience model'},
       resourceDependencies:[{kind:'consumer_model',id:'audience',loadState:'resolved_in_my_portal'}]}};
@@ -235,13 +235,26 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
   assert.equal(a.executionManifest.modules.length,3);
   assert.match(a.executionInput.system,/Entry v85.*Creative method v7.*Mandatory gate.*Consumer context body.*Support instructions/s);
   assert.match(a.executionInput.user,/Historical artifact/);
+  assert.doesNotMatch(a.executionInput.system,/Persist the actual review receipt/);
+  assert.equal(a.hostInstructions[0].skillId,'quality-gate');
+  assert.match(a.hostInstructions[0].body,/Persist the actual review receipt/);
+  assert.equal(a.executionManifest.hostSections[0].body,undefined);
   assert.match(a.executionInput.user,/Actual audience model/);
   assert.doesNotMatch(JSON.stringify(a.executionInput),/Candidate creative method|baselineFingerprint|SECRET_HYPOTHESIS/);
   await assert.rejects(store.record({runId:a.runId,leaseToken:a.leaseToken,body:'text',actualModel:'external',inputHash:'wrong'}),/Reported input hash/);
   const external=await store.record({runId:a.runId,leaseToken:a.leaseToken,body:'text',actualModel:'external',inputHash:a.inputHash});
   assert.equal(external.run.inputHash,a.inputHash);
   assert.match(external.run.limitations.join(' '),/not server verified/);
-  const api=await store.execute(run(base.id,'pack-api'));
+  const preview=await store.preview(run(base.id,'unused-preview'));
+  assert.deepEqual(preview.executionInput,a.executionInput);
+  assert.equal(preview.inputHash,a.inputHash);
+  assert.ok(preview.inputMetrics.utf8Bytes>0);
+  const budget={model:'amd-test-model',inputHash:preview.inputHash,promptTokens:500,contextWindowTokens:4096,tokenizer:'test fixture tokenizer'};
+  await assert.rejects(store.execute(run(base.id,'pack-no-budget')),/requires a model-specific inputBudget/);
+  await assert.rejects(store.execute(run(base.id,'pack-overflow',{inputBudget:{...budget,contextWindowTokens:600}})),/context window exceeded/);
+  await assert.rejects(store.execute(run(base.id,'pack-wrong-hash',{inputBudget:{...budget,inputHash:'wrong'}})),/exact compiled input/);
+  assert.equal(calls.length,0,'invalid context never invokes provider');
+  const api=await store.execute(run(base.id,'pack-api',{inputBudget:budget}));
   assert.equal(api.run.inputHash,a.inputHash);
   assert.deepEqual(calls[0].request.messages,[{role:'system',content:a.executionInput.system},{role:'user',content:a.executionInput.user}]);
   assert.equal(api.run.providerResponseId,'receipt-1');
@@ -262,9 +275,29 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
   await assert.rejects(store.prepare(run(base.id,'phase',{stageScope:{packId:'main-pack',stage:'gate'},model:'external-test',maxOutputTokens:384})),/requestKey/);
   await assert.rejects(store.prepare(run(base.id,'phase',{stageScope:{packId:'main-pack',stage:'transform'},model:'external-test',maxOutputTokens:512})),/requestKey/);
   await assert.rejects(store.prepare(run(base.id,'missing-stage',{stageScope:{packId:'main-pack',stage:'extra'}})),/No frozen executable Skill/);
-  const stageApi=await store.execute(run(base.id,'phase-api',{stageScope:{packId:'main-pack',stage:'transform'},maxOutputTokens:384}));
+  const stageApi=await store.execute(run(base.id,'phase-api',{stageScope:{packId:'main-pack',stage:'transform'},maxOutputTokens:384,inputBudget:{...budget,inputHash:phase.inputHash}}));
   assert.equal(stageApi.run.inputHash,phase.inputHash);
   assert.deepEqual(calls[1].request.messages,[{role:'system',content:phase.executionInput.system},{role:'user',content:phase.executionInput.user}]);
+  const gateArgs=run(base.id,'gate-with-handoff',{stageScope:{packId:'main-pack',stage:'gate'},handoffRunIds:[phase.runId]});
+  const gatePreview=await store.preview(gateArgs);
+  assert.match(gatePreview.executionInput.user,/stage output/);
+  assert.match(gatePreview.executionInput.system,/Mandatory gate/);
+  assert.doesNotMatch(gatePreview.executionInput.system,/Persist the actual review receipt/);
+  assert.equal(gatePreview.hostInstructions.length,1);
+  assert.doesNotMatch(gatePreview.executionInput.system,/Creative method v7/);
+  assert.equal(gatePreview.handoffs[0].runId,phase.runId);
+  assert.equal(gatePreview.handoffs[0].body,undefined);
+  await assert.rejects(store.preview({...gateArgs,sources:[{...source,excerpt:'Changed context'}]}),/source context/);
+  await assert.rejects(store.preview({...gateArgs,versionId:derived.id}),/same exact frozen variant/);
+  await assert.rejects(store.preview({...gateArgs,handoffRunIds:[a.runId]}),/completed stage/);
+  await assert.rejects(store.preview({...gateArgs,handoffRunIds:[phase.runId,phase.runId]}),/unique execution IDs/);
+  const gate=await store.prepare(gateArgs);
+  assert.equal(gate.inputHash,gatePreview.inputHash);
+  assert.deepEqual(gate.executionInput,gatePreview.executionInput);
+  const result=await store.record({runId:gate.runId,leaseToken:gate.leaseToken,body:'gate output',actualModel:'external-test'});
+  assert.deepEqual(result.run.handoffs,gatePreview.handoffs);
+  assert.equal(result.run.handoffs[0].body,undefined,'retain only reference and hash, not duplicate original text');
+  assert.equal(result.run.inputMetrics.budgetStatus,'not_reported');
   assert.equal(db.map.get('submarines/viral-post').loadout[0].train,false);
 });
 test('Pack snapshot fails closed for missing required skill/resource, unapproved version and conflicting resolution',async()=>{
@@ -285,4 +318,29 @@ test('Pack snapshot fails closed for missing required skill/resource, unapproved
   await assert.rejects(store.register({...args,body:'fake pack'}),/caller-supplied/);
   assert.equal(calls.length,0);
   assert.ok(![...db.map.keys()].some(k=>k.startsWith(COLLECTIONS.versions+'/')));
+});
+
+test('explicit consumer snapshot is never silently dropped; example targets and exclusion are passed to the real resolver contract',async()=>{
+  const reads=[],models=[];
+  const {store}=setup({resolvePack:async args=>{
+    reads.push(clone(args));
+    const targets=args.casebookTargets?.[specimen.baseId]||[];
+    return {definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[]},
+      execution:{versionNumber:1,entry:{id:'entry',revision:1,body:'Portable creation method',qualitativeEvidence:args.includeQualitativeEvidence?
+        [{baseId:specimen.baseId,retrieval:{hypothesisIds:targets},cases:[{id:'T-001',body:'Exact historical example'}]}]:[]},members:[]}};
+  },readConsumerModel:async args=>{models.push(args);return {model:{id:args.id,version:args.version||'1.7',description:'Explicit audience evidence'}};}});
+  const common={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true};
+  const request={id:'main-pack',versionNumber:1,stages:[],consumerModelId:'audience',consumerModelVersion:'1.7'};
+  const target={baseId:specimen.baseId,hypothesisIds:['H-001']};
+  const v=await store.register({...common,variantKey:'targeted',packSnapshot:{...request,examples:'include',exampleTargets:[target]}});
+  const snapshot=(await store.get({versionId:v.id})).snapshot;
+  assert.deepEqual(models,[{id:'audience',version:'1.7'}]);
+  assert.equal(snapshot.consumerModel.version,'1.7');
+  assert.deepEqual(reads[0].casebookTargets,{[specimen.baseId]:['H-001']});
+  assert.equal(snapshot.historicalEvidence[0].value.cases[0].body,'Exact historical example');
+  const blind=await store.register({...common,variantKey:'blind',packSnapshot:{...request,examples:'exclude'}});
+  assert.equal(reads.at(-1).includeQualitativeEvidence,false);
+  assert.deepEqual((await store.get({versionId:blind.id})).snapshot.historicalEvidence,[]);
+  await assert.rejects(store.register({...common,variantKey:'invalid-target',packSnapshot:{...request,examples:'include',exampleTargets:[{baseId:'unrelated-dojo',hypothesisIds:['H-001']}]}}),/Requested example dojo/);
+  await assert.rejects(store.register({...common,variantKey:'invalid-blind',packSnapshot:{...request,examples:'exclude',exampleTargets:[target]}}),/Example targets require/);
 });

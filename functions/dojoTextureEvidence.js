@@ -106,9 +106,12 @@ function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=
   const sources=sourcePool.filter(s=>sourceScore(s)>0).sort((a,b)=>sourceScore(b)-sourceScore(a)).slice(0,4)
     .map(s=>({...sourceArtifact(s),...(s.fieldObservation?{fieldObservation:s.fieldObservation}:{}),
       relevance:sourceScore(s)}));
+  const targetCoverage=[...requested].map(id=>({hypothesisId:id,
+    ratedMatches:rated.filter(t=>(t.hypothesisIds||[]).includes(id)).length,
+    selectedMatches:chosen.filter(t=>(t.hypothesisIds||[]).includes(id)).length}));
   return {baseId:base.id,methodVersion:base.method?.version||null,releasedVersion:base.method?.bodyRef?.versionNumber??null,
     cases:chosen.map(t=>({...artifact(t),relevance:score(t),ruleIds:linked.get(t.id)||[],role:linked.has(t.id)?'release_linked_case':'observational_human_feedback'})),
-    hypotheses,sources,retrieval:{mode:relevant?'task_conditioned_lexical_and_hypothesis':'released_rule_and_recent_contrast',topic:String(topic||'').slice(0,500),hypothesisIds:[...requested],warning:'Lexical relevance is advisory; inspect actual media, context and counterexamples. No matching case does not prove absence.'},coverage:{ratedWithArtifacts:rated.length,selected:chosen.length},
+    hypotheses,sources,retrieval:{mode:relevant?'task_conditioned_lexical_and_hypothesis':'released_rule_and_recent_contrast',topic:String(topic||'').slice(0,500),hypothesisIds:[...requested],...(requested.size?{targetCoverage}:{}),warning:'Lexical relevance is advisory; inspect actual media, context and counterexamples. No matching case does not prove absence.'},coverage:{ratedWithArtifacts:rated.length,selected:chosen.length},
     instructions:'Read whole original cases, not just labels; inspect referenced visual/audio material where relevant. Compare positive and negative features (specific wording, rhythm, density, register, emotional temperature, visual texture or domain-specific subtle distinctions); human verdict does not identify its cause. Transfer the mechanism, not wording or surface style. Keep contextual exceptions and uncertainty. These are evidence, not new executable rules or permission to publish.'};
 }
 module.exports={artifact,sourceArtifact,validateTextureReview,selectCasebook,relevance};

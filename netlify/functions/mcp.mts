@@ -566,6 +566,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "submarine_variant_list") return structured(await submarineExecution.list(args));
   if (name === "submarine_variant_get") return structured(await submarineExecution.get(args));
   if (name === "submarine_execute") return structured(await submarineExecution.execute(args));
+  if (name === "submarine_execution_preview") return structured(await submarineExecution.preview(args));
   if (name === "submarine_execution_prepare") return structured(await submarineExecution.prepare(args));
   if (name === "submarine_execution_abandon_stopped_preparation") return structured(await submarineExecution.abandonStoppedPreparation(args));
   if (name === "submarine_execution_record") return structured(await submarineExecution.record(args));

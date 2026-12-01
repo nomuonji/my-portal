@@ -171,7 +171,7 @@ async function get(input={}){
   if(input.resolve!==true||input.manifestOnly===true)return result;
   const selected=selectMemberSkills(definition,input.stages);
   const resolved=await Promise.all([definition.entrySkillId,...selected.map(s=>s.skillId)]
-    .filter(Boolean).map(id=>chatSkills.getExecutableSkill({id,includeRelations:false,topic:input.topic})));
+    .filter(Boolean).map(id=>chatSkills.getExecutableSkill({id,includeRelations:false,topic:input.topic,includeQualitativeEvidence:input.includeQualitativeEvidence,casebookTargets:input.casebookTargets})));
   const hasEntry=Boolean(definition.entrySkillId);
   const entry=hasEntry?resolved[0]:null;
   const members=hasEntry?resolved.slice(1):resolved;
@@ -180,8 +180,8 @@ async function get(input={}){
   const frozenClosure=await frozenExecutionClosure(input,entry,members,resourceView);
   result.execution={versionNumber:definition.versionNumber,entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
       versionPolicy:entry.versionPolicy,body:entry.body,qualitativeEvidence:entry.qualitativeEvidence||[]}:null,
-    qualitativeEvidence:await Promise.all(release.map(async d=>{
-      try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}
+    qualitativeEvidence:input.includeQualitativeEvidence===false?[]:await Promise.all(release.map(async d=>{
+      try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic,hypothesisIds:input.casebookTargets?.[d.baseId]});}
       catch(error){return {baseId:d.baseId,status:'unavailable',reason:String(error.message||error).slice(0,300)};}
     })),
     resourceDependencies:resourceView?.resourceDependencies||[],
@@ -249,7 +249,7 @@ async function getLegacyPack(input={}){
   const [entry,...members]=await Promise.all([
     result.definition.entrySkillId,
     ...ids,
-  ].filter(Boolean).map(skillId=>chatSkills.getExecutableSkill({id:skillId,includeRelations:false,topic:input.topic})));
+  ].filter(Boolean).map(skillId=>chatSkills.getExecutableSkill({id:skillId,includeRelations:false,topic:input.topic,includeQualitativeEvidence:input.includeQualitativeEvidence,casebookTargets:input.casebookTargets})));
   const hasEntry=Boolean(result.definition.entrySkillId);
   const actualEntry=hasEntry?entry:null;
   const actualMembers=hasEntry?members:[entry,...members].filter(Boolean);
@@ -257,8 +257,8 @@ async function getLegacyPack(input={}){
     new Map([actualEntry,...actualMembers].map(skill=>[skill.id,skill]))):null;
   const frozenClosure=await frozenExecutionClosure(input,actualEntry,actualMembers,resourceView);
   result.execution={
-    qualitativeEvidence:await Promise.all((release.dojos||[]).map(async d=>{
-      try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}
+    qualitativeEvidence:input.includeQualitativeEvidence===false?[]:await Promise.all((release.dojos||[]).map(async d=>{
+      try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic,hypothesisIds:input.casebookTargets?.[d.baseId]});}
       catch(error){return {baseId:d.baseId,status:'unavailable',reason:String(error.message||error).slice(0,300)};}
     })),
     resourceDependencies:resourceView?.resourceDependencies||[],

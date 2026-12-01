@@ -377,6 +377,7 @@ export default async (request: Request) => {
         return json(updated);
       }
       if (action === "submarine_variant_register") return json(await submarineExecution.register(body));
+      if (action === "submarine_execution_preview") return json(await submarineExecution.preview(body));
       if (action === "submarine_execution_prepare") return json(await submarineExecution.prepare(body));
       if (action === "submarine_execution_record") return json(await submarineExecution.record(body));
       if (action === "submarine_variant_import") return json(await submarineExecution.importPool(body));
