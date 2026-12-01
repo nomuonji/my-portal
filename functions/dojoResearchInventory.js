@@ -127,4 +127,68 @@ function validateResearchSynthesis(raw, inventory) {
   };
 }
 
-module.exports={buildResearchInventory,researchPage,validateResearchSynthesis,HYPOTHESES_PER_PAGE,FEEDBACK_PER_PAGE};
+// Experimental comparison only. Never grants researchReview/recall/trial
+// permission. A consumer must retain the exact reviewed base inventory.
+// Preserve all originals, corrections and ordering; duplicate keys fail closed.
+function inventoryIdentity(hypotheses,feedback){
+  return {hash:createHash('sha256').update(JSON.stringify([hypotheses,feedback])).digest('hex'),
+    feedbackDigest:createHash('sha256').update(JSON.stringify(feedback)).digest('hex'),
+    pages:Math.max(1,Math.ceil(hypotheses.length/HYPOTHESES_PER_PAGE),Math.ceil(feedback.length/FEEDBACK_PER_PAGE)),
+    hypothesisCount:hypotheses.length,feedbackCount:feedback.length};
+}
+function verifiedInventory(inventory){
+  if(!Array.isArray(inventory?.hypotheses)||!Array.isArray(inventory?.feedback))throw Error('Exact research inventory required');
+  const actual=inventoryIdentity(inventory.hypotheses,inventory.feedback);
+  if(Object.keys(actual).some(k=>actual[k]!==inventory[k]))throw Error('Research inventory identity mismatch');
+  return actual;
+}
+const hypothesisKey=h=>String(h.id);
+const feedbackKey=f=>JSON.stringify([f.kind,f.id]);
+function indexed(rows,key){
+  const result=new Map();
+  for(const row of rows){
+    const k=key(row);
+    if(result.has(k))throw Error('Duplicate research identity; use full review');
+    result.set(k,row);
+  }
+  return result;
+}
+function diffRows(previous,current,key){
+  const before=indexed(previous,key),after=indexed(current,key);
+  const changed=current.filter(row=>!before.has(key(row))||JSON.stringify(before.get(key(row)))!==JSON.stringify(row));
+  const removed=[...before.keys()].filter(k=>!after.has(k));
+  return {order:[...after.keys()],changed,removed};
+}
+function buildResearchDelta(previous,current){
+  verifiedInventory(previous);
+  const identity=verifiedInventory(current);
+  return {mode:'shadow_delta_not_review',baselineDigest:previous.hash,current:identity,
+    hypotheses:diffRows(previous.hypotheses,current.hypotheses,hypothesisKey),
+    feedback:diffRows(previous.feedback,current.feedback,feedbackKey)};
+}
+function applyRows(previous,patch,key){
+  if(!Array.isArray(patch?.order)||!Array.isArray(patch?.changed)||!Array.isArray(patch?.removed))
+    throw Error('Invalid research delta');
+  const before=indexed(previous,key),changes=indexed(patch.changed,key),order=new Set(patch.order);
+  if(order.size!==patch.order.length||patch.removed.length!==new Set(patch.removed).size)
+    throw Error('Duplicate research delta identity');
+  if(patch.removed.some(k=>!before.has(k)||order.has(k))||
+    [...before.keys()].some(k=>!order.has(k)&&!patch.removed.includes(k))||
+    [...changes.keys()].some(k=>!order.has(k)))throw Error('Incomplete research delta');
+  return patch.order.map(k=>{
+    const row=changes.get(k)||before.get(k);
+    if(!row)throw Error('Missing research delta record');
+    return row;
+  });
+}
+function applyResearchDelta(previous,delta){
+  verifiedInventory(previous);
+  if(delta?.mode!=='shadow_delta_not_review'||delta.baselineDigest!==previous.hash)
+    throw Error('Research delta baseline mismatch');
+  const hypotheses=applyRows(previous.hypotheses,delta.hypotheses,hypothesisKey);
+  const feedback=applyRows(previous.feedback,delta.feedback,feedbackKey);
+  const identity=inventoryIdentity(hypotheses,feedback);
+  if(Object.keys(identity).some(k=>identity[k]!==delta.current?.[k]))throw Error('Research delta reconstruction mismatch');
+  return {hypotheses,feedback,...identity};
+}
+module.exports={buildResearchInventory,researchPage,validateResearchSynthesis,HYPOTHESES_PER_PAGE,FEEDBACK_PER_PAGE,buildResearchDelta,applyResearchDelta};
