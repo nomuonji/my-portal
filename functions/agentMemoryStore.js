@@ -52,20 +52,38 @@ async function get(input={}){
 }
 async function list(input={}){
   const limit=Math.min(Math.max(Math.floor(Number(input.limit)||20),1),50),d=db();
-  let q=d.collection('agentMemories');
+  const collection=d.collection('agentMemories');
   const domain=input.domain?required(input.domain,80,'domain'):'';
-  // Filter after a bounded page; callers can continue even when the page matches no search terms.
-  q=q.orderBy('createdAt','desc').orderBy(FieldPath.documentId(),'desc');
+  const search=String(input.query||'').toLowerCase().trim();
+  const base=collection.orderBy('createdAt','desc').orderBy(FieldPath.documentId(),'desc');
+  let cursor=null;
   if(input.before){
     if(!idValid(input.before))throw fail('Invalid cursor');
-    const cursor=await d.collection('agentMemories').doc(input.before).get();
+    cursor=await collection.doc(input.before).get();
     if(!cursor.exists)throw fail('Cursor not found',404);
-    q=q.startAfter(cursor.data().createdAt,cursor.id);
   }
-  const snap=await q.limit(limit).get();
-  const search=String(input.query||'').toLowerCase().trim();
-  const items=snap.docs.map(serialize).filter(v=>(!domain||v.domains.includes(domain))&&(!search||[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ').toLowerCase().includes(search)))
-    .map(({id,kind,title,domains,status,createdAt,materialIds,sourceUrls})=>({id,kind,title,domains,status,createdAt,materialIds,sourceUrls}));
-  return {items,count:items.length,nextCursor:snap.docs.length===limit?snap.docs.at(-1).id:null};
+  // Preserve the original first-page cost. Only skip empty filtered pages,
+  // with a finite scan budget and a cursor at the last consumed document.
+  const budget=domain||search?1000:limit;
+  const items=[];
+  let scanned=0, exhausted=false;
+  while(scanned<budget&&items.length===0){
+    const size=Math.min(scanned===0?limit:100,budget-scanned);
+    const q=cursor?base.startAfter(cursor.data().createdAt,cursor.id):base;
+    const snap=await q.limit(size).get();
+    if(!snap.docs.length){exhausted=true;break;}
+    let consumed=0;
+    for(const doc of snap.docs){
+      cursor=doc;scanned++;consumed++;
+      const v=serialize(doc);
+      if((!domain||v.domains.includes(domain))&&(!search||[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ').toLowerCase().includes(search))){
+        const {id,kind,title,domains,status,createdAt,materialIds,sourceUrls}=v;
+        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls});
+      }
+      if(items.length===limit)break;
+    }
+    if(consumed===snap.docs.length&&snap.docs.length<size){exhausted=true;break;}
+  }
+  return {items,count:items.length,nextCursor:exhausted?null:cursor?.id||null};
 }
 module.exports={save,get,list};
