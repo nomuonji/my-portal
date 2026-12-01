@@ -153,6 +153,13 @@ async function get(input={}){
     resourceDependencies:resourceView?.resourceDependencies||[],
     selectedConsumerModel:resourceView?.selectedConsumerModel||null,
     requiredResourcesNotYetUsed:resourceView?.requiredResourcesNotYetUsed||[],
+    // Internal frozen execution compiler only: preserve the resolved graph
+    // rather than returning duplicate related bodies on ordinary Pack reads.
+    ...(input.includeExecutionRelations===true?{
+      relatedSkills:resourceView?.relatedSkills||[],
+      skillRelations:resourceView?.skillRelations||[],
+      dependencyGraph:resourceView?.dependencyGraph||null,
+    }:{}),
     members:members.map((s,i)=>({...selected[i],title:s.title,
       revision:s.revision,versionPolicy:s.versionPolicy,body:s.body,qualitativeEvidence:s.qualitativeEvidence||[]})),
     supportingPacks:(definition.intelligenceIds||[]).map(id=>({id,registry:'skillPacks',resolver:'skill_pack_get'})),
@@ -226,6 +233,13 @@ async function getLegacyPack(input={}){
     resourceDependencies:resourceView?.resourceDependencies||[],
     selectedConsumerModel:resourceView?.selectedConsumerModel||null,
     requiredResourcesNotYetUsed:resourceView?.requiredResourcesNotYetUsed||[],
+    // Internal frozen execution compiler only: preserve the resolved graph
+    // rather than returning duplicate related bodies on ordinary Pack reads.
+    ...(input.includeExecutionRelations===true?{
+      relatedSkills:resourceView?.relatedSkills||[],
+      skillRelations:resourceView?.skillRelations||[],
+      dependencyGraph:resourceView?.dependencyGraph||null,
+    }:{}),
     instructions:result.definition.instructions,
     stages,
     entry:actualEntry?{id:actualEntry.id,title:actualEntry.title,revision:actualEntry.revision,
