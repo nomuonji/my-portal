@@ -638,7 +638,17 @@ function createStore(options = {}) {
     const id=documentId(input.runId,'runId'), token=requireText(input.leaseToken,100,'leaseToken');
     const body=requireText(input.body,50000,'actual generated body');
     const actualModel=requireText(input.actualModel,160,'actualModel');
-    return {run:await finish(id,token,{status:input.partial===true?'partial':'completed',body,actualModel,providerResponseId:null,reportedBy:'external-agent',...(input.inputHash!==undefined?{reportedInputHash:requireText(input.inputHash,64,'prepared input hash')}:{}) ,limitations:['external agent reported execution; independent model/actual prompt use not server verified','internal exploratory result, not a human verdict or production approval']},'agent')};
+    let usage;
+    if(input.usage!==undefined){
+      if(!input.usage||typeof input.usage!=='object'||Array.isArray(input.usage))throw Error('Invalid reported provider usage');
+      const {promptTokens,completionTokens,cachedPromptTokens}=input.usage;
+      if(!Number.isSafeInteger(promptTokens)||promptTokens<0||!Number.isSafeInteger(completionTokens)||completionTokens<0||
+        (cachedPromptTokens!==undefined&&(!Number.isSafeInteger(cachedPromptTokens)||cachedPromptTokens<0||cachedPromptTokens>promptTokens)))
+        throw Error('Invalid reported provider token usage');
+      usage={promptTokens,completionTokens,totalTokens:promptTokens+completionTokens,cachedPromptTokens:cachedPromptTokens??null};
+    }
+    const providerResponseId=input.providerResponseId===undefined?null:requireText(input.providerResponseId,250,'reported provider response ID');
+    return {run:await finish(id,token,{status:input.partial===true?'partial':'completed',body,actualModel,providerResponseId,...(usage?{usage}:{}),reportedBy:'external-agent',...(input.inputHash!==undefined?{reportedInputHash:requireText(input.inputHash,64,'prepared input hash')}:{}) ,limitations:['external agent reported execution; independent model/actual prompt use not server verified','internal exploratory result, not a human verdict or production approval']},'agent')};
   }
   async function runs(input) {
     const submarineId=slug(input.submarineId,'submarineId');
