@@ -1,0 +1,31 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Module=require('node:module');
+let docs=[],reads=0,calls=0;
+const snap=v=>({id:v?.id,exists:!!v,data:()=>v});
+const make=(offset=0,max=Infinity)=>({
+ orderBy:()=>make(offset,max),
+ startAfter:(time,id)=>{assert.equal(docs.find(x=>x.id===id).createdAt,time);return make(docs.findIndex(x=>x.id===id)+1,max);},
+ limit:n=>make(offset,n),
+ get:async()=>{const out=docs.slice(offset,offset+max);reads+=out.length;calls++;return {docs:out.map(snap)};},
+ doc:id=>({get:async()=>snap(docs.find(x=>x.id===id))})
+});
+const old=Module._load;let list;
+try{
+ Module._load=function(name,parent,isMain){
+   if(name==='./documentDb'&&parent.filename.endsWith('agentMemoryStore.js'))return {getDocumentDb:()=>({collection:()=>make()}),FieldPath:{documentId:()=> '__name__'}};
+   return old.call(this,name,parent,isMain);
+ };
+ list=require('../functions/agentMemoryStore').list;
+}finally{Module._load=old;}
+const rows=Array.from({length:1205},(_,i)=>({id:(1205-i).toString(16).padStart(64,'0'),createdAt:'2026-12-01T00:00:00Z',title:i===650?'特別な証拠':i%13===0?'target':'other',domains:i%2===0?['even']:['odd'],sourceUrls:i===650?['https://example.com/source']:[],observation:''}));
+function reset(values=rows){docs=values;reads=0;calls=0;}
+test('deep evidence beyond first page',async()=>{reset();const r=await list({query:'特別な証拠',limit:1});assert.equal(r.items[0].id,rows[650].id);assert.equal(calls,8);});
+test('no duplicates or skipped matches with ties and small limit',async()=>{reset();const got=[];let before;do{const r=await list({query:'target',domain:'even',limit:3,before});got.push(...r.items.map(x=>x.id));before=r.nextCursor;}while(before);assert.deepEqual(got,rows.filter(x=>x.title==='target'&&x.domains.includes('even')).map(x=>x.id));});
+test('scan budget returns continuation; terminal absence is explicit',async()=>{reset();const r=await list({query:'missing'});assert.equal(r.count,0);assert.equal(r.nextCursor,rows[999].id);assert.equal(reads,1000);const second=await list({query:'missing',before:r.nextCursor});assert.equal(second.nextCursor,null);});
+test('unfiltered reads stay bounded',async()=>{reset();const r=await list({limit:20});assert.equal(r.count,20);assert.equal(r.nextCursor,rows[19].id);assert.equal(reads,20);assert.equal(calls,1);});
+test('original source URL search works',async()=>{reset();const r=await list({query:'example.com/source',limit:1});assert.equal(r.items[0].id,rows[650].id);});
+test('cursor validation',async()=>{reset();await assert.rejects(list({before:'bad'}),/Invalid cursor/);await assert.rejects(list({before:'f'.repeat(64)}),/Cursor not found/);});
+test('matching first page does not read deeper to fill limit',async()=>{reset();const r=await list({query:'target',limit:20});assert.equal(r.count,2);assert.equal(reads,20);assert.equal(calls,1);});
+test('limit mid-batch does not skip matches',async()=>{reset(rows.map((x,i)=>({...x,title:i>=100&&i<150?'burst':'other'})));const r=await list({query:'burst',limit:3});assert.deepEqual(r.items.map(x=>x.id),rows.slice(100,103).map(x=>x.id));assert.equal(r.nextCursor,rows[102].id);const second=await list({query:'burst',limit:3,before:r.nextCursor});assert.deepEqual(second.items.map(x=>x.id),rows.slice(103,106).map(x=>x.id));});
