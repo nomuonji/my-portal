@@ -2388,7 +2388,10 @@ function createStore(options) {
   async function trainersOf(input) {
     const kind = oneOf(input?.kind, [...TARGET_KINDS], 'kind');
     const targetId = text(input?.id, 90, 'id', true);
-    const snap = await db().collection(COLLECTIONS.bases).limit(200).get();
+    // Exact target lookup, not a scan capped at 200 unrelated dojos.
+    // Keep kind/status filtering so every matching active trainer is checked.
+    const snap = await db().collection(COLLECTIONS.bases)
+      .where('method.bodyRef.location', '==', targetId).get();
     return snap.docs.map((doc) => doc.data())
       .filter((base) => base.status !== 'closed' && base.method?.bodyRef?.kind === kind && base.method.bodyRef.location === targetId)
       .map((base) => ({ baseId: base.id, title: base.title, releasedVersion: base.method.bodyRef.versionNumber || null }));
