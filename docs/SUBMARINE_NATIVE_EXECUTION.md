@@ -1,6 +1,50 @@
 # Native experimental submarine execution
 
-The registry stores immutable experimental versions separately from production Skill/Pack releases. The dojo authors complete bodies and frozen dependencies **before** execution. Only a selected version and an ordinary request + public sources go into the producer input. No runtime hypothesis instructions or automatic release.
+The registry stores immutable experimental versions separately from production Skill/Pack releases. Codespace, native API and external API adapters share the same server-side input compiler. Research remains unpublished; no automatic release, trial approval or distribution.
+
+## Three registration modes — never confuse their evidence
+
+| Mode | Use | Frozen inputs |
+|---|---|---|
+| `packSnapshot` | Baseline for production-context comparisons | Approved root Pack version, required and selected optional members, related Skills resolved by Pack registry, supporting Pack versions, exact Skill bodies, resolved consumer model, historical casebook policy and examples |
+| `comparison` | Change exactly one Skill against a frozen baseline | Same snapshot, replace one body by exact registry revision or explicitly omit one non-entry Skill. No re-resolving other dependencies or examples. |
+| `body` + `modules` | Isolated operation probe / legacy research | Caller-authored text and supplied bodies. Never evidence of full Pack or individual Skill performance by itself. |
+
+Use an actual Pack baseline for ordinary capability comparisons; raw short-prompt tests are only exploratory. The server refuses unapproved root Pack versions, missing required resources/members/relations, conflicting dependencies, invalid stage selections and over-budget snapshots. The original body and metadata are retained, not silently truncated. Existing body/modules versions remain valid isolated probes; historical data is not rewritten. A candidate Skill body change is a research ablation, not a released version or a change to the baseline resource contract. Omission may legitimately make a task impossible.
+
+Registration through `submarine_variant_register` (MCP or authenticated REST action, all other existing identity/revision/confirm arguments still required):
+
+```json
+{
+  "submarineId": "viral-post",
+  "baseId": "viral-post-method-discovery",
+  "variantKey": "pack-baseline-example",
+  "expectedRevision": 0,
+  "packSnapshot": {
+    "id": "viral-post-pack",
+    "versionNumber": 1,
+    "stages": ["audience"],
+    "intent": "serious_creation",
+    "consumerModelId": "daishu-consumer",
+    "supportingStages": [
+      {"id": "marketing-creative-cognition", "stages": ["audience-situation-behavior"]}
+    ],
+    "examples": "include"
+  },
+  "confirm": true
+}
+```
+
+The IDs and versions above illustrate the registry as of 2026-12-01; resolve the actual release and explicit task intent before registering. Select no optional stages with an empty array. Supporting Pack stages are chosen independently; their required members are always resolved. For held-out or blinded comparisons explicitly use examples=exclude; do not include target answer/rating in the source packet.
+
+Derive a candidate with a **different variantKey** and `comparison: {baselineVersionId: "<exact returned ID>", skillId: "creative-thinking", versionNumber: 13}`, or omit:true instead of versionNumber. Do not send body/modules in either mode. In actual research only compare with identical source/task, model settings and other context. Archive prior snapshots as historical records, not active release truth.
+
+## Execution contract
+
+- `submarine_execution_prepare` returns exact system/user messages, inputHash, executionManifest, lease token and optional requested model/output budget. Send these messages without paraphrasing or adding hidden research hints. `submarine_execution_record` records original text and reported actual model; echo inputHash if adapter supports it. Server validates the reported hash against the prepared payload, but cannot attest to external inference. A native API call uses the same compiler and records provider receipt/usage when provided.
+- Optional `stageScope: {packId, stage}` invokes just that frozen stage (or entry), with related selected Skill bodies and scoped historical examples. The coordinating body is not loaded unless entry is part of the stage; frozen model/support context remains available. Stage output is explicitly **partial workflow**, not a whole-Pack execution. The host supplies earlier stage artifacts in the task and verified sources, orchestrates research and independent review, and records each stage separately. No tool call or completed gate may be inferred from text instructions.
+- Run manifests distinguish isolated_prototype, pack_bound_prototype, pack_skill_comparison and pack_stage_prototype. Input hashes describe the prepared text, not model quality or proof of provider use. External adapters remain reported rather than server-attested. A one-shot Pack prototype is not the complete tool-using production workflow.
+- Existing limits/locks, opt-in external processing, model allowlist, budget, idempotency and public source boundary remain. Never send credentials or private data without authorization. No new provider or paid fallback is enabled.
 
 MCP:
 - submarine_variant_import: migrate an existing Output DB pool by exact output/version ID. Idempotent per unchanged variant; no destructive changes.
@@ -9,14 +53,14 @@ MCP:
 - submarine_execution_prepare / record: external agent path with lease and actual result, same immutable version.
 - submarine_execution_list / harvest: review original results; harvest notes are not user ratings.
 
-Authenticated REST bridge: existing /api/agent-ideas GET resource=submarine_variants or submarine_executions&id=...; POST action=submarine_execute, submarine_variant_import or submarine_execution_harvest. Uses existing Firebase user authorization. MCP uses existing OAuth.
+Authenticated REST bridge: existing /api/agent-ideas GET resource=submarine_variants or submarine_executions&id=...; GET resource=submarine_variant&id=<exact version ID>; POST action=submarine_variant_register, submarine_execution_prepare, submarine_execution_record, submarine_execute, submarine_variant_import or submarine_execution_harvest. Uses existing Firebase user authorization. MCP uses existing OAuth.
 
 ## AMD setup
 Server-side environment variables only: AMD_TOKENLAB_API_KEY, AMD_TOKENLAB_MODEL (actual enabled model ID), SUBMARINE_AMD_ENABLED=1, SUBMARINE_AMD_DAILY_CALL_LIMIT (explicit 1–100 per UTC day, or owner-authorized literal `unlimited` to remove the local daily cap). Default disabled. Do not use a paid fallback. Enable only after confirming account quota/cost and consent to external processing. Endpoint fixed to https://api.tokenlab.amd.com/v1/chat/completions; 22s timeout, 2048 max output tokens, no retries. Every attempt increments the UTC-day accounting counter, including failures. In capped mode it consumes the local allowance. In explicit unlimited mode no local daily cap is enforced; provider quotas, idempotency, exclusive execution lock, unharvested inventory cap, timeout, and no-retry/no-paid-fallback rules remain. No credentials returned/logged. Call must explicitly set confirm and confirmExternalProcessing; do not put secrets/private data in skills, requests or excerpts.
 
 Example tool arguments: { "submarineId":"viral-post", "versionId":"viral-post__V04__v000001", "requestKey":"unique-stable-request-key", "task":"日本語の単独投稿を1本作って", "sources":[{"url":"https://example.org/article","excerpt":"Replace with actually retrieved public text","retrievedAt":"actual ISO timestamp"}], "confirm":true, "confirmExternalProcessing":true }
 
-Limitations: supplied public source excerpts only, no live browsing/tool calling or image/video execution in API mode. Source authenticity is caller responsibility. Fixed skill/module texts are native; dynamic MCC/consumer data not fetched by this MVP. Record actual response model and usage; never equate raw results to passed formal trials. Production release and dojo gates remain unchanged. External agent path records reported execution, not proof of prompt isolation. Native and legacy sortie use a common exclusion lock. Do not switch scheduled fleet runner until import, provider configuration and live readback have been verified. Rollback by disabling AMD, keeping existing runner and retaining native receipts.
+Limitations: supplied public source excerpts only, no live browsing/tool calling or image/video execution in API mode. Source authenticity is caller responsibility. Pack-bound registrations freeze supporting Pack instructions and resolved consumer model data; raw isolated registrations do not fetch them. Record actual response model and usage; never equate raw results to passed formal trials. Production release and dojo gates remain unchanged. External agent path records reported execution, not proof of prompt isolation. Native and legacy sortie use a common exclusion lock. Do not switch scheduled fleet runner until import, provider configuration and live readback have been verified. Rollback by disabling AMD, keeping existing runner and retaining native receipts.
 
 ## Provider diagnostics and broad method exploration
 

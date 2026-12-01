@@ -47,6 +47,11 @@ Module._load=function(request,parent,isMain){
       resolveExecutableSkillRelations:async (entry,input,loaded)=>{
         resourceReads.push({entry:entry.id,loaded:[...loaded.keys()]});
         assert.equal(loaded.get(entry.id),entry);
+        if(input.includeExecutionRelations&&entry.id==='creative-thinking')return {
+          relatedSkills:[{id:'creative-dependency',revision:2,body:'Creative dependency'}],
+          skillRelations:[{sourceSkillId:entry.id,skillId:'creative-dependency',requiredness:'required',loadState:'loaded'}],
+          requiredResourcesNotYetUsed:[{id:'creative-required-tool'}],
+        };
         return {requiredResourcesNotYetUsed:[{id:'example-required-tool'}]};
       },
     };
@@ -206,4 +211,20 @@ test('legacy Pack resolves a stage-referenced entry once without losing stage re
   assert.deepEqual(skillReads.slice(before),['asset-first-monetization-ideation','market-research-orchestrator']);
   assert.deepEqual(resourceReads.at(-1).loaded,['asset-first-monetization-ideation','market-research-orchestrator']);
   assert.deepEqual(result.execution.requiredResourcesNotYetUsed,[{id:'example-required-tool'}]);
+});
+
+test('frozen Pack closure includes selected member dependencies, including entryless supporting Packs, without changing normal reads',async()=>{
+  const first=resourceReads.length;
+  const live=await packs.get({id:'viral-post-pack',resolve:true,includeExecutionRelations:true});
+  assert.ok(live.execution.relatedSkills.some(s=>s.id==='creative-dependency'));
+  assert.ok(live.execution.skillRelations.some(r=>r.sourceSkillId==='creative-thinking'&&r.skillId==='creative-dependency'));
+  assert.ok(live.execution.requiredResourcesNotYetUsed.some(r=>r.id==='creative-required-tool'));
+  assert.ok(resourceReads.slice(first).some(r=>r.entry==='creative-thinking'));
+  const regular=await packs.get({id:'viral-post-pack',resolve:true});
+  assert.equal(regular.execution.relatedSkills,undefined);
+  assert.deepEqual(regular.execution.requiredResourcesNotYetUsed,[{id:'example-required-tool'}]);
+  const support=await packs.get({id:'marketing-creative-cognition',resolve:true,stages:[],includeExecutionRelations:true});
+  assert.equal(support.execution.entry,null);
+  assert.ok(support.execution.relatedSkills.some(s=>s.id==='creative-dependency'));
+  assert.ok(support.execution.requiredResourcesNotYetUsed.some(r=>r.id==='creative-required-tool'));
 });

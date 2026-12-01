@@ -101,6 +101,39 @@ function selectMemberSkills(definition,stages){
     throw Error('stages must contain recognized Skill stages');
   return definition.skills.filter(s=>s.required || (stages||[]).includes(s.stage));
 }
+// Frozen compilation needs the actual declared dependencies of every selected
+// member, not just the entry's relations. Ordinary Pack reads retain their
+// existing response and lazy-read behavior.
+async function frozenExecutionClosure(input,entry,members,entryView){
+  if(input.includeExecutionRelations!==true)return null;
+  const loaded=new Map([entry,...members].filter(Boolean).map(x=>[x.id,x]));
+  const related=new Map(),views=[];
+  function add(view){
+    if(!view)return;
+    views.push(view);
+    for(const skill of view.relatedSkills||[]){
+      const prior=loaded.get(skill.id);
+      if(prior&&(prior.revision!==skill.revision||prior.body!==skill.body))
+        throw Error('Conflicting resolved Skill revision: '+skill.id);
+      if(!prior)loaded.set(skill.id,skill);
+      if(!related.has(skill.id))related.set(skill.id,skill);
+    }
+  }
+  add(entryView);
+  for(const member of members){
+    // Member intent defaults are independent of the coordinator's intent.
+    add(await chatSkills.resolveExecutableSkillRelations(member,{...input,intent:undefined},loaded));
+  }
+  const unique=rows=>[...new Map(rows.map(r=>[JSON.stringify(r),r])).values()];
+  const models=views.map(v=>v.selectedConsumerModel).filter(Boolean);
+  if(models.some(m=>JSON.stringify(m)!==JSON.stringify(models[0])))
+    throw Error('Conflicting resolved consumer model');
+  return {relatedSkills:[...related.values()],skillRelations:unique(views.flatMap(v=>v.skillRelations||[])),
+    dependencyGraph:{truncated:views.some(v=>v.dependencyGraph?.truncated),loadedCount:related.size},
+    resourceDependencies:unique(views.flatMap(v=>v.resourceDependencies||[])),
+    selectedConsumerModel:models[0]||null,
+    requiredResourcesNotYetUsed:unique(views.flatMap(v=>v.requiredResourcesNotYetUsed||[]))};
+}
 async function get(input={}){
   if(input.manifestOnly===true&&(input.resolve!==true||input.stages!==undefined))
     throw Error('manifestOnly requires resolve=true without stages');
@@ -144,6 +177,7 @@ async function get(input={}){
   const members=hasEntry?resolved.slice(1):resolved;
   const resourceView=entry?await chatSkills.resolveExecutableSkillRelations(entry,input,
     new Map(resolved.map(skill=>[skill.id,skill]))):null;
+  const frozenClosure=await frozenExecutionClosure(input,entry,members,resourceView);
   result.execution={entry:entry?{id:entry.id,title:entry.title,revision:entry.revision,
       versionPolicy:entry.versionPolicy,body:entry.body,qualitativeEvidence:entry.qualitativeEvidence||[]}:null,
     qualitativeEvidence:await Promise.all(release.map(async d=>{
@@ -153,6 +187,9 @@ async function get(input={}){
     resourceDependencies:resourceView?.resourceDependencies||[],
     selectedConsumerModel:resourceView?.selectedConsumerModel||null,
     requiredResourcesNotYetUsed:resourceView?.requiredResourcesNotYetUsed||[],
+    // Internal frozen execution compiler only: preserve the resolved graph
+    // rather than returning duplicate related bodies on ordinary Pack reads.
+    ...(frozenClosure||{}),
     members:members.map((s,i)=>({...selected[i],title:s.title,
       revision:s.revision,versionPolicy:s.versionPolicy,body:s.body,qualitativeEvidence:s.qualitativeEvidence||[]})),
     supportingPacks:(definition.intelligenceIds||[]).map(id=>({id,registry:'skillPacks',resolver:'skill_pack_get'})),
@@ -218,6 +255,7 @@ async function getLegacyPack(input={}){
   const actualMembers=hasEntry?members:[entry,...members].filter(Boolean);
   const resourceView=actualEntry?await chatSkills.resolveExecutableSkillRelations(actualEntry,input,
     new Map([actualEntry,...actualMembers].map(skill=>[skill.id,skill]))):null;
+  const frozenClosure=await frozenExecutionClosure(input,actualEntry,actualMembers,resourceView);
   result.execution={
     qualitativeEvidence:await Promise.all((release.dojos||[]).map(async d=>{
       try{return await require('./explorationBaseStore').skillCasebook({baseId:d.baseId,releasedVersion:d.releasedVersion,limit:2,topic:input.topic});}
@@ -226,6 +264,9 @@ async function getLegacyPack(input={}){
     resourceDependencies:resourceView?.resourceDependencies||[],
     selectedConsumerModel:resourceView?.selectedConsumerModel||null,
     requiredResourcesNotYetUsed:resourceView?.requiredResourcesNotYetUsed||[],
+    // Internal frozen execution compiler only: preserve the resolved graph
+    // rather than returning duplicate related bodies on ordinary Pack reads.
+    ...(frozenClosure||{}),
     instructions:result.definition.instructions,
     stages,
     entry:actualEntry?{id:actualEntry.id,title:actualEntry.title,revision:actualEntry.revision,

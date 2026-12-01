@@ -414,6 +414,9 @@ function Schedule({ schedule }) {
   ));
 }
 
+const executionScopeLabel = scope => ({
+  isolated_prototype:'隔離実験',pack_bound_prototype:'Pack固定版',pack_skill_comparison:'個別Skill比較',pack_stage_prototype:'工程別試作',
+}[scope] || '旧式・未分類');
 function NativeExecutionPanel({ submarineId }) {
   const [registry, setRegistry] = useState(null);
   const [history, setHistory] = useState([]);
@@ -431,7 +434,7 @@ function NativeExecutionPanel({ submarineId }) {
       const q = '&id=' + encodeURIComponent(submarineId);
       const [v, h] = await Promise.all([api('?resource=submarine_variants' + q), api('?resource=submarine_executions' + q)]);
       setRegistry(v); setHistory(h.items || []);
-      setVariant(prev => v.items.some(i => i.versionId === prev) ? prev : v.items[0]?.versionId || '');
+      setVariant(prev => v.items.some(i => i.versionId === prev) ? prev : (v.items.find(i => i.scope==='pack_bound_prototype') || v.items[0])?.versionId || '');
     } catch (err) { setError(err.message); }
   }, [submarineId]);
   useEffect(() => { reload(); }, [reload]);
@@ -462,7 +465,7 @@ function NativeExecutionPanel({ submarineId }) {
       </Alert>
       {!registry?.items?.length && <Typography variant="body2">仮スキルが未登録です。道場からネイティブ登録または既存プールの移行を実行してください。</Typography>}
       <TextField select size="small" label="仮スキル固定版" value={variant} onChange={change(setVariant)} disabled={busy || !registry?.items?.length}>
-        {(registry?.items || []).map(v => <MenuItem key={v.versionId} value={v.versionId}>{v.variantKey} · v{v.revision}</MenuItem>)}
+        {(registry?.items || []).map(v => <MenuItem key={v.versionId} value={v.versionId}>{executionScopeLabel(v.scope)} / {v.variantKey} · v{v.revision}</MenuItem>)}
       </TextField>
       <TextField label="通常の制作依頼" multiline minRows={2} value={task} onChange={change(setTask)} disabled={busy}/>
       <TextField label="確認済み公開原典URL" size="small" value={sourceUrl} onChange={change(setSourceUrl)} disabled={busy}/>
@@ -476,7 +479,13 @@ function NativeExecutionPanel({ submarineId }) {
       </Stack>
       <Typography variant="subtitle2">実行履歴（未公開）</Typography>
       {history.map(r=><Box key={r.id} sx={{border:'1px solid '+V.rule,borderRadius:1.5,p:1.5}}>
-        <Typography variant="caption" color="text.secondary">{r.variantKey} / {r.status} / {r.actualModel || r.requestedModel || r.engine} / {shortDate(r.createdAt)} / {r.harvestStatus}</Typography>
+        <Typography variant="caption" color="text.secondary">{executionScopeLabel(r.executionManifest?.scope)} / {r.variantKey} / {r.status} / {r.actualModel || r.requestedModel || r.engine} / {shortDate(r.createdAt)} / {r.harvestStatus}</Typography>
+        {r.executionManifest && <Typography variant="caption" display="block" color="text.secondary">
+          {r.executionManifest.packs?.map(p=>p.id+' v'+p.versionNumber).join(' / ')} · 依存Skill {r.executionManifest.modules?.length||0}件
+          {r.executionManifest.stageScope ? ' · '+r.executionManifest.stageScope.stage : ''}
+          {r.executionManifest.comparison ? ' · '+r.executionManifest.comparison.skillId+' v'+r.executionManifest.comparison.from+' → '+(r.executionManifest.comparison.to===null?'除外':'v'+r.executionManifest.comparison.to) : ''}
+          {' · '+(r.engine==='amd'?'API直接':'外部実行の申告')}
+        </Typography>}
         <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:14,mt:0.7}}>{r.body || r.error || '結果なし'}</Typography>
       </Box>)}
       {!history.length && <Quiet>ネイティブ実行履歴はまだありません。</Quiet>}
