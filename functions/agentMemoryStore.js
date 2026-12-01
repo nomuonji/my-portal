@@ -64,7 +64,7 @@ async function list(input={}){
   }
   const snap=await q.limit(limit).get();
   const search=String(input.query||'').toLowerCase().trim();
-  const items=snap.docs.map(serialize).filter(v=>(!domain||v.domains.includes(domain))&&(!search||[v.title,v.observation,v.inference,v.application,...v.domains].join(' ').toLowerCase().includes(search)))
+  const items=snap.docs.map(serialize).filter(v=>(!domain||v.domains.includes(domain))&&(!search||[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ').toLowerCase().includes(search)))
     .map(({id,kind,title,domains,status,createdAt,materialIds,sourceUrls})=>({id,kind,title,domains,status,createdAt,materialIds,sourceUrls}));
   return {items,count:items.length,nextCursor:snap.docs.length===limit?snap.docs.at(-1).id:null};
 }
