@@ -21,7 +21,7 @@ class CollectionRef {
     const prefix = this.path + '/';
     const docs = [...this.db.records.entries()]
       .filter(([key]) => key.startsWith(prefix))
-      .filter(([, value]) => this.filters.every((filter) => value[filter.field] === filter.value))
+      .filter(([, value]) => this.filters.every((filter) => filter.field.split('.').reduce((field, part) => field?.[part], value) === filter.value))
       .slice(0, this.max || 5000)
       .map(([key, value]) => new Snapshot(key.slice(prefix.length), value));
     return { docs, size: docs.length };
@@ -289,6 +289,12 @@ test('trainersOf lists the bases that train a skill and the version each release
   const db = new MemoryDb();
   const resolveTarget = async () => ({ title: 's', latestVersion: 3, body: 'body text long enough' });
   const store = createStore({ getDb: () => db, resolveTarget });
+  // Matching trainers must not disappear behind 200 unrelated records.
+  for(let i=0;i<205;i++) db.records.set('explorationBases/unrelated-'+i,{
+    id:'unrelated-'+i,status:'active',method:{bodyRef:{kind:'chat_skill',location:'other-'+i,versionNumber:1}},
+  });
+  db.records.set('explorationBases/closed-trainer',{id:'closed-trainer',status:'closed',method:{bodyRef:{kind:'chat_skill',location:'my-skill',versionNumber:3}}});
+  db.records.set('explorationBases/other-kind',{id:'other-kind',status:'active',method:{bodyRef:{kind:'skill_pack',location:'my-skill',versionNumber:3}}});
   await store.create({ id: 'test-base', title: 'Dojo', summary: 'S', outcome, method: { title: 'M', version: 's2', summary: 'x', bodyRef: { kind: 'chat_skill', location: 'my-skill', versionNumber: 2 } }, ...auth });
   assert.deepEqual(await store.trainersOf({ kind: 'chat_skill', id: 'my-skill' }), [{ baseId: 'test-base', title: 'Dojo', releasedVersion: 2 }]);
   assert.deepEqual(await store.trainersOf({ kind: 'chat_skill', id: 'other' }), []);
