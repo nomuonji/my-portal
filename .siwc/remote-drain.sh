@@ -700,6 +700,31 @@ if guard.exists() or guard.is_symlink():
             raise SystemExit('SIWC PAUSED: input recovery archive or journal exists')
         guard.rename(input_archive)
         print('OWNER REVIEWED INPUT GUARD ARCHIVED')
+    # Owner-authorized input-only recovery, Actions 46682579614.
+    # Failed queue QIZqvngJIqUd76N7Epnr, wrong plan delimiter, stopped VM,
+    # ledger unchanged at 409 and zero unharvested; no replay.
+    elif datetime.fromisoformat('2026-12-01T15:44:17.811180+00:00')<=stamp<=datetime.fromisoformat('2026-12-01T15:44:44.954000+00:00'):
+        input_archive=root/'siwc-drain.guard.reviewed-plan-format-46682579614'
+        if input_archive.exists() or input_archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
+        # The reviewed failed observation lacks this exact marker.
+        # Verify the installed runner actually requires it before accepting
+        # the failure as local input-only. Never run inference in this probe.
+        source=(root/'runner.mjs').read_text(encoding='utf-8')
+        marker='実行前固定JSON='
+        batch_start=source.index('async function batch(session,model,dir,rl,portalKey,job=null){')
+        validate=source.index('  validatePlan(plan);',batch_start)
+        reserve=source.index("await portal('submarine_execution_prepare'",validate)
+        prefix=source[batch_start:validate]
+        marker_present=marker in prefix
+        # A parser helper may contain the delimiter instead; do not guess.
+        if not marker_present or 'JSON.parse' not in prefix or 'await generate(' in prefix or 'await ensureSession(' in prefix or reserve<=validate:
+            print('UNRELATED GUARD RETAINED')
+            raise SystemExit('SIWC PAUSED: plan parser pre-inference boundary not verified')
+        # The exact incident, no pending journal, no new reservation, and
+        # local plan parsing before validation/reservation have been verified.
+        guard.rename(input_archive)
+        print('OWNER REVIEWED INPUT GUARD ARCHIVED')
     else:
         print('UNRELATED GUARD RETAINED')
 else:
