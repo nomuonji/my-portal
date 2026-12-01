@@ -224,6 +224,30 @@ async function ensureAgentGuide() {
   });
   return ref.get();
 }
+// Project the canonical directory independently from every registry.
+// Both the full index and bootstrap share exactly the same Guide and routes.
+function directoryView(result) {
+  const settings = result.status === 'fulfilled' && result.value.exists ? result.value.data() : {};
+  const edited = Array.isArray(settings.routes) ? settings.routes : [];
+  const merged = new Map(ROUTES.map(r => [r.id, { ...r }]));
+  edited.forEach(r => {
+    try { const c = cleanRoute(r); merged.set(c.id, c); } catch (_) { /* ignore corrupted route */ }
+  });
+  const deleted = new Set(safeArray(settings.hiddenRouteIds, 100));
+  return {
+    schemaVersion: 3,
+    title: 'My Portal · World Home',
+    description: 'Project・Domainと紐づく独立Contexts、Chat Skills、運用Operatorの所在地を案内するホーム。',
+    generatedAt: new Date().toISOString(),
+    metadataRevision: Number(settings.revision) || 0,
+    metadataUpdatedAt: dateValue(settings.updatedAt),
+    agentGuide:settings.agentGuide?.instructions ? settings.agentGuide : {...DEFAULT_GUIDE},
+    agentGuideUpdatedAt:dateValue(settings.agentGuideUpdatedAt),
+    agentGuideStorage:result.status==='fulfilled'&&Boolean(settings.agentGuide?.instructions)?'persisted':'fallback-unavailable',
+    routes: [...merged.values()].filter(r => !deleted.has(r.id)),
+    boundaries: safeArray(settings.boundaries, 40),
+  };
+}
 async function get() {
   const results = await Promise.allSettled([
     ensureAgentGuide(),
@@ -235,27 +259,10 @@ async function get() {
   ]);
   const names = ['directory', 'projects', 'spaces', 'methods', 'chatSkills', 'contexts', 'explorationBases', 'submarines', 'skillPacks'];
   const warnings = results.flatMap((r, i) => r.status === 'rejected' ? [`${names[i]}: unavailable (${safeText(r.reason?.message || r.reason, 160)})`] : []);
-  const settings = results[0].status === 'fulfilled' && results[0].value.exists ? results[0].value.data() : {};
-  const edited = Array.isArray(settings.routes) ? settings.routes : [];
-  const merged = new Map(ROUTES.map(r => [r.id, { ...r }]));
-  edited.forEach(r => {
-    try { const c = cleanRoute(r); merged.set(c.id, c); } catch (_) { /* ignore corrupted route */ }
-  });
-  const deleted = new Set(safeArray(settings.hiddenRouteIds, 100));
   const items = n => (results[n].status === 'fulfilled' ? results[n].value : []);
   const contextRows = results[5].status === 'fulfilled' ? results[5].value.items : [];
   return {
-    schemaVersion: 3,
-    title: 'My Portal · World Home',
-    description: 'Project・Domainと紐づく独立Contexts、Chat Skills、運用Operatorの所在地を案内するホーム。',
-    generatedAt: new Date().toISOString(),
-    metadataRevision: Number(settings.revision) || 0,
-    metadataUpdatedAt: dateValue(settings.updatedAt),
-    agentGuide:settings.agentGuide?.instructions ? settings.agentGuide : {...DEFAULT_GUIDE},
-    agentGuideUpdatedAt:dateValue(settings.agentGuideUpdatedAt),
-    agentGuideStorage:results[0].status==='fulfilled'&&Boolean(settings.agentGuide?.instructions)?'persisted':'fallback-unavailable',
-    routes: [...merged.values()].filter(r => !deleted.has(r.id)),
-    boundaries: safeArray(settings.boundaries, 40),
+    ...directoryView(results[0]),
     projects: items(1).map(summarizeProject).sort((a,b) => a.name.localeCompare(b.name)),
     spaces: items(2).filter(s=>s.themeOwner!=='assistant').map(summarizeSpace).sort((a,b) => a.title.localeCompare(b.title)),
     contexts: contextRows,
@@ -285,6 +292,30 @@ const LAYERS = [
   { layer: 'Thinking Space', question: '本人の長期テーマは何か', holds: '人間側の思考。会話記録やAIの作業状態は置かない', tools: 'space_get_context' },
 ];
 const cut = (value, max) => { const t = safeText(value, 4000); return t.length > max ? t.slice(0, max - 1) + '…' : t; };
+function compactRoutes(routes) {
+  return routes.map(r => ({
+    id: r.id, title: r.title, description: r.description, primary: r.primary, projectId: r.projectId || undefined,
+    tools: (r.tools || []).join(', '), boundary: r.boundary || undefined, url: r.url || undefined,
+  }));
+}
+// The startup path reads only the directory; no Skill/Context/project listing,
+// migration of unrelated registries, or truncation of canonical instructions.
+async function getBootstrap() {
+  const [result]=await Promise.allSettled([ensureAgentGuide()]);
+  const directory=directoryView(result);
+  const deferred=['projects','spaces','methods','chatSkills','contexts','explorationBases','submarines','skillPacks'];
+  return {
+    schemaVersion:directory.schemaVersion,view:'bootstrap',title:directory.title,
+    generatedAt:directory.generatedAt,metadataRevision:directory.metadataRevision,
+    agentGuide:directory.agentGuide,agentGuideStorage:directory.agentGuideStorage,
+    layers:LAYERS,routes:compactRoutes(directory.routes),boundaries:directory.boundaries,
+    coverage:Object.fromEntries(deferred.map(name=>[name,'not_loaded'])),
+    warnings:result.status==='rejected'
+      ?[`directory: unavailable (${safeText(result.reason?.message || result.reason,160)})`]
+      :directory.agentGuideStorage!=='persisted'?['directory: current Agent Guide unavailable']:[],
+    help:'起動用。最新版Agent Guideを全文適用し、Agent Profileを別途取得。専門索引は未取得であり不存在ではない。必要なときだけ layers の各ツール、または world_map_get({detail:"compact"}) を呼ぶ。従来の詳細索引・権限・承認条件は維持。',
+  };
+}
 // Index-only view for agents. Full records are read on demand with the per-layer tools.
 function compact(full) {
   const activeMethods = full.methods.filter(m => m.status !== 'archived');
@@ -293,10 +324,7 @@ function compact(full) {
     metadataRevision: full.metadataRevision,
     agentGuide: full.agentGuide, agentGuideStorage: full.agentGuideStorage,
     layers: LAYERS,
-    routes: full.routes.map(r => ({
-      id: r.id, title: r.title, description: r.description, primary: r.primary, projectId: r.projectId || undefined,
-      tools: (r.tools || []).join(', '), boundary: r.boundary || undefined, url: r.url || undefined,
-    })),
+    routes: compactRoutes(full.routes),
     boundaries: full.boundaries,
     projects: full.projects.map(p => ({
       id: p.id, name: p.name, status: p.status, description: cut(p.description, 160),
@@ -354,4 +382,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { get, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { get, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
