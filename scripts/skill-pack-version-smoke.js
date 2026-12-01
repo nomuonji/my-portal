@@ -34,6 +34,7 @@ const resourceReads=[];
 let releaseChecks=0;
 let skillRelease=1;
 let releaseUnavailable=false;
+let integrationResourcesResolved=false;
 const original=Module._load;
 Module._load=function(request,parent,isMain){
   const filename=parent?.filename||'';
@@ -47,6 +48,7 @@ Module._load=function(request,parent,isMain){
       resolveExecutableSkillRelations:async (entry,input,loaded)=>{
         resourceReads.push({entry:entry.id,loaded:[...loaded.keys()]});
         assert.equal(loaded.get(entry.id),entry);
+        if(integrationResourcesResolved)return {requiredResourcesNotYetUsed:[],resourceDependencies:[]};
         if(input.includeExecutionRelations&&entry.id==='creative-thinking')return {
           relatedSkills:[{id:'creative-dependency',revision:2,body:'Creative dependency'}],
           skillRelations:[{sourceSkillId:entry.id,skillId:'creative-dependency',requiredness:'required',loadState:'loaded'}],
@@ -227,4 +229,24 @@ test('frozen Pack closure includes selected member dependencies, including entry
   assert.equal(support.execution.entry,null);
   assert.ok(support.execution.relatedSkills.some(s=>s.id==='creative-dependency'));
   assert.ok(support.execution.requiredResourcesNotYetUsed.some(r=>r.id==='creative-required-tool'));
+});
+
+test('native frozen registration consumes the actual canonical and legacy Pack registry response contracts',async()=>{
+  const {createStore,COLLECTIONS}=require('../functions/submarineExecutionStore');
+  documents.set('submarines/viral-post',{status:'active',loadout:[{train:false,dojoId:'viral-post-method-discovery'}]});
+  integrationResourcesResolved=true;
+  try{
+    const store=createStore({getDb:()=>db,resolvePack:args=>packs.get(args)});
+    const resolved=await packs.get({id:'viral-post-pack',resolve:true,stages:[],includeExecutionRelations:true});
+    assert.equal(resolved.execution.versionNumber,resolved.definition.versionNumber);
+    const registered=await store.register({submarineId:'viral-post',baseId:'viral-post-method-discovery',variantKey:'registry-integration',expectedRevision:0,
+      packSnapshot:{id:'viral-post-pack',versionNumber:1,stages:[],examples:'exclude'},confirm:true});
+    const frozen=await store.get({versionId:registered.id});
+    assert.equal(frozen.snapshot.packs[0].versionNumber,1);
+    assert.equal(frozen.snapshot.packs[1].versionNumber,4);
+    assert.equal(frozen.snapshot.entry.skillId,resolved.execution.entry.id);
+    assert.deepEqual(frozen.modules.map(m=>m.skillId),resolved.execution.members.map(m=>m.skillId));
+    assert.equal(frozen.modules.filter(m=>m.skillId==='creative-thinking').length,1);
+    assert.equal(documents.get('submarines/viral-post').loadout[0].train,false);
+  }finally{integrationResourcesResolved=false;}
 });
