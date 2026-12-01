@@ -442,3 +442,47 @@ test('v2 research compose defers unselected supporting Pack instructions without
   const aAgain=await prev(v1.id,'compose');
   assert.equal(aAgain.inputHash,a.inputHash);
 });
+
+
+test('new v3 voice task material transfers exact author-marked sections, never host data, and leaves old inputs and other stages unchanged',async()=>{
+  const root='viral-post-pack';
+  const voice='VOICE PURPOSE\n<!-- execution:task -->\nREAL WORD OPERATIONS\n<!-- /execution:task -->\n<!-- execution:host -->\nPRIVATE HOST NOTES\n<!-- /execution:host -->\n<!-- execution:task -->\nFROZEN LEXICAL STOCK\n<!-- /execution:task -->';
+  let body=voice;
+  const resolve=async args=>({
+    definition:{id:args.id,versionNumber:args.versionNumber||5,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[
+      {skillId:'human-web-voice',stage:'voice',required:true},{skillId:'creative-thinking',stage:'compose',required:true},{skillId:'quality-gate',stage:'gate',required:true}]},
+    execution:{versionNumber:args.versionNumber||5,entry:{id:'entry',revision:1,body:'Coordinator'},
+      members:[{skillId:'human-web-voice',revision:20,body},{skillId:'creative-thinking',revision:1,body:'Generate ideas'},{skillId:'quality-gate',revision:1,body:'Review independently'}],
+      selectedConsumerModel:{id:'audience',version:'1.7',definition:{model:'audience'}}}
+  });
+  const {store,run}=setup({resolvePack:resolve,resolveCandidatePack:resolve});
+  const args={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true,
+    packSnapshot:{id:root,versionNumber:5,stages:['voice','compose'],examples:'exclude'}};
+  const freeze=(variantKey,policy)=>store.register({...args,variantKey,packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[],...(policy?{referencePolicy:policy}:{})}}});
+  const old=await freeze('voice-transfer-old','creative_core_v2');
+  const next=await freeze('voice-transfer-new');
+  const preview=(v,stage)=>store.preview(run(v.id,'voice-material-test',stage?{stageScope:{packId:root,stage}}:{}));
+  const a=await preview(old,'voice'),b=await preview(next,'voice');
+  assert.equal(b.executionManifest.consumerReference.policy,'creative_core_v3');
+  assert.equal(a.executionInput.system,b.executionInput.system);
+  assert.doesNotMatch(a.executionInput.user,/REAL WORD OPERATIONS|FROZEN LEXICAL STOCK/);
+  assert.match(b.executionInput.user,/登録済み文体Skillの実行部分（この制作依頼で適用する）：\nREAL WORD OPERATIONS\n\nFROZEN LEXICAL STOCK\n\nPublic source excerpts/);
+  assert.doesNotMatch(b.executionInput.user,/PRIVATE HOST NOTES|<!-- execution:task -->/);
+  assert.deepEqual(b.executionManifest.voiceTaskMaterial.map(x=>[x.skillId,x.revision,x.section]),[['human-web-voice',20,1],['human-web-voice',20,2]]);
+  assert.ok(b.executionManifest.voiceTaskMaterial.every(x=>x.bodyHash&&!Object.hasOwn(x,'body')));
+  assert.notEqual(b.inputHash,a.inputHash);
+  assert.equal((await preview(old,'voice')).inputHash,a.inputHash);
+  for(const stage of ['compose','gate','entry',undefined]){
+    const x=await preview(old,stage),y=await preview(next,stage);
+    assert.deepEqual(x.executionInput,y.executionInput);
+    assert.equal(y.executionManifest.voiceTaskMaterial,undefined);
+  }
+  body='VOICE\n<!-- execution:task -->\nunfinished';
+  const bad=await freeze('voice-transfer-bad');
+  await assert.rejects(preview(bad,'voice'),/Unclosed task Skill section/);
+  body='VOICE\n<!-- execution:host -->\n<!-- execution:task -->\nHost-only note\n<!-- /execution:task -->\n<!-- /execution:host -->';
+  const host=await freeze('voice-transfer-host');
+  const hidden=await preview(host,'voice');
+  assert.doesNotMatch(hidden.executionInput.user,/Host-only note/);
+  assert.equal(hidden.executionManifest.voiceTaskMaterial,undefined);
+});
