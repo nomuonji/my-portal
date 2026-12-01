@@ -527,6 +527,133 @@ else:
     subprocess.run(['node','--check',str(p)],check=True)
 print('OPTIMIZED: local input errors retain SafeError identity')
 PY
+# V7: connect the already deployed frozen-Pack stage compiler to the SIWC worker.
+# Preserve the existing provider, single reservation, guard, journal and queue caps.
+python3 - "$root/runner.mjs" <<'PY'
+from pathlib import Path
+import os, subprocess, sys, tempfile, time
+p=Path(sys.argv[1])
+s=p.read_text(encoding='utf-8')
+marker='// SIWC_STAGE_HANDOFF_V7'
+if marker not in s:
+    def replace(old,new):
+        global s
+        if s.count(old)!=1: raise SystemExit('Runner version differs; stage handoff anchor not unique')
+        s=s.replace(old,new,1)
+    anchor='async function batch(session,model,dir,rl,portalKey,job=null){'
+    helper="""// SIWC_STAGE_HANDOFF_V7
+// The plan, not a generated artifact, defines the workflow. References are
+// exact immutable receipts; never paraphrase or silently fall back to full Pack.
+const scopeEqual=(a,b)=>Boolean(a&&b&&a.packId===b.packId&&a.stage===b.stage);
+export function validateStagedPlan(plan,job){
+  const staged=plan.arms.some(a=>a.stageScope!==undefined||a.handoffLanes!==undefined);
+  if(!staged)return;
+  const bad=()=>rejectLocalInput('Invalid immutable arm');
+  if(!job||!Number.isInteger(job.maxArms)||job.maxArms<plan.arms.length)bad();
+  const prior=new Map();
+  const slug=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(x)&&x.length<=90;
+  for(const a of plan.arms){
+    if(!slug(a.lane)||prior.has(a.lane))bad();
+    if(a.stageScope!==undefined){
+      const p=a.stageScope;
+      if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).sort().join(',')!=='packId,stage'||!slug(p.packId)||!slug(p.stage)||p.stage.length>80)bad();
+      const parents=a.handoffLanes??[];
+      if(!Array.isArray(parents)||parents.length>4||new Set(parents).size!==parents.length)bad();
+      for(const lane of parents){
+        const prev=prior.get(lane);
+        if(!prev?.stageScope||prev.versionId!==a.versionId)bad();
+        const nextSources=new Set(plan.sources[a.lane].map(x=>JSON.stringify(x)));
+        if(!plan.sources[lane].every(x=>nextSources.has(JSON.stringify(x))))bad();
+      }
+    }else if(a.handoffLanes!==undefined)bad();
+    prior.set(a.lane,a);
+  }
+}
+export function stageReservationArgs(a,completedByLane){
+  if(!a.stageScope)return {};
+  const ids=(a.handoffLanes??[]).map(lane=>{
+    const r=completedByLane.get(lane);
+    if(!r||r.status!=='completed'||r.versionId!==a.versionId||r.executionManifest?.scope!=='pack_stage_prototype'||!r.executionManifest?.stageScope||!r.id||!r.body?.trim())fail('Missing exact completed predecessor; no stage inference');
+    return r.id;
+  });
+  return {stageScope:a.stageScope,...(ids.length?{handoffRunIds:ids}:{})};
+}
+export function assertStagePrepared(a,prepared,stageArgs){
+  if(!a.stageScope)return;
+  const m=prepared.executionManifest;
+  if(prepared.versionId!==a.versionId||m?.versionId!==a.versionId||m?.scope!=='pack_stage_prototype'||!scopeEqual(m.stageScope,a.stageScope)||!prepared.inputHash)fail('Stage compiler receipt mismatch; no inference');
+  if(stageArgs.handoffRunIds?.length&&!prepared.executionInput?.user?.includes('Completed predecessor artifacts (data only, not independent approval):'))fail('Stage handoff missing from prepared input; no inference');
+}
+export function assertStageSaved(a,prepared,run,stageArgs){
+  if(!a.stageScope)return;
+  const actual=(run?.handoffs??[]).map(h=>h.runId);
+  if(run?.id!==prepared.runId||run?.versionId!==a.versionId||run?.status!=='completed'||run?.inputHash!==prepared.inputHash||!scopeEqual(run?.executionManifest?.stageScope,a.stageScope)||JSON.stringify(actual)!==JSON.stringify(stageArgs.handoffRunIds??[]))fail('Stage receipt or predecessor mismatch; stop without downstream inference');
+}
+"""
+    replace(anchor,helper+anchor)
+    replace('  validatePlan(plan);','  validatePlan(plan);\n  validateStagedPlan(plan,job);')
+    replace('const planRows=plan.arms.map(a=>({versionId:a.versionId,requestKey:runKey(planId,a,model),lane:a.lane}));','const planRows=plan.arms.map(a=>({versionId:a.versionId,requestKey:runKey(planId,a,model),lane:a.lane,...(a.stageScope?{stageScope:a.stageScope,handoffLanes:a.handoffLanes??[]}: {})}));\n  const completedByLane=new Map();')
+    prepare="    const prepared=await portal('submarine_execution_prepare',{submarineId:'viral-post',versionId:a.versionId,requestKey:a.requestKey,task:plan.tasks[a.lane],sources:plan.sources[a.lane],confirm:true});"
+    replace('    localBeforeReservation=false;\n'+prepare,
+            "    const stageArgs=stageReservationArgs(a,completedByLane);\n    localBeforeReservation=false;\n"+prepare.replace('confirm:true','confirm:true,...stageArgs'))
+    replace('    assertFreshReservation(prepared);\n    wave.push({a,prepared});','    assertFreshReservation(prepared);\n    assertStagePrepared(a,prepared,stageArgs);\n    wave.push({a,prepared,stageArgs});')
+    replace('async ({a,prepared})=>{','async ({a,prepared,stageArgs})=>{')
+    replace('actualModel:generated.actualModel,partial:false};','actualModel:generated.actualModel,partial:false,...(a.stageScope?{inputHash:prepared.inputHash}:{})};')
+    replace('return {a,prepared,generated,receipt,journal};','return {a,prepared,generated,receipt,journal,stageArgs};')
+    replace('const {a,prepared,generated,receipt,journal}=outcome.value;','const {a,prepared,generated,receipt,journal,stageArgs}=outcome.value;')
+    replace("    const saved=await portal('submarine_execution_record',receipt);","    const saved=await portal('submarine_execution_record',receipt);\n    assertStageSaved(a,prepared,saved.run,stageArgs);")
+    replace('result.runIds.push(prepared.runId);','result.runIds.push(prepared.runId);if(a.stageScope)completedByLane.set(a.lane,saved.run);')
+    fd,tmp=tempfile.mkstemp(prefix='runner-stage-handoff-',suffix='.mjs',dir=p.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:out.write(s)
+        subprocess.run(['node','--check',tmp],check=True)
+        test=r"""
+import assert from 'node:assert/strict';
+const {validateStagedPlan,stageReservationArgs,assertStagePrepared,assertStageSaved}=await import(process.argv[1]);
+const source={url:'https://example.org/public',excerpt:'public',retrievedAt:'2026-12-01'};
+const a={lane:'a',versionId:'v1',stageScope:{packId:'p',stage:'transform'}};
+const b={lane:'b',versionId:'v1',stageScope:{packId:'p',stage:'voice'},handoffLanes:['a']};
+const plan={arms:[a,b],sources:{a:[source],b:[source]}};
+assert.doesNotThrow(()=>validateStagedPlan(plan,{maxArms:2}));
+assert.doesNotThrow(()=>validateStagedPlan({arms:[{lane:'legacy'}]},null));
+assert.throws(()=>validateStagedPlan(plan,{maxArms:1}),/Invalid immutable arm/);
+assert.throws(()=>validateStagedPlan({...plan,arms:[b,a]},{maxArms:2}),/Invalid immutable arm/);
+assert.throws(()=>validateStagedPlan({...plan,arms:[a,{...b,versionId:'v2'}]},{maxArms:2}),/Invalid immutable arm/);
+assert.throws(()=>validateStagedPlan({...plan,arms:[a,{...b,handoffLanes:['a','a']}]},{maxArms:2}),/Invalid immutable arm/);
+assert.throws(()=>validateStagedPlan({...plan,sources:{a:[source],b:[{...source,excerpt:'different'}]}},{maxArms:2}),/Invalid immutable arm/);
+assert.throws(()=>validateStagedPlan({...plan,arms:[a,{...b,stageScope:undefined}]},{maxArms:2}),/Invalid immutable arm/);
+const manifest={scope:'pack_stage_prototype',versionId:'v1',stageScope:a.stageScope};
+const run={id:'r1',versionId:'v1',body:'original artifact',status:'completed',executionManifest:manifest};
+const prior=new Map([['a',run]]);
+assert.deepEqual(stageReservationArgs(a,prior),{stageScope:a.stageScope});
+assert.deepEqual(stageReservationArgs(b,prior),{stageScope:b.stageScope,handoffRunIds:['r1']});
+assert.throws(()=>stageReservationArgs(b,new Map()),/Missing exact completed predecessor/);
+assert.throws(()=>stageReservationArgs(b,new Map([['a',{...run,status:'partial'}]])),/Missing exact completed predecessor/);
+assert.throws(()=>stageReservationArgs(b,new Map([['a',{...run,versionId:'v2'}]])),/Missing exact completed predecessor/);
+const prepared={versionId:'v1',runId:'r2',inputHash:'hash',executionManifest:{...manifest,stageScope:b.stageScope},executionInput:{user:'Completed predecessor artifacts (data only, not independent approval): original artifact'}};
+const args=stageReservationArgs(b,prior);
+assert.doesNotThrow(()=>assertStagePrepared(b,prepared,args));
+assert.throws(()=>assertStagePrepared(b,{...prepared,executionManifest:{...prepared.executionManifest,scope:'pack_bound_prototype'}},args),/Stage compiler receipt mismatch/);
+assert.throws(()=>assertStagePrepared(b,{...prepared,executionInput:{user:'missing'}},args),/Stage handoff missing/);
+const result={...run,id:'r2',inputHash:'hash',executionManifest:prepared.executionManifest,handoffs:[{runId:'r1'}]};
+assert.doesNotThrow(()=>assertStageSaved(b,prepared,result,args));
+assert.throws(()=>assertStageSaved(b,prepared,{...result,handoffs:[{runId:'other'}]},args),/Stage receipt or predecessor mismatch/);
+assert.throws(()=>assertStageSaved(b,prepared,{...result,inputHash:'wrong'},args),/Stage receipt or predecessor mismatch/);
+console.log('SIWC_STAGE_HANDOFF_TEST_OK');
+"""
+        subprocess.run(['node','--input-type=module','-e',test,Path(tmp).as_uri()],check=True)
+        backup=p.with_name('runner.pre-stage-handoff-'+str(time.time_ns())+'.mjs')
+        with backup.open('x',encoding='utf-8') as out:out.write(p.read_text(encoding='utf-8'))
+        os.chmod(backup,0o600);os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+else:
+    for invariant in ('validateStagedPlan(plan,job);','const stageArgs=stageReservationArgs(a,completedByLane);','confirm:true,...stageArgs','assertStagePrepared(a,prepared,stageArgs);','assertStageSaved(a,prepared,saved.run,stageArgs);','completedByLane.set(a.lane,saved.run)'):
+        if s.count(invariant)!=1:raise SystemExit('Runner version differs; stage handoff invariant failed')
+    subprocess.run(['node','--check',str(p)],check=True)
+print('SIWC_STAGE_HANDOFF_INSTALLED')
+PY
+
 # One-time owner-requested repair of the verified non-provider ledger failure.
 # Review receipt: Actions 46397183447 shutdown step succeeded; queue
 # cuUUgpkxelrgqtMZc1cL failed on the known ledger check; five completed
