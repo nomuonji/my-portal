@@ -24,17 +24,21 @@ const db={
   runTransaction:async fn=>fn({get:r=>r.get(),set:(r,v)=>documents.set(r.key,structuredClone(v))}),
 };
 let approved=1;
+const skillReads=[];
 const original=Module._load;
 Module._load=function(request,parent,isMain){
   const filename=parent?.filename||'';
   if(filename.endsWith(path.join('functions','skillPackRegistry.js'))){
     if(request==='./documentDb')return {getDocumentDb:()=>db};
-    if(request==='./chatContextRegistry')return {getExecutableSkill:async ({id})=>({
-      id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body',
-    })};
+    if(request==='./chatContextRegistry')return {getExecutableSkill:async ({id})=>{
+      skillReads.push(id);
+      return {id,title:id,revision:9,versionPolicy:'latest_dojo_release',body:'Approved Skill body'};
+    }};
     if(request==='./intelligenceSkillBridge')return {
       owned:id=>id==='marketing-creative-cognition',
       legacyList:async()=>[],
+      resolvedVersionForPack:async()=>({versionNumber:4,dojos:[]}),
+      legacyGet:async({id,versionNumber})=>({pack:{id,currentVersionNumber:5},definition:{id,versionNumber,entrySkillId:null,stages:[{id:'creative-lens'}],skills:[{skillId:'creative-thinking',stage:'creative-lens',required:true}]}}),
     };
     if(request==='./explorationBaseStore')return {
       trainersOf:async ({kind,id})=>kind==='skill_pack'&&id==='skill-pack-example'
@@ -94,4 +98,20 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   assert.equal(buzzLive.definition.versionNumber,1,'legacy Buzz Pack v2 must not auto-activate');
   assert.equal(buzzLive.versionPolicy,'legacy_entry_approved_pack_baseline');
   await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true}),/Unapproved/);
+  const readsBefore=skillReads.length;
+  const manifestOnly=await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true});
+  assert.deepEqual(manifestOnly.definition,buzzLive.definition);
+  assert.equal(manifestOnly.pack.currentVersionNumber,2);
+  assert.equal(manifestOnly.execution,undefined);
+  assert.equal(skillReads.length,readsBefore,'manifest lookup must not load entry/member Skills');
+  assert.ok(manifestOnly.definition.skills.some(s=>s.required&&s.skillId==='social-post-quality-gate'));
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true,manifestOnly:true}),/Unapproved/);
+  await assert.rejects(()=>packs.get({id:newUnreleased.id,resolve:true,manifestOnly:true}),/no released dojo version/);
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',manifestOnly:true}),/manifestOnly requires/);
+  await assert.rejects(()=>packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true,stages:['source']}),/manifestOnly requires/);
+  const legacy=await packs.get({id:'marketing-creative-cognition',resolve:true,manifestOnly:true});
+  assert.equal(legacy.definition.versionNumber,4);
+  assert.equal(legacy.execution,undefined);
+  assert.equal(skillReads.length,readsBefore,'legacy manifest must not load Skills either');
+  await assert.rejects(()=>packs.get({id:'marketing-creative-cognition',resolve:true,versionNumber:5,manifestOnly:true}),/Unapproved/);
 });
