@@ -8,7 +8,7 @@
 const { getDocumentDb } = require('./documentDb');
 const { loopView, loopSummary, ratedEntries, VERDICTS: TRIAL_VERDICTS, FAIL_STAGES, LIMITS } = require('./explorationLoop');
 const { validateLearningAudit } = require('./dojoLearning');
-const { buildResearchInventory, researchPage, validateResearchSynthesis } = require('./dojoResearchInventory');
+const { buildResearchInventory, researchFeedbackDigest, researchPage, validateResearchSynthesis } = require('./dojoResearchInventory');
 const { recallRequired, buildRecallProbe, checkRecallPredictions, buildHistoricalHypotheses, checkHypothesisReviews } = require('./dojoRecall');
 const { trialArtifactStatus, publicMediaUrl } = require('./dojoArtifactReadiness');
 const { projectGraph, graphEdges, validateEdges, MODULE_IDS } = require('./dojoEvidenceGraph');
@@ -677,21 +677,32 @@ function createStore(options) {
       status:'proposal_only_never_auto_released'};
   }
 
+  // Only historical hypotheses and human-rated trials contribute to the
+  // exhaustive research inventory. Source artifacts are fetched separately
+  // when a texture review actually cites them. No historical H/T cap here.
+  async function loadResearchRows(id) {
+    const [trials, hypotheses, runDocs] = await Promise.all([
+      db().collection(COLLECTIONS.trials).where('baseId','==',id).where('status','==','rated').get(),
+      db().collection(COLLECTIONS.items).where('baseId','==',id).where('kind','==','hypothesis').get(),
+      db().collection(COLLECTIONS.runs).where('baseId','==',id).limit(500).get(),
+    ]);
+    const rows=snap=>snap.docs.map(doc=>doc.data()).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+    return [rows(trials),rows(hypotheses),runDocs.docs.map(doc=>doc.data())];
+  }
+
   async function researchRead(input) {
     const id = requireBaseId(input?.baseId);
     const runId = text(input?.runId, 20, 'runId', true);
     const page = input?.page === undefined ? 0 : input.page;
     if (!Number.isInteger(page) || page < 0) throw new Error('Research history page must be a nonnegative integer');
-    const [trials, items, runDocs] = await Promise.all([
-      loadTrials(id), loadItems(id), db().collection(COLLECTIONS.runs).where('baseId', '==', id).limit(500).get(),
-    ]);
+    const [trials, items, historicalRuns] = await loadResearchRows(id);
     let output;
     await db().runTransaction(async tx => {
       const base = await loadBase(tx, id);
       requireOpenRun(base, runId);
       const run = value(await tx.get(runRef(id, runId)));
       if (!run || run.status !== 'open') throw new Error('Research inventory requires an open run');
-      const inventory = buildResearchInventory(items, trials, base.feedbackLog || [], runDocs.docs.map(doc => doc.data()));
+      const inventory = buildResearchInventory(items, trials, base.feedbackLog || [], historicalRuns);
       const progress = run.researchReview || { status:'reading', digest:inventory.hash,
         nextPage:0, pages:inventory.pages, totalHypotheses:inventory.hypothesisCount, totalFeedback:inventory.feedbackCount, feedbackDigest:inventory.feedbackDigest };
       if (progress.status !== 'reading') throw new Error('Research reading is already complete for this run');
@@ -713,9 +724,7 @@ function createStore(options) {
   async function researchSynthesize(input) {
     const id = requireBaseId(input?.baseId);
     const runId = text(input?.runId, 20, 'runId', true);
-    const [trials, items, runDocs] = await Promise.all([
-      loadTrials(id), loadItems(id), db().collection(COLLECTIONS.runs).where('baseId', '==', id).limit(500).get(),
-    ]);
+    const [trials, items, historicalRuns] = await loadResearchRows(id);
     let result;
     await db().runTransaction(async tx => {
       const base = await loadBase(tx, id);
@@ -725,10 +734,19 @@ function createStore(options) {
       if (!run.researchReview || run.researchReview.status !== 'ready_to_synthesize') {
         throw new Error('Read all prior hypothesis and user-feedback pages before dialectical synthesis');
       }
-      const inventory = buildResearchInventory(items, trials, base.feedbackLog || [], runDocs.docs.map(doc => doc.data()));
+      const inventory = buildResearchInventory(items, trials, base.feedbackLog || [], historicalRuns);
       if (run.researchReview.digest !== inventory.hash) throw new Error('Historical evidence changed after reading; restart research review');
       const synthesis = validateResearchSynthesis(input?.synthesis, inventory);
-      if(input.textureReview) synthesis.textureReview=validateTextureReview(input.textureReview,{trials,items});
+      if(input.textureReview){
+        const cases=Array.isArray(input.textureReview.cases)?input.textureReview.cases:[];
+        // Only 2-4 cited case artifacts can enter this validator. Reject invalid
+        // sizes before any source reads; no arbitrary document paths.
+        const sourceIds=cases.length>=2&&cases.length<=4?[...new Set(cases.map(c=>c?.caseId)
+          .filter(k=>typeof k==='string'&&/^S-\d+$/.test(k)))]:[];
+        const sources=(await Promise.all(sourceIds.map(async key=>value(await tx.get(itemRef(id,key))))))
+          .filter(item=>item&&item.baseId===id&&sourceIds.includes(item.id));
+        synthesis.textureReview=validateTextureReview(input.textureReview,{trials,items:sources});
+      }
       if(input.metaSkillVersion!==undefined){
         const v=Number(input.metaSkillVersion);
         const meta=value(await tx.get(baseRef(efficiency.META_SKILL_ID)));
@@ -2100,8 +2118,7 @@ function createStore(options) {
           if (!run || run.researchReview?.status !== 'synthesized') {
             throw new Error('Full historical research review required: read every page of exploration_research_read and complete exploration_research_synthesize before recording trials');
           }
-          const current = buildResearchInventory(items, existing, base.feedbackLog || []);
-          if (current.feedbackDigest !== run.researchReview.feedbackDigest) {
+          if (researchFeedbackDigest(existing, base.feedbackLog || []) !== run.researchReview.feedbackDigest) {
             throw new Error('User feedback changed since the historical synthesis; open a new run and re-read all hypotheses and feedback before another trial');
           }
         }

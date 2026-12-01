@@ -1790,3 +1790,53 @@ test('casebook preserves exact original contrast while skipping unrelated items 
   }
   await assert.rejects(()=>store.skillCasebook({baseId:base.id,releasedVersion:2}),/release changed/);
 });
+
+test('research pages load only actual hypotheses and rated trials, preserve full history and reject changed feedback',async()=>{
+  const db=new MemoryDb(),store=createStore({getDb:()=>db,allowHistoricalBackfill:true});
+  await store.create({id:'test-base',title:'Test',summary:'Smoke',outcome,method,...auth});
+  await store.upsertItems({baseId:'test-base',kind:'hypothesis',items:[hypothesis]});
+  const baseId='test-base';
+  const H='explorationBaseItems/',T='explorationBaseTrials/';
+  for(let i=0;i<1005;i++)db.records.set(H+baseId+'__S-'+String(i+1).padStart(4,'0'),{id:'S-'+String(i+1).padStart(4,'0'),baseId,kind:'source',sourceRole:'observation',title:'irrelevant source '+i,originalProof:{excerpt:'source '+i}});
+  db.records.set(H+baseId+'__H-999',{id:'H-999',baseId,kind:'hypothesis',status:'retired',polarity:'negative',statement:'A retired claim beyond the old item cap.'});
+  for(let i=0;i<30;i++)db.records.set(T+baseId+'__T-'+String(i+100).padStart(3,'0'),{id:'T-'+String(i+100).padStart(3,'0'),baseId,status:'awaiting',body:'unrated '+i});
+  await store.recordTrials({baseId,backfill:true,trials:[{label:'Rated case',body:'Original human-rated artifact',hypothesisIds:['H-001'],rating:{verdict:'pass',userWords:'合格'}}]});
+  const started=await store.startRun({baseId,objective:'Review the actual evidence',targets:[{hypothesisId:'H-001',prediction:'New comparison would distinguish mechanisms.'}],responseMode:'compact'});
+  db.reads.length=0;
+  const result=await store.researchRead({baseId,runId:started.runId,page:0});
+  assert.equal(result.totalHypotheses,2);
+  assert.equal(result.totalFeedback,1);
+  assert.ok(result.hypotheses.some(h=>h.id==='H-999'&&h.status==='retired'));
+  assert.equal(result.feedback[0].originalArtifact.body,'Original human-rated artifact');
+  assert.equal(db.reads.filter(x=>x.startsWith(H)).length,2);
+  assert.equal(db.reads.filter(x=>x.startsWith(T)).length,1);
+  const {buildResearchInventory,researchFeedbackDigest}=require('../functions/dojoResearchInventory');
+  const allItems=[...db.records.entries()].filter(([k])=>k.startsWith(H)).map(([,v])=>v);
+  const allTrials=[...db.records.entries()].filter(([k])=>k.startsWith(T)).map(([,v])=>v).sort((a,b)=>a.id.localeCompare(b.id));
+  const full=buildResearchInventory(allItems,allTrials,[],[]);
+  assert.equal(result.inventoryDigest,full.hash);
+  assert.equal(researchFeedbackDigest(allTrials,[]),full.feedbackDigest);
+  const rated=allTrials.find(t=>t.status==='rated');
+  db.records.set(T+baseId+'__'+rated.id,{...rated,userWords:'訂正'});
+  await assert.rejects(store.researchSynthesize({baseId,runId:started.runId,synthesis:{}}),/Historical evidence changed/);
+  db.records.set(T+baseId+'__'+rated.id,rated);
+  const synthesis={thesisId:'H-001',thesisAnchor:hypothesis.statement,relationship:'unresolved',
+    action:'retain',passFeedbackId:rated.id,passFeedbackAnchor:'合格',
+    tension:'The earlier example supports a hypothesis but does not establish causality.',
+    proposedClaim:'The effect might depend on the actual motive in the selected source.',
+    comparison:'Contrast source-matched examples with and without the proposed change.',
+    falsification:'A contradictory observed response would refute the proposed distinction.'};
+  const textureReview={cases:[
+    {caseId:rated.id,anchor:rated.body,observation:'The rated example is the actual prior artifact.',context:'The experiment retains the original response for comparison.'},
+    {caseId:'S-1005',anchor:'source 1004',observation:'The directly cited source is beyond the former read limit.',context:'An original observation can test the proposed distinction.'}
+  ],distinction:'Compare an actual historical artifact with a directly recorded source observation.',
+    transfer:'Use the observed difference only in an independent source-matched test.',
+    boundary:'The source observation alone is not a human-approved example.',
+    uncertainty:'No causal claim is established by the stored text.'};
+  await assert.rejects(store.researchSynthesize({baseId,runId:started.runId,synthesis,textureReview:{...textureReview,cases:[textureReview.cases[0],{...textureReview.cases[1],anchor:'fabricated source'}]}}),/anchor must quote exact/);
+  db.reads.length=0;
+  const done=await store.researchSynthesize({baseId,runId:started.runId,synthesis,textureReview});
+  assert.equal(done.status,'synthesized');
+  assert.equal(db.reads.filter(x=>x.startsWith(H)).length,3,'only hypotheses plus one cited observation are read');
+  assert.ok(db.reads.includes(H+baseId+'__S-1005'));
+});
