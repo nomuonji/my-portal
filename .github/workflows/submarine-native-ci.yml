@@ -5,6 +5,8 @@ on:
       - 'functions/submarineExecution*'
       - 'functions/submarineStore.js'
       - 'scripts/submarine-execution-smoke.js'
+      - 'functions/skillPackRegistry.js'
+      - 'scripts/skill-pack-version-smoke.js'
       - 'netlify/functions/mcp.mts'
       - 'netlify/functions/agent-ideas-api.mts'
       - '.github/workflows/submarine-native-ci.yml'
@@ -20,4 +22,4 @@ jobs:
           node-version: '22'
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
-      - run: node --test scripts/submarine-execution-smoke.js
+      - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js
