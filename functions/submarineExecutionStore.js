@@ -14,7 +14,7 @@ const sha = value => createHash('sha256').update(JSON.stringify(value)).digest('
 const now = () => new Date().toISOString();
 // A snapshot is a one-shot production-context prototype, not proof that
 // upstream research, downstream independent review, or publishing occurred.
-const scopeOf = variant => variant.snapshot?.comparison?'pack_skill_comparison':variant.snapshot?'pack_bound_prototype':'isolated_prototype';
+const scopeOf = variant => variant.snapshot?.comparison?'pack_skill_comparison':variant.snapshot?.researchCandidate?'pack_candidate_prototype':variant.snapshot?'pack_bound_prototype':'isolated_prototype';
 const COMPILER_VERSION='frozen-pack-input-v2';
 const contextLimit = 180000;
 const storageLimit = 750000;
@@ -118,6 +118,7 @@ function executionManifest(variant,stageScope){
     ...(variant.snapshot?{examples:variant.snapshot.examples,consumerModel:variant.snapshot.consumerModel?{
       id:variant.snapshot.consumerModel.id,version:variant.snapshot.consumerModel.version,hash:sha(variant.snapshot.consumerModel)
     }:null,contextHash:sha(variant.snapshot),comparison:variant.snapshot.comparison||null}:{}),
+    ...(variant.snapshot?.researchCandidate?{researchCandidate:variant.snapshot.researchCandidate}:{}),
     hostSections:hostInstructions(variant,phase).map(({body,...ref})=>ref),
     toolMode:'supplied_public_sources_only',approval:'none'};
 }
@@ -186,6 +187,7 @@ function createStore(options = {}) {
   const fetcher = options.fetch || globalThis.fetch;
   const config = options.config || providerConfig;
   const resolvePack=options.resolvePack||((args)=>require('./skillPackRegistry').get(args));
+  const resolveCandidatePack=options.resolveCandidatePack||((args)=>require('./skillPackRegistry').getResearchCandidate(args));
   const readSkillVersion=options.readSkillVersion||((args)=>require('./chatContextRegistry').skillVersionGet(args));
   const readConsumerModel=options.readConsumerModel||((args)=>require('./consumerModelStore').get(args));
   const ref = (coll,id) => db().collection(coll).doc(id);
@@ -201,6 +203,15 @@ function createStore(options = {}) {
     if(!Number.isInteger(request.versionNumber)||request.versionNumber<1)throw Error('Explicit approved Pack version required');
     if(!Array.isArray(request.stages)||request.stages.length>20||new Set(request.stages).size!==request.stages.length)
       throw Error('Explicit selected Pack stages required (empty for required-only)');
+    const candidate=request.researchCandidate;
+    if(candidate!==undefined&&(!candidate||typeof candidate!=='object'||Array.isArray(candidate)||Object.keys(candidate).some(k=>k!=='skillVersions')||!Array.isArray(candidate.skillVersions)||candidate.skillVersions.length>12))throw Error('Explicit research candidate skillVersions array required');
+    const overrides=new Map();
+    for(const row of candidate?.skillVersions||[]){
+      if(!row||Object.keys(row).some(k=>!['skillId','versionNumber'].includes(k)))throw Error('Invalid research Skill override');
+      const id=slug(row.skillId,'research Skill ID');
+      if(overrides.has(id)||!Number.isInteger(row.versionNumber)||row.versionNumber<1)throw Error('Unique exact research Skill versions required');
+      overrides.set(id,row.versionNumber);
+    }
     const examples=request.examples??'include';
     if(!['include','exclude'].includes(examples))throw Error('Invalid historical examples policy');
     if(request.consumerModelVersion&&!request.consumerModelId)throw Error('consumerModelId required for exact consumer version');
@@ -253,7 +264,8 @@ function createStore(options = {}) {
       if(visited.has(id))return;
       if(visited.size>=8)throw Error('Too many supporting Packs');
       active.add(id);visited.add(id);
-      const result=await resolvePack({id,resolve:true,stages,includeExecutionRelations:true,includeQualitativeEvidence:examples==='include',casebookTargets,
+      const resolver=root&&candidate!==undefined?resolveCandidatePack:resolvePack;
+      const result=await resolver({id,resolve:true,stages,includeExecutionRelations:true,includeQualitativeEvidence:examples==='include',casebookTargets,
         ...(versionNumber?{versionNumber}:{}),
         ...(request.intent?{intent:request.intent}:{}),
         ...(request.topic?{topic:request.topic}:{}),
@@ -307,7 +319,22 @@ function createStore(options = {}) {
         throw Error('Requested example dojo/hypotheses not resolved: '+baseId);
     }
     for(const id of stageMap.keys())if(!visited.has(id))throw Error('Selected supporting Pack is not reachable: '+id);
+    // Resolve the declared graph first, then replace only explicitly selected
+    // immutable bodies. As in single-Skill comparisons, graph, resources and
+    // casebooks stay frozen; candidate text cannot grant new tool permissions.
+    const replacements=[];
+    for(const [id,versionNumber] of overrides){
+      const isEntry=entry.skillId===id,member=modules.get(id);
+      if(!isEntry&&!member)throw Error('Research Skill override not selected: '+id);
+      const v=await readSkillVersion({id,versionNumber});
+      if(v.id!==id||v.versionNumber!==versionNumber||typeof v.body!=='string'||!v.body.trim())throw Error('Research Skill version mismatch: '+id);
+      const from=isEntry?entry.revision:member.revision;
+      replacements.push({skillId:id,from,to:versionNumber});
+      if(isEntry){entryBody=v.body;entry={...entry,revision:versionNumber,versionPolicy:'experimental_exact_version'};}
+      else modules.set(id,{...member,revision:versionNumber,body:v.body});
+    }
     const snapshot={schemaVersion:1,entry,packs,examples,historicalEvidence,consumerModel,resourceDependencies,supportInstructions,skillRelations,
+      ...(candidate!==undefined?{researchCandidate:{packVersion:request.versionNumber,replacements,contextPolicy:'resolved_registry_graph_and_casebooks_frozen',release:'none'}}:{}),
       resolution:{intent:request.intent||null,topic:request.topic||null,consumerModelId:request.consumerModelId||null,consumerModelVersion:request.consumerModelVersion||null,exampleTargets:casebookTargets},
       comparison:null};
     return {body:entryBody,modules:[...modules.values()],snapshot};

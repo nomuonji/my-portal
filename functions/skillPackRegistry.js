@@ -134,11 +134,17 @@ async function frozenExecutionClosure(input,entry,members,entryView){
     selectedConsumerModel:models[0]||null,
     requiredResourcesNotYetUsed:unique(views.flatMap(v=>v.requiredResourcesNotYetUsed||[]))};
 }
-async function get(input={}){
+// Only the private experimental compiler may select an unreleased topology.
+// Normal MCP/REST callers cannot enable this mode by adding an input property.
+async function get(input={},researchCandidate=false){
+  if(researchCandidate&&(input.resolve!==true||input.manifestOnly===true||!Number.isInteger(input.versionNumber)||input.versionNumber<1))throw Error('Exact research Pack version required');
   if(input.manifestOnly===true&&(input.resolve!==true||input.stages!==undefined))
     throw Error('manifestOnly requires resolve=true without stages');
   const id=String(input.id||'');
-  if(bridge.owned(id))return getLegacyPack(input);
+  if(bridge.owned(id)){
+    if(researchCandidate)throw Error('Research candidate topology requires a canonical Pack');
+    return getLegacyPack(input);
+  }
   if(!ID.test(id))throw Error('Skill Pack id is required');
   const ref=db().collection(PACKS).doc(id);
   let index=snapshot(await ref.get());
@@ -154,10 +160,10 @@ async function get(input={}){
   // coordinator Skill. A new manifest version must NOT go live by default.
   const legacyBaseline=index.migratedFrom?.entrySkillId&&index.migratedFrom?.dojoBaseId?1:null;
   const released=approved[0]||legacyBaseline;
-  if(input.resolve===true&&!released)throw Error('Skill Pack has no released dojo version: '+id);
-  if(input.resolve===true&&input.versionNumber!==undefined&&Number(input.versionNumber)!==released)
+  if(input.resolve===true&&!released&&!researchCandidate)throw Error('Skill Pack has no released dojo version: '+id);
+  if(input.resolve===true&&!researchCandidate&&input.versionNumber!==undefined&&Number(input.versionNumber)!==released)
     throw Error('Unapproved Skill Pack version for execution: '+id+' v'+input.versionNumber);
-  const versionNumber=input.resolve===true?released:
+  const versionNumber=researchCandidate?input.versionNumber:input.resolve===true?released:
     (input.versionNumber===undefined?index.currentVersionNumber:Number(input.versionNumber));
   if(!Number.isInteger(versionNumber)||versionNumber<1)throw Error('Invalid Skill Pack version');
   const definition=snapshot(await db().collection(VERSIONS).doc(versionDocId(id,versionNumber)).get());
@@ -166,7 +172,7 @@ async function get(input={}){
     executionPolicy:'Read current dojo-approved Skills; referenced MCC is an Intelligence-type Skill Pack, not a separate layer',
     legacyEntryAlias:definition.entrySkillId,
     historicDojoRetained:definition.dojoBaseId,
-    versionPolicy:approved.length?'latest_dojo_release':(input.resolve===true&&legacyBaseline?'legacy_entry_approved_pack_baseline':'latest_registry_version'),
+    versionPolicy:researchCandidate?'experimental_candidate_topology':approved.length?'latest_dojo_release':(input.resolve===true&&legacyBaseline?'legacy_entry_approved_pack_baseline':'latest_registry_version'),
     dojos:release};
   if(input.resolve!==true||input.manifestOnly===true)return result;
   const selected=selectMemberSkills(definition,input.stages);
@@ -278,4 +284,6 @@ async function getLegacyPack(input={}){
   };
   return result;
 }
-module.exports={list,get,createVersion,getLegacyPack,ensureLegacyPack,clean,selectMemberSkills,SEED};
+// Deliberately separate from the public execution getter; no release writes.
+const getResearchCandidate=input=>get(input,true);
+module.exports={list,get,getResearchCandidate,createVersion,getLegacyPack,ensureLegacyPack,clean,selectMemberSkills,SEED};

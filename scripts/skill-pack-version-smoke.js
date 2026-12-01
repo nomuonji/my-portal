@@ -250,3 +250,51 @@ test('native frozen registration consumes the actual canonical and legacy Pack r
     assert.equal(documents.get('submarines/viral-post').loadout[0].train,false);
   }finally{integrationResourcesResolved=false;}
 });
+
+test('unreleased Pack topology and multiple exact Skill revisions are research-only, never public execution',async()=>{
+  const {createStore}=require('../functions/submarineExecutionStore');
+  integrationResourcesResolved=true;
+  try{
+    const candidateVersion=await packs.get({id:'viral-post-pack',versionNumber:2,resolve:false});
+    assert.equal(candidateVersion.definition.versionNumber,2);
+    // A caller-supplied property cannot enable the private resolver.
+    await assert.rejects(()=>packs.get({id:'viral-post-pack',versionNumber:2,resolve:true,researchCandidate:true}),/Unapproved/);
+    await assert.rejects(()=>packs.getResearchCandidate({id:'viral-post-pack',resolve:true}),/Exact research Pack version/);
+    await assert.rejects(()=>packs.getResearchCandidate({id:'marketing-creative-cognition',versionNumber:5,resolve:true}),/canonical Pack/);
+    const store=createStore({getDb:()=>db,resolvePack:args=>packs.get(args),
+      resolveCandidatePack:args=>packs.getResearchCandidate(args),
+      readSkillVersion:async({id,versionNumber})=>({id,versionNumber,body:'Exact candidate '+id+' v'+versionNumber})});
+    const spec={submarineId:'viral-post',baseId:'viral-post-method-discovery',variantKey:'candidate-integration',expectedRevision:0,confirm:true,
+      packSnapshot:{id:'viral-post-pack',versionNumber:2,stages:[],examples:'exclude',
+        researchCandidate:{skillVersions:[{skillId:'buzz-content-ideation',versionNumber:98},{skillId:'human-web-voice',versionNumber:13}]}}};
+    const registered=await store.register(spec);
+    assert.equal(registered.scope,'pack_candidate_prototype');
+    const frozen=await store.get({versionId:registered.id});
+    assert.equal(frozen.snapshot.packs[0].versionNumber,2);
+    assert.equal(frozen.snapshot.packs[0].versionPolicy,'experimental_candidate_topology');
+    assert.equal(frozen.snapshot.packs[1].versionNumber,4,'supporting Pack remains released');
+    assert.equal(frozen.snapshot.entry.revision,98);
+    assert.equal(frozen.body,'Exact candidate buzz-content-ideation v98');
+    assert.equal(frozen.modules.find(m=>m.skillId==='human-web-voice').revision,13);
+    assert.deepEqual(frozen.snapshot.researchCandidate.replacements,[
+      {skillId:'buzz-content-ideation',from:9,to:98},{skillId:'human-web-voice',from:9,to:13}]);
+    const preview=await store.preview({submarineId:'viral-post',versionId:frozen.id,task:'Create unpublished prototype',sources:[{url:'https://example.org/public',excerpt:'source',retrievedAt:'2026-12-01'}],confirm:true});
+    assert.equal(preview.executionManifest.scope,'pack_candidate_prototype');
+    assert.equal(preview.executionManifest.researchCandidate.release,'none');
+    assert.match(preview.executionInput.system,/Exact candidate human-web-voice v13/);
+    assert.doesNotMatch(preview.executionInput.system,/experimental_candidate_topology|researchCandidate/);
+    const stage=await store.preview({submarineId:'viral-post',versionId:frozen.id,task:'Write draft',sources:[{url:'https://example.org/public',excerpt:'source',retrievedAt:'2026-12-01'}],stageScope:{packId:'viral-post-pack',stage:'voice'},confirm:true});
+    assert.equal(stage.executionManifest.scope,'pack_stage_prototype');
+    assert.equal(stage.executionManifest.researchCandidate.packVersion,2);
+    assert.match(stage.executionInput.system,/Exact candidate human-web-voice v13/);
+    assert.doesNotMatch(stage.executionInput.system,/Exact candidate buzz-content-ideation/);
+    const reject=skillVersions=>store.register({...spec,variantKey:'bad-candidate',packSnapshot:{...spec.packSnapshot,researchCandidate:{skillVersions}}});
+    await assert.rejects(reject([{skillId:'humor-craft',versionNumber:13}]),/not selected/);
+    await assert.rejects(reject([{skillId:'human-web-voice',versionNumber:13},{skillId:'human-web-voice',versionNumber:14}]),/Unique exact/);
+    await assert.rejects(reject([{skillId:'human-web-voice',versionNumber:0}]),/Unique exact/);
+    await assert.rejects(store.register({...spec,variantKey:'not-research',packSnapshot:{...spec.packSnapshot,researchCandidate:undefined}}),/Unapproved/);
+    assert.equal((await packs.get({id:'viral-post-pack',resolve:true,manifestOnly:true})).definition.versionNumber,1);
+    assert.equal(documents.get('submarines/viral-post').loadout[0].train,false);
+    assert.equal(documents.get('skillPacks/viral-post-pack').currentVersionNumber,2);
+  }finally{integrationResourcesResolved=false;}
+});

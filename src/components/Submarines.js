@@ -415,7 +415,7 @@ function Schedule({ schedule }) {
 }
 
 const executionScopeLabel = scope => ({
-  isolated_prototype:'隔離実験',pack_bound_prototype:'Pack固定版',pack_skill_comparison:'個別Skill比較',pack_stage_prototype:'工程別試作',
+  isolated_prototype:'隔離実験',pack_bound_prototype:'Pack固定版',pack_candidate_prototype:'候補Pack隔離試作',pack_skill_comparison:'個別Skill比較',pack_stage_prototype:'工程別試作',
 }[scope] || '旧式・未分類');
 function NativeExecutionPanel({ submarineId }) {
   const [registry, setRegistry] = useState(null);
@@ -434,7 +434,7 @@ function NativeExecutionPanel({ submarineId }) {
   const [contextWindow, setContextWindow] = useState('');
   const [tokenizer, setTokenizer] = useState('');
   const selectedVariant=registry?.items?.find(v=>v.versionId===variant);
-  const needsBudget=['pack_bound_prototype','pack_skill_comparison'].includes(selectedVariant?.scope);
+  const needsBudget=['pack_bound_prototype','pack_candidate_prototype','pack_skill_comparison'].includes(selectedVariant?.scope);
   const budgetReady=Boolean(inputPreview&&Number.isInteger(Number(promptTokens))&&Number(promptTokens)>0&&
     Number.isInteger(Number(contextWindow))&&Number(contextWindow)>=Number(promptTokens)+2048&&tokenizer.trim());
   const reload = useCallback(async () => {
