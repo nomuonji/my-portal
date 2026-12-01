@@ -101,6 +101,8 @@ function selectMemberSkills(definition,stages){
   return definition.skills.filter(s=>s.required || (stages||[]).includes(s.stage));
 }
 async function get(input={}){
+  if(input.manifestOnly===true&&(input.resolve!==true||input.stages!==undefined))
+    throw Error('manifestOnly requires resolve=true without stages');
   await ensureLegacyPack();
   const id=String(input.id||'');
   if(bridge.owned(id))return getLegacyPack(input);
@@ -128,7 +130,7 @@ async function get(input={}){
     historicDojoRetained:definition.dojoBaseId,
     versionPolicy:approved.length?'latest_dojo_release':(input.resolve===true&&legacyBaseline?'legacy_entry_approved_pack_baseline':'latest_registry_version'),
     dojos:release};
-  if(input.resolve!==true)return result;
+  if(input.resolve!==true||input.manifestOnly===true)return result;
   const selected=selectMemberSkills(definition,input.stages);
   const resolved=await Promise.all([definition.entrySkillId,...selected.map(s=>s.skillId)]
     .filter(Boolean).map(id=>chatSkills.getExecutableSkill({id,includeRelations:false,topic:input.topic})));
@@ -195,7 +197,7 @@ async function getLegacyPack(input={}){
   result.executionPolicy='Legacy immutable Intelligence Pack history projected into the composite Skill interface. Skill texts use current dojo releases.';
   result.versionPolicy=release.versionNumber?'latest_dojo_release':'latest_registry_version';
   result.dojos=release.dojos;
-  if(input.resolve!==true)return result;
+  if(input.resolve!==true||input.manifestOnly===true)return result;
   const stages=result.definition.stages||[];
   if(input.stages!==undefined&&(!Array.isArray(input.stages)||input.stages.some(x=>!stages.some(s=>s.id===x))))
     throw Error('Unknown selected Skill Pack stages for '+id);
