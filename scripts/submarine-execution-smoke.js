@@ -251,6 +251,20 @@ test('approved Pack snapshots freeze exact bodies, closure, resources and casebo
   assert.equal(modified.executionInput.system,a.executionInput.system.replace('## creative-thinking v7\nCreative method v7','## creative-thinking v13\nCandidate creative method v13'));
   assert.notEqual(modified.inputHash,a.inputHash);
   await store.record({runId:modified.runId,leaseToken:modified.leaseToken,body:'candidate text',actualModel:'external'});
+  const phase=await store.prepare(run(base.id,'phase',{stageScope:{packId:'main-pack',stage:'transform'},model:'external-test',maxOutputTokens:384}));
+  assert.equal(phase.executionManifest.scope,'pack_stage_prototype');
+  assert.deepEqual(phase.executionManifest.modules.map(m=>m.skillId),['creative-thinking']);
+  assert.equal(phase.executionManifest.includesEntry,false);
+  assert.equal(phase.requestedModel,'external-test');assert.equal(phase.maxOutputTokens,384);
+  assert.match(phase.executionInput.system,/Creative method v7/);
+  assert.doesNotMatch(phase.executionInput.system,/Entry v85|Mandatory gate|Consumer context body/);
+  await store.record({runId:phase.runId,leaseToken:phase.leaseToken,body:'stage output',actualModel:'external-test'});
+  await assert.rejects(store.prepare(run(base.id,'phase',{stageScope:{packId:'main-pack',stage:'gate'},model:'external-test',maxOutputTokens:384})),/requestKey/);
+  await assert.rejects(store.prepare(run(base.id,'phase',{stageScope:{packId:'main-pack',stage:'transform'},model:'external-test',maxOutputTokens:512})),/requestKey/);
+  await assert.rejects(store.prepare(run(base.id,'missing-stage',{stageScope:{packId:'main-pack',stage:'extra'}})),/No frozen executable Skill/);
+  const stageApi=await store.execute(run(base.id,'phase-api',{stageScope:{packId:'main-pack',stage:'transform'},maxOutputTokens:384}));
+  assert.equal(stageApi.run.inputHash,phase.inputHash);
+  assert.deepEqual(calls[1].request.messages,[{role:'system',content:phase.executionInput.system},{role:'user',content:phase.executionInput.user}]);
   assert.equal(db.map.get('submarines/viral-post').loadout[0].train,false);
 });
 test('Pack snapshot fails closed for missing required skill/resource, unapproved version and conflicting resolution',async()=>{
