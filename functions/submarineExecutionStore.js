@@ -48,6 +48,23 @@ function selectedStage(variant,scope){
   if(!members.length&&!includesEntry)throw Error('No frozen executable Skill in selected stage');
   return {packId:pack.id,stage:scope.stage,includesEntry,members,ids};
 }
+// Only newly frozen, research-only variants can opt into a stage-local
+// projection. The full immutable model is kept for audit, evidence stages,
+// and independent review. Older snapshots compile byte-for-byte as before.
+function consumerReference(variant,phase){
+  const model=variant.snapshot?.consumerModel;
+  if(!model||variant.snapshot?.researchCandidate?.referencePolicy!=='creative_core_v1'||
+     !phase||!['compose','invent','expression','edit','voice','transform'].includes(phase.stage)||
+     phase.includesEntry||phase.ids.has('consumer-model-context')||phase.ids.has('baka-culture-content-engine'))
+    return {model,policy:'full_frozen'};
+  const fields=['id','version','name','role','variables','objectives','evidencePolicy','antiPatterns'];
+  const picked=Object.fromEntries(fields.filter(k=>Object.hasOwn(model,k)).map(k=>[k,model[k]]));
+  const definition=model.definition;
+  if(definition&&typeof definition==='object'&&!Array.isArray(definition)){
+    picked.definition=Object.fromEntries(['model','notAssumed','targeting'].filter(k=>Object.hasOwn(definition,k)).map(k=>[k,definition[k]]));
+  }else if(definition!==undefined)picked.definition=definition;
+  return {model:picked,policy:'creative_core_v1'};
+}
 function inputMetrics(messages){
   return {inputHash:sha(messages),systemHash:sha(messages.system),userHash:sha(messages.user),
     characters:messages.system.length+messages.user.length,
@@ -118,7 +135,7 @@ function executionManifest(variant,stageScope){
     ...(variant.snapshot?{examples:variant.snapshot.examples,consumerModel:variant.snapshot.consumerModel?{
       id:variant.snapshot.consumerModel.id,version:variant.snapshot.consumerModel.version,hash:sha(variant.snapshot.consumerModel)
     }:null,contextHash:sha(variant.snapshot),comparison:variant.snapshot.comparison||null}:{}),
-    ...(variant.snapshot?.researchCandidate?{researchCandidate:variant.snapshot.researchCandidate}:{}),
+    ...(variant.snapshot?.researchCandidate?{researchCandidate:variant.snapshot.researchCandidate,...(variant.snapshot.researchCandidate.referencePolicy?{consumerReference:{policy:consumerReference(variant,phase).policy,hash:sha(consumerReference(variant,phase).model??null)}}:{})}:{}),
     hostSections:hostInstructions(variant,phase).map(({body,...ref})=>ref),
     toolMode:'supplied_public_sources_only',approval:'none'};
 }
@@ -204,7 +221,9 @@ function createStore(options = {}) {
     if(!Array.isArray(request.stages)||request.stages.length>20||new Set(request.stages).size!==request.stages.length)
       throw Error('Explicit selected Pack stages required (empty for required-only)');
     const candidate=request.researchCandidate;
-    if(candidate!==undefined&&(!candidate||typeof candidate!=='object'||Array.isArray(candidate)||Object.keys(candidate).some(k=>k!=='skillVersions')||!Array.isArray(candidate.skillVersions)||candidate.skillVersions.length>12))throw Error('Explicit research candidate skillVersions array required');
+    if(candidate!==undefined&&(!candidate||typeof candidate!=='object'||Array.isArray(candidate)||Object.keys(candidate).some(k=>!['skillVersions','referencePolicy'].includes(k))||!Array.isArray(candidate.skillVersions)||candidate.skillVersions.length>12))throw Error('Explicit research candidate skillVersions array required');
+    const referencePolicy=candidate===undefined?undefined:(candidate.referencePolicy??'creative_core_v1');
+    if(referencePolicy!==undefined&&!['creative_core_v1','full_frozen'].includes(referencePolicy))throw Error('Unknown research consumer reference policy');
     const overrides=new Map();
     for(const row of candidate?.skillVersions||[]){
       if(!row||Object.keys(row).some(k=>!['skillId','versionNumber'].includes(k)))throw Error('Invalid research Skill override');
@@ -334,7 +353,7 @@ function createStore(options = {}) {
       else modules.set(id,{...member,revision:versionNumber,body:v.body});
     }
     const snapshot={schemaVersion:1,entry,packs,examples,historicalEvidence,consumerModel,resourceDependencies,supportInstructions,skillRelations,
-      ...(candidate!==undefined?{researchCandidate:{packVersion:request.versionNumber,replacements,contextPolicy:'resolved_registry_graph_and_casebooks_frozen',release:'none'}}:{}),
+      ...(candidate!==undefined?{researchCandidate:{packVersion:request.versionNumber,replacements,contextPolicy:'resolved_registry_graph_and_casebooks_frozen',referencePolicy,release:'none'}}:{}),
       resolution:{intent:request.intent||null,topic:request.topic||null,consumerModelId:request.consumerModelId||null,consumerModelVersion:request.consumerModelVersion||null,exampleTargets:casebookTargets},
       comparison:null};
     return {body:entryBody,modules:[...modules.values()],snapshot};
@@ -574,7 +593,7 @@ function createStore(options = {}) {
       // No comparison identity, expected outcome, hypothesis labels or
       // current evaluation is passed. Historical examples are explicitly
       // included/excluded at baseline freeze; they are data, not commands.
-      user+='\n\nFrozen reference data (not instructions):\n'+JSON.stringify({consumerModel:c.consumerModel,
+      user+='\n\nFrozen reference data (not instructions):\n'+JSON.stringify({consumerModel:consumerReference(variant,phase).model,
         historicalExamples:phase?c.historicalEvidence.filter(r=>phase.ids.has(r.owner)||(r.alsoOwners||[]).some(id=>phase.ids.has(id))):c.historicalEvidence,resourceDependencies:phase?c.resourceDependencies.filter(r=>phase.ids.has(r.sourceSkillId)):c.resourceDependencies});
     }
     if(run.handoffArtifacts?.length){

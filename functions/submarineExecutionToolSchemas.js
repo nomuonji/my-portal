@@ -17,7 +17,7 @@ const stageList={type:'array',maxItems:20,items:str('Registered stage ID',80)};
 const revision={type:'integer',minimum:1};
 const packSnapshot={type:'object',properties:{
   id:str('Canonical Pack ID',90),versionNumber:revision,stages:stageList,
-  researchCandidate:{type:'object',description:'Isolated exact candidate topology and explicit immutable Skill overrides; never grants execution release',properties:{skillVersions:{type:'array',maxItems:12,items:{type:'object',properties:{skillId:str('Selected canonical Skill ID',90),versionNumber:revision},required:['skillId','versionNumber'],additionalProperties:false}}},required:['skillVersions'],additionalProperties:false},
+  researchCandidate:{type:'object',description:'Isolated exact candidate topology and explicit immutable Skill overrides; never grants execution release',properties:{referencePolicy:{type:'string',enum:['creative_core_v1','full_frozen'],description:'New research snapshots default to core consumer data only in creative stages; full evidence retained elsewhere. Full_frozen is the explicit control.'},skillVersions:{type:'array',maxItems:12,items:{type:'object',properties:{skillId:str('Selected canonical Skill ID',90),versionNumber:revision},required:['skillId','versionNumber'],additionalProperties:false}}},required:['skillVersions'],additionalProperties:false},
   supportingStages:{type:'array',maxItems:8,items:{type:'object',properties:{id:str('Referenced supporting Pack ID',90),stages:stageList},required:['id','stages'],additionalProperties:false}},
   intent:{type:'string',enum:['character_ideation','serious_creation','technical_edit','humor_ideation','personal_voice','distribution']},
   topic:str('Topic for historical reference selection',500),
