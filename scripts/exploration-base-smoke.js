@@ -1803,7 +1803,8 @@ test('shadow research delta restores complete original history, including correc
   const prior=buildResearchInventory(hs,rated,haul,[]);
   const changedHypotheses=hs.map(h=>h.id==='H-002'?{...h,status:'retired',counterexamples:['実例の反証']}:h).filter(h=>h.id!=='H-100');
   const corrected=rated.map((x,i)=>i===0?{...x,verdict:'fail',userWords:'訂正、ボツ',ratedAt:'2026-12-01T01:00:00Z'}:i===1?{...x,body:x.body+'\n原文補完'}:i===2?{...x,verdict:'withdrawn'}:x);
-  corrected.push({...rated[3],id:'T-300',body:'新しい原文',ratedAt:'2026-12-01T02:00:00Z'});
+  // New rating deliberately differs from the removed and corrected ratings, so aggregate counts must change.
+  corrected.push({...rated[3],id:'T-300',verdict:'fail',userWords:'ボツ',body:'新しい原文',ratedAt:'2026-12-01T02:00:00Z'});
   const after=buildResearchInventory(changedHypotheses,corrected,haul,[{id:'R-100',status:'finished',verdicts:[{hypothesisId:'H-002',result:'contradicted',observed:'反証'}]}]);
   const delta=buildResearchDelta(prior,after);
   assert.equal(delta.mode,'shadow_delta_not_review');
