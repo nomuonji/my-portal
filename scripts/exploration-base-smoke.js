@@ -10,7 +10,7 @@ class Snapshot {
 }
 class DocumentRef {
   constructor(db, collection, id) { this.db = db; this.collectionPath = collection; this.id = id; }
-  async get() { return new Snapshot(this.id, this.db.records.get(this.collectionPath + '/' + this.id)); }
+  async get() { this.db.reads.push(this.collectionPath+'/'+this.id); return new Snapshot(this.id, this.db.records.get(this.collectionPath + '/' + this.id)); }
 }
 class CollectionRef {
   constructor(db, path, filters, max) { this.db = db; this.path = path; this.filters = filters || []; this.max = max || null; }
@@ -24,11 +24,12 @@ class CollectionRef {
       .filter(([, value]) => this.filters.every((filter) => filter.field.split('.').reduce((field, part) => field?.[part], value) === filter.value))
       .slice(0, this.max || 5000)
       .map(([key, value]) => new Snapshot(key.slice(prefix.length), value));
+    this.db.reads.push(...docs.map(d=>this.path+'/'+d.id));
     return { docs, size: docs.length };
   }
 }
 class MemoryDb {
-  constructor() { this.records = new Map(); }
+  constructor() { this.records = new Map(); this.reads=[]; }
   collection(path) { return new CollectionRef(this, path); }
   async runTransaction(callback) {
     const writes = [];
@@ -1755,4 +1756,37 @@ test('prospective judge commits exact unseen text once, before rating; graph com
   assert.equal(v.researchComponents.length,5);
   await store.rateTrials({baseId:'test-base',ratings:[{id:entry.trialId,verdict:'fail',userWords:'訂正、ボツ'}]});
   assert.equal((await store.graphGet({baseId:'test-base'})).stewardship.evolution.reviewer.protocols[0].excluded,1);
+});
+
+test('casebook preserves exact original contrast while skipping unrelated items and unrated trials', async()=>{
+  const db=new MemoryDb(),store=createStore({getDb:()=>db});
+  const base={id:'casebook-base',method:{version:'m1',bodyRef:{versionNumber:1}},
+    ruleInventory:{methodVersion:'m1',entries:[{id:'R-001',supportingTrialIds:['T-001'],counterexampleTrialIds:['T-002']}]}};
+  db.records.set('explorationBases/casebook-base',base);
+  const items=[
+    {id:'H-001',kind:'hypothesis',statement:'猫の観察',textureReview:{distinction:'具体的な対照'}},
+    {id:'S-001',kind:'source',sourceRole:'observation',title:'猫の生活',originalProof:{excerpt:'猫の原文',originalUrl:'https://example.com/cat'}},
+    {id:'H-002',kind:'hypothesis',statement:'電車の観察'},
+    {id:'S-002',kind:'source',sourceRole:'observation',title:'電車の生活',originalProof:{excerpt:'電車の原文',originalUrl:'https://example.com/train'}},
+    ...Array.from({length:100},(_,i)=>({id:'S-'+(100+i),kind:'source',sourceRole:'observation',title:'無関係',originalProof:{excerpt:'未使用'}})),
+  ].map(x=>({...x,baseId:base.id})).sort((a,b)=>a.id.localeCompare(b.id));
+  const trials=[
+    {id:'T-001',status:'rated',verdict:'pass',body:'猫  原文\n二行目',hypothesisIds:['H-001'],sourceIds:['S-001'],ratedAt:'2026-11-01',methodVersion:'m1'},
+    {id:'T-002',status:'rated',verdict:'fail',body:'猫の反例',hypothesisIds:['H-001'],sourceIds:['S-001'],ratedAt:'2026-11-02',methodVersion:'m1'},
+    {id:'T-003',status:'rated',verdict:'pass',body:'通勤',hypothesisIds:['H-002'],sourceIds:['S-002'],ratedAt:'2026-11-03',methodVersion:'m1'},
+    {id:'T-004',status:'rated',verdict:'partial',body:'通勤の反例',hypothesisIds:['H-002'],sourceIds:['S-002'],ratedAt:'2026-11-04',methodVersion:'m1'},
+    ...Array.from({length:30},(_,i)=>({id:'T-'+(100+i),status:'awaiting',body:'未評価',hypothesisIds:['H-001']}))
+  ].map(x=>({...x,baseId:base.id})).sort((a,b)=>a.id.localeCompare(b.id));
+  items.forEach(x=>db.records.set('explorationBaseItems/'+base.id+'__'+x.id,x));
+  trials.forEach(x=>db.records.set('explorationBaseTrials/'+base.id+'__'+x.id,x));
+  const {selectCasebook}=require('../functions/dojoTextureEvidence');
+  for(const options of [{limit:2},{limit:4},{limit:2,hypothesisIds:['H-002']},{limit:2,topic:'電車の原文'}]){
+    db.reads.length=0;
+    const result=await store.skillCasebook({baseId:base.id,releasedVersion:1,...options});
+    assert.deepEqual(result,selectCasebook({base,items,trials,...options}));
+    assert.equal(db.reads.filter(x=>x.startsWith('explorationBaseTrials/')).length,4);
+    assert.equal(db.reads.filter(x=>x.startsWith('explorationBaseItems/')).length,
+      options.topic?104:options.limit===4?4:2);
+  }
+  await assert.rejects(()=>store.skillCasebook({baseId:base.id,releasedVersion:2}),/release changed/);
 });
