@@ -190,3 +190,85 @@ test('owner-reviewed stopped SIWC preparation recovery frees only the exact leas
  }
  assert.equal(calls.length,0);
 });
+
+test('approved Pack snapshots freeze exact bodies, closure, resources and casebooks; both adapters receive identical inputs',async()=>{
+  let revision=7, resolveCalls=[];
+  const shared=()=>({skillId:'creative-thinking',revision,stage:'transform',body:'Creative method v'+revision,
+    qualitativeEvidence:[{baseId:'teaching',cases:[{id:'T-1',body:'Historical artifact'}]}]});
+  const {store,run,calls,db}=setup({resolvePack:async args=>{
+    resolveCalls.push(clone(args));
+    if(args.id==='support-pack')return {versionPolicy:'latest_registry_version',definition:{id:args.id,versionNumber:4,skills:[{skillId:'creative-thinking',required:true,stage:'transform'}]},execution:{versionNumber:4,instructions:'Support instructions',members:[shared()]}};
+    if(args.versionNumber!==1)throw Error('Unapproved Pack version');
+    return {versionPolicy:'latest_dojo_release',definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',supportingPackIds:['support-pack'],skills:[
+      {skillId:'creative-thinking',required:true,stage:'transform'},{skillId:'quality-gate',required:true,stage:'gate'},
+      {skillId:'unselected-extra',required:false,stage:'extra'}]},execution:{versionNumber:1,
+      entry:{id:'entry',revision:85,body:'Entry v85',versionPolicy:'latest_dojo_release'},
+      members:[shared(),{skillId:'quality-gate',revision:12,body:'Mandatory gate',stage:'gate'}],
+      relatedSkills:[{id:'consumer-context',revision:2,body:'Consumer context body'}],
+      selectedConsumerModel:{id:'audience',version:'1.7',description:'Actual audience model'},
+      resourceDependencies:[{kind:'consumer_model',id:'audience',loadState:'resolved_in_my_portal'}]}};
+  },readSkillVersion:async({id,versionNumber})=>({id,versionNumber,body:'Candidate creative method v'+versionNumber})});
+  const args={submarineId:specimen.submarineId,baseId:specimen.baseId,variantKey:'approved-pack',expectedRevision:0,confirm:true,
+    packSnapshot:{id:'main-pack',versionNumber:1,stages:[],consumerModelId:'audience',examples:'include'}};
+  const base=await store.register(args),frozen=await store.get({versionId:base.id});
+  assert.equal(frozen.body,'Entry v85');
+  assert.deepEqual(frozen.modules.map(m=>m.skillId),['creative-thinking','quality-gate','consumer-context']);
+  assert.equal(frozen.snapshot.packs[1].versionNumber,4);
+  assert.equal(resolveCalls.length,2);assert.ok(resolveCalls.every(c=>c.resolve&&c.includeExecutionRelations));
+  assert.ok(!frozen.modules.some(m=>m.skillId==='unselected-extra'));
+  // Updating live dependencies after the baseline must not alter any comparison.
+  revision=8;
+  const {packSnapshot,...common}=args;
+  const derived=await store.register({...common,variantKey:'candidate-only',comparison:{baselineVersionId:base.id,skillId:'creative-thinking',versionNumber:13}});
+  const comparison=await store.get({versionId:derived.id});
+  assert.equal(resolveCalls.length,2);
+  assert.deepEqual(comparison.modules.slice(1),frozen.modules.slice(1));
+  assert.deepEqual(comparison.snapshot.historicalEvidence,frozen.snapshot.historicalEvidence);
+  assert.deepEqual(comparison.snapshot.consumerModel,frozen.snapshot.consumerModel);
+  assert.equal(comparison.modules[0].body,'Candidate creative method v13');
+  const omission=await store.register({...common,variantKey:'omit-only',comparison:{baselineVersionId:base.id,skillId:'creative-thinking',omit:true}});
+  assert.deepEqual((await store.get({versionId:omission.id})).modules,frozen.modules.slice(1));
+  await assert.rejects(store.register({...common,variantKey:'invalid',comparison:{baselineVersionId:base.id,skillId:'not-loaded',omit:true}}),/not present/);
+  await assert.rejects(store.register({...common,variantKey:'invalid',comparison:{baselineVersionId:base.id,skillId:'entry',omit:true}}),/Cannot omit/);
+  const a=await store.prepare(run(base.id,'pack-agent'));
+  assert.equal(a.executionManifest.scope,'pack_bound_prototype');
+  assert.equal(a.executionManifest.modules.length,3);
+  assert.match(a.executionInput.system,/Entry v85.*Creative method v7.*Mandatory gate.*Consumer context body.*Support instructions/s);
+  assert.match(a.executionInput.user,/Historical artifact/);
+  assert.match(a.executionInput.user,/Actual audience model/);
+  assert.doesNotMatch(JSON.stringify(a.executionInput),/Candidate creative method|baselineFingerprint|SECRET_HYPOTHESIS/);
+  await assert.rejects(store.record({runId:a.runId,leaseToken:a.leaseToken,body:'text',actualModel:'external',inputHash:'wrong'}),/Reported input hash/);
+  const external=await store.record({runId:a.runId,leaseToken:a.leaseToken,body:'text',actualModel:'external',inputHash:a.inputHash});
+  assert.equal(external.run.inputHash,a.inputHash);
+  assert.match(external.run.limitations.join(' '),/not server verified/);
+  const api=await store.execute(run(base.id,'pack-api'));
+  assert.equal(api.run.inputHash,a.inputHash);
+  assert.deepEqual(calls[0].request.messages,[{role:'system',content:a.executionInput.system},{role:'user',content:a.executionInput.user}]);
+  assert.equal(api.run.providerResponseId,'receipt-1');
+  const modified=await store.prepare(run(derived.id,'pack-candidate'));
+  assert.equal(modified.executionManifest.scope,'pack_skill_comparison');
+  assert.equal(modified.executionInput.user,a.executionInput.user);
+  assert.equal(modified.executionInput.system,a.executionInput.system.replace('## creative-thinking v7\nCreative method v7','## creative-thinking v13\nCandidate creative method v13'));
+  assert.notEqual(modified.inputHash,a.inputHash);
+  await store.record({runId:modified.runId,leaseToken:modified.leaseToken,body:'candidate text',actualModel:'external'});
+  assert.equal(db.map.get('submarines/viral-post').loadout[0].train,false);
+});
+test('Pack snapshot fails closed for missing required skill/resource, unapproved version and conflicting resolution',async()=>{
+  let mode='missing-member';
+  const {store,db,calls}=setup({resolvePack:async args=>{
+    if(mode==='unapproved')throw Error('Unapproved Skill Pack version');
+    const e={versionNumber:1,entry:{id:'entry',revision:1,body:'entry'},members:[]};
+    if(mode!=='missing-member')e.members=[{skillId:'must',revision:1,body:'required',stage:'gate'}];
+    if(mode==='resource')e.requiredResourcesNotYetUsed=[{id:'missing-tool'}];
+    if(mode==='conflict')e.relatedSkills=[{id:'must',revision:2,body:'different'}];
+    if(mode==='cycle')return {definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[{skillId:'must',required:true}],supportingPackIds:[args.id]},execution:e};
+    return {definition:{id:args.id,versionNumber:1,dojoBaseId:specimen.baseId,entrySkillId:'entry',skills:[{skillId:'must',required:true}]},execution:e};
+  }});
+  const args={submarineId:specimen.submarineId,baseId:specimen.baseId,variantKey:'rejected',expectedRevision:0,confirm:true,packSnapshot:{id:'test-pack',versionNumber:1,stages:[]}};
+  for(const [m,error] of [['missing-member',/Required Pack member missing/],['resource',/Required resources unresolved/],['conflict',/Conflicting frozen Skill/],['cycle',/Supporting Pack cycle/],['unapproved',/Unapproved/]]){
+    mode=m;await assert.rejects(store.register(args),error);
+  }
+  await assert.rejects(store.register({...args,body:'fake pack'}),/caller-supplied/);
+  assert.equal(calls.length,0);
+  assert.ok(![...db.map.keys()].some(k=>k.startsWith(COLLECTIONS.versions+'/')));
+});
