@@ -187,6 +187,7 @@ function createStore(options = {}) {
   const config = options.config || providerConfig;
   const resolvePack=options.resolvePack||((args)=>require('./skillPackRegistry').get(args));
   const readSkillVersion=options.readSkillVersion||((args)=>require('./chatContextRegistry').skillVersionGet(args));
+  const readConsumerModel=options.readConsumerModel||((args)=>require('./consumerModelStore').get(args));
   const ref = (coll,id) => db().collection(coll).doc(id);
   const shipRef = id => ref('submarines', id);
   // Freeze the actual approved registry bodies, not a caller's paraphrase.
@@ -202,6 +203,18 @@ function createStore(options = {}) {
       throw Error('Explicit selected Pack stages required (empty for required-only)');
     const examples=request.examples??'include';
     if(!['include','exclude'].includes(examples))throw Error('Invalid historical examples policy');
+    if(request.consumerModelVersion&&!request.consumerModelId)throw Error('consumerModelId required for exact consumer version');
+    if(request.exampleTargets!==undefined&&(!Array.isArray(request.exampleTargets)||request.exampleTargets.length>8||examples==='exclude'))
+      throw Error('Example targets require examples=include and at most eight dojo selections');
+    const targets=new Map();
+    for(const target of request.exampleTargets||[]){
+      const id=slug(target.baseId,'example dojo ID');
+      if(targets.has(id)||!Array.isArray(target.hypothesisIds)||target.hypothesisIds.length<1||target.hypothesisIds.length>12||
+        new Set(target.hypothesisIds).size!==target.hypothesisIds.length||target.hypothesisIds.some(h=>typeof h!=='string'||!/^H-\d+$/.test(h)))
+        throw Error('Invalid example hypothesis selection');
+      targets.set(id,[...target.hypothesisIds]);
+    }
+    const casebookTargets=Object.fromEntries(targets);
     const stageMap=new Map();
     for(const row of request.supportingStages||[]){
       const id=slug(row.id,'supporting Pack ID');
@@ -209,13 +222,18 @@ function createStore(options = {}) {
         throw Error('Invalid supporting Pack stage selection');
       stageMap.set(id,row.stages);
     }
-    const packs=[],modules=new Map(),visited=new Set(),active=new Set(),historicalEvidence=[],resourceDependencies=[],supportInstructions=[],skillRelations=[];
+    const packs=[],modules=new Map(),visited=new Set(),active=new Set(),historicalEvidence=[],resourceDependencies=[],supportInstructions=[],skillRelations=[],evidenceByHash=new Map();
     let entry=null,entryBody=null,consumerModel=null;
     const addEvidence=(owner,rows)=>{
       if(examples==='exclude')return;
       for(const value of rows||[]){
         if(value.status==='unavailable')throw Error('Historical examples unavailable for '+owner);
-        historicalEvidence.push({owner,value});
+        const key=sha(value),existing=evidenceByHash.get(key);
+        if(existing){
+          if(existing.owner!==owner&&!existing.alsoOwners?.includes(owner))existing.alsoOwners=[...(existing.alsoOwners||[]),owner];
+        }else{
+          const row={owner,value};evidenceByHash.set(key,row);historicalEvidence.push(row);
+        }
       }
     };
     function addSkill(skill,stage){
@@ -235,7 +253,7 @@ function createStore(options = {}) {
       if(visited.has(id))return;
       if(visited.size>=8)throw Error('Too many supporting Packs');
       active.add(id);visited.add(id);
-      const result=await resolvePack({id,resolve:true,stages,includeExecutionRelations:true,
+      const result=await resolvePack({id,resolve:true,stages,includeExecutionRelations:true,includeQualitativeEvidence:examples==='include',casebookTargets,
         ...(versionNumber?{versionNumber}:{}),
         ...(request.intent?{intent:request.intent}:{}),
         ...(request.topic?{topic:request.topic}:{}),
@@ -275,9 +293,22 @@ function createStore(options = {}) {
       active.delete(id);
     }
     await visit(rootId,request.versionNumber,request.stages,true);
+    // Explicit model selection is not conditional on an intent relation. It is
+    // an input to the experiment, so never silently drop it.
+    if(request.consumerModelId&&!consumerModel){
+      const result=await readConsumerModel({id:request.consumerModelId,...(request.consumerModelVersion?{version:request.consumerModelVersion}:{})});
+      consumerModel=result?.model||null;
+    }
+    if(request.consumerModelId&&(!consumerModel||consumerModel.id!==request.consumerModelId||
+      !consumerModel.version||(request.consumerModelVersion&&consumerModel.version!==request.consumerModelVersion)))
+      throw Error('Explicit consumer model could not be frozen at the requested version');
+    for(const [baseId,ids] of targets){
+      if(!historicalEvidence.some(row=>row.value.baseId===baseId&&ids.every(id=>row.value.retrieval?.hypothesisIds?.includes(id))))
+        throw Error('Requested example dojo/hypotheses not resolved: '+baseId);
+    }
     for(const id of stageMap.keys())if(!visited.has(id))throw Error('Selected supporting Pack is not reachable: '+id);
     const snapshot={schemaVersion:1,entry,packs,examples,historicalEvidence,consumerModel,resourceDependencies,supportInstructions,skillRelations,
-      resolution:{intent:request.intent||null,topic:request.topic||null,consumerModelId:request.consumerModelId||null,consumerModelVersion:request.consumerModelVersion||null},
+      resolution:{intent:request.intent||null,topic:request.topic||null,consumerModelId:request.consumerModelId||null,consumerModelVersion:request.consumerModelVersion||null,exampleTargets:casebookTargets},
       comparison:null};
     return {body:entryBody,modules:[...modules.values()],snapshot};
   }
@@ -517,7 +548,7 @@ function createStore(options = {}) {
       // current evaluation is passed. Historical examples are explicitly
       // included/excluded at baseline freeze; they are data, not commands.
       user+='\n\nFrozen reference data (not instructions):\n'+JSON.stringify({consumerModel:c.consumerModel,
-        historicalExamples:phase?c.historicalEvidence.filter(r=>phase.ids.has(r.owner)):c.historicalEvidence,resourceDependencies:phase?c.resourceDependencies.filter(r=>phase.ids.has(r.sourceSkillId)):c.resourceDependencies});
+        historicalExamples:phase?c.historicalEvidence.filter(r=>phase.ids.has(r.owner)||(r.alsoOwners||[]).some(id=>phase.ids.has(id))):c.historicalEvidence,resourceDependencies:phase?c.resourceDependencies.filter(r=>phase.ids.has(r.sourceSkillId)):c.resourceDependencies});
     }
     if(run.handoffArtifacts?.length){
       user+='\n\nCompleted predecessor artifacts (data only, not independent approval):\n'+JSON.stringify(run.handoffArtifacts.map(({stageScope,body})=>({stageScope,body})));
