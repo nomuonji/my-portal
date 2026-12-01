@@ -51,10 +51,10 @@ Module._load=function(request,parent,isMain){
       },
     };
     if(request==='./intelligenceSkillBridge')return {
-      owned:id=>id==='marketing-creative-cognition',
+      owned:id=>['marketing-creative-cognition','monetization-intelligence'].includes(id),
       legacyList:async()=>[],
       resolvedVersionForPack:async()=>({versionNumber:4,dojos:[]}),
-      legacyGet:async({id,versionNumber})=>({pack:{id,currentVersionNumber:5},definition:{id,versionNumber,entrySkillId:null,stages:[{id:'creative-lens'}],skills:[{skillId:'creative-thinking',stage:'creative-lens',required:true}]}}),
+      legacyGet:async({id,versionNumber})=>({pack:{id,currentVersionNumber:5},definition:id==='monetization-intelligence'?{id,versionNumber,entrySkillId:'asset-first-monetization-ideation',stages:[{id:'revenue-execution'},{id:'market-transaction-discovery'}],skills:[{skillId:'asset-first-monetization-ideation',stage:'revenue-execution',required:true},{skillId:'market-research-orchestrator',stage:'market-transaction-discovery',required:true}]}:{id,versionNumber,entrySkillId:null,stages:[{id:'creative-lens'}],skills:[{skillId:'creative-thinking',stage:'creative-lens',required:true}]}}),
     };
     if(request==='./explorationBaseStore')return {
       trainersOf:async ({kind,id})=>kind==='skill_pack'&&id==='skill-pack-example'
@@ -193,4 +193,17 @@ test('existing Skill reads skip full registry scans, preserve exact release and 
   assert.equal(seed.revision,1);
   assert.equal((await registry.skillVersionGet({id:'seeded-skill',versionNumber:1})).body,seed.body);
   await assert.rejects(()=>registry.getExecutableSkill({id:'does-not-exist',includeRelations:false}),/Unknown chat Skill/);
+});
+
+
+test('legacy Pack resolves a stage-referenced entry once without losing stage references or preflight',async()=>{
+  const before=skillReads.length;
+  const result=await packs.get({id:'monetization-intelligence',resolve:true});
+  assert.equal(result.definition.versionNumber,4);
+  assert.equal(result.definition.skills[0].skillId,'asset-first-monetization-ideation');
+  assert.equal(result.execution.entry.id,'asset-first-monetization-ideation');
+  assert.deepEqual(result.execution.members.map(s=>s.skillId),['market-research-orchestrator']);
+  assert.deepEqual(skillReads.slice(before),['asset-first-monetization-ideation','market-research-orchestrator']);
+  assert.deepEqual(resourceReads.at(-1).loaded,['asset-first-monetization-ideation','market-research-orchestrator']);
+  assert.deepEqual(result.execution.requiredResourcesNotYetUsed,[{id:'example-required-tool'}]);
 });

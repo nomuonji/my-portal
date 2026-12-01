@@ -206,7 +206,9 @@ async function getLegacyPack(input={}){
     throw Error('Unknown selected Skill Pack stages for '+id);
   const selectedStages=input.stages===undefined?stages.map(s=>s.id):input.stages;
   const selected=result.definition.skills.filter(s=>s.required || (selectedStages.includes(s.stage)&&s.recommended));
-  const ids=[...new Set(selected.map(s=>s.skillId))];
+  // The entry is already loaded and returned separately. Legacy stage manifests
+  // can reference it again; retain those references without loading/returning its body twice.
+  const ids=[...new Set(selected.map(s=>s.skillId))].filter(id=>id!==result.definition.entrySkillId);
   const [entry,...members]=await Promise.all([
     result.definition.entrySkillId,
     ...ids,
