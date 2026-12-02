@@ -69,7 +69,8 @@ function recordedPosition(r) {
   if(r.explicit)return currentChain(r,false)[0];
   if(r.status==='paused')return {title:taskTitle(r.next)||'保留中',record:r,note:'保留・最終記録',children:[]};
   if(r.next)return {title:taskTitle(r.next),record:r,current:true,basis:'次の課題',children:[]};
-  if(r.kind==='dojo')return {title:r.goal?'初回・次回の実証課題を確認':'研究課題の記録なし',record:r,note:'要確認',children:[]};
+  if(r.kind==='dojo')return {title:taskTitle(r.goal)||'研究課題の記録なし',record:r,note:'実証課題・進捗未記録',children:[]};
+  if(r.stateBrief&&!r.stateBrief.startsWith('{')&&!r.stateBrief.startsWith('['))return {title:taskTitle(r.stateBrief),record:r,note:'最終記録・現在地要確認',children:[]};
   return {title:'現在地の記録なし',record:r,note:'要確認',children:[]};
 }
 function shortRecordTitle(r){
@@ -79,6 +80,7 @@ function buildPurposeTree(data){
   const all=(data?.groups||[]).flatMap(g=>g.items||[]);
   const byId=new Map(all.map(r=>[r.id,r]));
   const used=new Set();
+  const shown=new Set();
   function node(spec){
     const records=(spec.ids||[]).map(id=>byId.get(id)).filter(Boolean);
     records.forEach(r=>used.add(ref(r)));
@@ -87,9 +89,9 @@ function buildPurposeTree(data){
     const main=records[0];
     // Prefer the actual current path over a less recent run of the same activity.
     if(explicit.length) {
-      for(const r of explicit)children.push(...currentChain(r,spec.dynamicPath));
+      for(const r of explicit){children.push(...currentChain(r,spec.dynamicPath));shown.add(ref(r));}
     } else if(main) {
-      const p=recordedPosition(main);
+      const p=recordedPosition(main);shown.add(ref(main));
       children.push(...(spec.goal?[{title:spec.goal,record:main,children:[p]}]:[p]));
     } else if(spec.goal) {
       children.push({title:spec.goal,children:[recordedPosition(null)]});
@@ -99,8 +101,8 @@ function buildPurposeTree(data){
     // Keep each distinct dojo's current/next question visible even when grouped
     // with a Context. A context-only duplicate stays accessible as a related record.
     for(const r of records.slice(1).filter(r=>!r.explicit&&r.kind==='dojo')){
-      if(explicit.length&&r.id==='viral-post-method-discovery')continue; // same activity; formal path wins
-      children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});
+      if(explicit.length&&r.id==='viral-post-method-discovery'){shown.add(ref(r));continue;} // same activity; formal path wins
+      children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
     }
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
   }
@@ -108,13 +110,14 @@ function buildPurposeTree(data){
   for(const r of all.filter(r=>!used.has(ref(r))&&(r.explicit||r.kind==='dojo'))){
     const root=roots.find(x=>x.id===r.group)||roots[3];
     root.children.push({title:shortRecordTitle(r),record:r,children:r.explicit?currentChain(r,false):[recordedPosition(r)]});
-    used.add(ref(r));
+    used.add(ref(r));shown.add(ref(r));
   }
   const other=all.filter(r=>!used.has(ref(r)));
   // Supplementary Contexts include stale and reference-only records. Preserve all
   // their next steps without crowding the primary activity tree.
-  const additional=(data?.groups||[]).map(g=>({id:g.id,title:g.title,children:other.filter(r=>r.group===g.id).map(r=>({title:clean(r.title,70),record:r,children:[recordedPosition(r)]}))})).filter(g=>g.children.length);
-  return {roots,other,additional};
+  const supplemental=all.filter(r=>!shown.has(ref(r)));
+  const additional=(data?.groups||[]).map(g=>({id:g.id,title:g.title,layer:g.layer,children:supplemental.filter(r=>r.group===g.id).map(r=>({title:clean(r.title,70),record:r,children:[recordedPosition(r)]}))})).filter(g=>g.children.length);
+  return {roots,other,additional,covered:shown.size,supplementalCount:supplemental.length};
 }
 function treeText(tree,generatedAt){
   const lines=['# 全体イマココ',String(generatedAt||'')];
@@ -125,7 +128,7 @@ function treeText(tree,generatedAt){
       walk(n.children||[],prefix+(last?'　 ':'│ '));
     });
   }
-  tree.roots.forEach(r=>{lines.push('',r.title);walk(r.children,'');});
+  [...tree.roots,...(tree.additional||[])].forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
 export {buildPurposeTree,treeText,recordedPosition};
