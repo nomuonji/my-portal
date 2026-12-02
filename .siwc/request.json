@@ -1,5 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "auth-check",
-  "requestId": "review-state-46810751745-20261202"
+  "action": "drain",
+  "freeOnlyConfirmed": true,
+  "requestId": "resume-unclaimed-material-contrast-after-available-check-20261202"
 }
