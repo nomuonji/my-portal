@@ -38,7 +38,14 @@ test('invalid or ambiguous outlines cannot be silently rewritten',()=>{
  }
  const c={currentState:state,nextActions:'旧操作'};
  assert.throws(()=>updateResearchCard(c,'missing',{}));
- assert.throws(()=>updateResearchCard(c,'1.2',{}),/理由/);
- assert.throws(()=>updateResearchCard(c,'1.2',{reason:'変更',sectionGoal:''}),/到達目標/);
- assert.throws(()=>updateResearchCard(c,'1.2',{reason:'変更',evidence:'a'.repeat(7000)}),/保存上限/);
+ assert.throws(()=>updateResearchCard(c,'1.2',{}),/明示/);
+ const valid={sectionGoal:'新目標',exitEvidence:'新条件',next:'新操作'};
+ assert.throws(()=>updateResearchCard(c,'1.2',valid),/理由/);
+ assert.throws(()=>updateResearchCard(c,'1.2',{...valid,reason:'変更',sectionGoal:''}),/到達目標/);
+ assert.throws(()=>updateResearchCard(c,'1.2',{...valid,reason:'変更',evidence:'a'.repeat(7000)}),/保存上限/);
+});
+
+test('editing the current card does not erase unrelated next-action notes',()=>{
+ const r=updateResearchCard({currentState:state,nextActions:'別担当の未完作業'},'1.1.1.(a)',{next:'新操作'});
+ assert.ok(parseResearchOutline(r.currentState).fields.parked.includes('別担当の未完作業'));
 });
