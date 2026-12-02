@@ -72,10 +72,42 @@ test('new explicit positions cannot be hidden, missing positions are not invente
   const b={kind:'context',id:'shared-language-creation',group:'purpose',title:'言語',explicit:false,next:'次の作業'};
   const c={kind:'context',id:'unmapped',group:'other',title:'その他'};
   const d={kind:'context',id:'shared-language-dictionary',group:'purpose',title:'辞典'};
-  const tree=buildPurposeTree({groups:[{items:[a,b,c,d]}]});
+  const tree=buildPurposeTree({groups:[{id:'purpose',layer:'human',items:[b,d]},{id:'creative',layer:'agent',items:[a]},{id:'other',layer:'other',items:[c]}]});
   const text=treeText(tree);
   assert.match(text,/未解決の問い ← イマココ/);
   assert.doesNotMatch(text,/命名センス・認識語彙の獲得 ← イマココ/);
   assert.deepEqual(tree.other,[c]);
   assert.equal(tree.roots[0].children[1].related[0].id,d.id);
+});
+
+
+test('all dojo records and secondary context next tasks survive the primary tree or supplementary tree',()=>{
+  const row=(id,kind,extra={})=>({id,kind,group:'creative',title:id,...extra});
+  const input=[
+    row('humor-craft','dojo',{next:'比較の実証。詳細は次回'}),
+    row('specialist-human-web-voice','dojo',{goal:'自然な語り口を比較検証'}),
+    row('new-dojo','dojo',{next:'未知の研究'}),
+    row('shared-language-creation','context',{next:'新語の具体例を確認'}),
+    row('shared-language-dictionary','context',{next:'辞典に反例を記録'}),
+    row('unmapped-context','context',{next:'次の操作'}),
+    row('paused-context','context',{status:'paused',next:'再開候補'}),
+    row('empty-context','context',{}),
+  ];
+  const t=buildPurposeTree({groups:[{id:'creative',layer:'agent',title:'創作',items:input}]});
+  const out=treeText(t);
+  assert.match(out,/比較の実証 ← イマココ（次の課題）/);
+  assert.match(out,/未知の研究 ← イマココ（次の課題）/);
+  assert.match(out,/自然な語り口を比較検証 — 実証課題・進捗未記録/);
+  assert.match(out,/辞典に反例を記録 ← イマココ（次の課題）/);
+  assert.match(out,/次の操作 ← イマココ（次の課題）/);
+  assert.match(out,/再開候補 — 保留・最終記録/);
+  assert.doesNotMatch(out,/再開候補 ← イマココ/);
+  assert.match(out,/現在地の記録なし — 要確認/);
+  assert.equal(t.covered+t.supplementalCount,input.length);
+});
+test('the default UI shows supplementary positions, not only explicit cards',()=>{
+  const ui=fs.readFileSync(path.join(__dirname,'..','src/components/GlobalOverview.js'),'utf8');
+  assert.match(ui,/\[showRecords,setShowRecords\]=useState\(true\)/);
+  assert.match(ui,/TreeLines nodes=\{g.children\}/);
+  assert.match(ui,/n.current&&n.basis/);
 });
