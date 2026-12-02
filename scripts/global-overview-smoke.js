@@ -54,3 +54,28 @@ test('Web and MCP share the existing authenticated read route and retain navigat
   assert.match(read('src/components/WorldHome.js'),/to: '\/imakoko'/);
   assert.match(read('src/components/GlobalOverview.js'),/get\('\?resource=world_map&detail=overview'\)/);
 });
+
+
+const {buildPurposeTree,treeText}=require('../src/components/purposeTree');
+test('purpose tree keeps the actual current chain and nests it beneath the income goal',()=>{
+  const data={groups:[{id:'income',items:[{kind:'context',id:'alchemy-system',title:'錬金',group:'income',explicit:true,pathLabels:['経済的自由','半オート錬金','アフィリエイト','商材実証','実売調査'],current:'実売調査'}]}]};
+  const tree=buildPurposeTree(data), branch=tree.roots[1].children[0];
+  assert.equal(branch.title,'半オート錬金');
+  assert.equal(branch.children[0].title,'アフィリエイト');
+  assert.equal(branch.children[0].children[0].title,'商材実証');
+  assert.equal(branch.children[0].children[0].children[0].current,true);
+  assert.match(treeText(tree,'2026-12-02'),/実売調査 ← イマココ/);
+  assert.equal((treeText(tree).match(/← イマココ/g)||[]).length,1);
+});
+test('new explicit positions cannot be hidden, missing positions are not invented, and all records remain reachable',()=>{
+  const a={kind:'context',id:'new',group:'creative',title:'新規研究',explicit:true,current:'未解決の問い'};
+  const b={kind:'context',id:'shared-language-creation',group:'purpose',title:'言語',explicit:false,next:'次の作業'};
+  const c={kind:'context',id:'unmapped',group:'other',title:'その他'};
+  const d={kind:'context',id:'shared-language-dictionary',group:'purpose',title:'辞典'};
+  const tree=buildPurposeTree({groups:[{items:[a,b,c,d]}]});
+  const text=treeText(tree);
+  assert.match(text,/未解決の問い ← イマココ/);
+  assert.doesNotMatch(text,/命名センス・認識語彙の獲得 ← イマココ/);
+  assert.deepEqual(tree.other,[c]);
+  assert.equal(tree.roots[0].children[1].related[0].id,d.id);
+});
