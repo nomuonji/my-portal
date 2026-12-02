@@ -17,6 +17,15 @@ const formatDate=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateSt
 const recent=m=>m?.recentRated>0&&m.recentPassRate!=null?Math.round(m.recentPassRate*100)+'% / '+m.recentRated+'件':'未評価';
 const key=r=>r.kind+':'+r.id;
 const label=r=>r.status==='paused'?'保留':r.explicit?'現在地カード':r.kind==='dojo'?'道場・次の研究':'現在地未記録';
+function brief(groups,data) {
+  return ['# 全体イマココ — '+data.generatedAt,'正本からの短縮投影。分類は暫定。…は省略。稼働・完了を保証しない。','coverage: '+JSON.stringify(data.coverage),...(data.warnings||[]),
+    ...groups.flatMap(g=>['## '+g.title+'（表示 '+g.items.length+'/'+g.total+'）',
+      ...g.items.map(r=>['- '+r.title+' ['+key(r)+', rev '+(r.revision??'不明')+', '+formatDate(r.updatedAt)+']',
+        '  '+label(r)+': '+(r.pathLabels?.join(' > ')||r.current||r.activePath||'未記録'),
+        r.goal&&'  目的: '+r.goal,r.next&&'  次: '+r.next,r.exit&&'  完了条件（要正本照合）: '+r.exit,
+        r.kind==='dojo'&&'  版: '+(r.version??'不明')+' / 本人合格: '+(r.metrics?.rated>0&&r.metrics.pass!=null?r.metrics.pass+'/'+r.metrics.rated:'未評価')+' / 直近: '+recent(r.metrics),
+        r.summary&&'  概要: '+r.summary, !r.explicit&&r.stateBrief&&'  状態記録（抜粋）: '+r.stateBrief, r.decisionBrief&&'  既決事項（抜粋）: '+r.decisionBrief].filter(Boolean).join('\n'))])].join('\n');
+}
 function TreeLines({nodes,open,prefix=''}) {
   return <Box component="ul" sx={{m:0,p:0,listStyle:'none'}}>
     {nodes.map((n,i)=>{
@@ -59,8 +68,8 @@ export default function GlobalOverview() {
       setDetail({key:key(r),raw});
     }catch(e){setDetailError(e.message);}
   };
-  const copy=async()=>{
-    try{await navigator.clipboard.writeText(treeText({...tree,roots},data.generatedAt));setCopyMessage('表示中のブリーフをコピーしました。');}
+  const copy=async(full=false)=>{
+    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):treeText({...tree,roots},data.generatedAt));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
     catch(e){setCopyMessage('コピーできませんでした。ブラウザのクリップボード権限を確認してください。');}
   };
   const raw=detail&&selected&&detail.key===key(selected)?detail.raw:null;
@@ -73,7 +82,7 @@ export default function GlobalOverview() {
           <ToggleButton value="all">全体</ToggleButton><ToggleButton value="human">人生</ToggleButton><ToggleButton value="agent">自己改善</ToggleButton>
         </ToggleButtonGroup>
         <Tooltip title="記録を検索"><IconButton size="small" aria-label="記録を検索" aria-expanded={searchOpen} onClick={()=>{setSearchOpen(v=>!v);setQuery('');}}><Search fontSize="small"/></IconButton></Tooltip>
-        <Tooltip title="ツリーをコピー"><span><IconButton size="small" aria-label="ツリーをコピー" onClick={copy} disabled={!data||loading}><ContentCopy fontSize="small"/></IconButton></span></Tooltip>
+        <Tooltip title="ツリーをコピー"><span><IconButton size="small" aria-label="ツリーをコピー" onClick={()=>copy()} disabled={!data||loading}><ContentCopy fontSize="small"/></IconButton></span></Tooltip>
         <Tooltip title="更新"><span><IconButton size="small" aria-label="更新" onClick={reload} disabled={loading}><Refresh fontSize="small"/></IconButton></span></Tooltip>
       </Stack>
     </Stack>
@@ -99,6 +108,7 @@ export default function GlobalOverview() {
         <Divider sx={{mt:.5,mb:.75}}/>
         <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
           <Typography variant="caption" color="text.secondary">← イマココは正本の明示的な現在地。その他は目的・関連活動。</Typography>
+          <Button size="small" onClick={()=>copy(true)} disabled={loading} sx={{fontSize:11,color:'text.secondary'}}>ブリーフ</Button>
           <Button size="small" onClick={()=>setShowRecords(v=>!v)} sx={{flexShrink:0,fontSize:11,color:'text.secondary'}}>{showRecords?'閉じる':'その他の記録 '+tree.other.length+'件'}</Button>
         </Stack>
         {showRecords&&tree.other.map(r=><Button key={key(r)} onClick={()=>open(r)} sx={{display:'block',textAlign:'left',textTransform:'none',color:'text.primary'}}>{r.title}</Button>)}
