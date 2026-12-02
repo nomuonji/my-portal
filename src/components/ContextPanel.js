@@ -183,11 +183,12 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
           <ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
-            [parseResearchOutline(detail?.currentState)?'Context本文（原文）':'現在地',detail?.currentState],['次',detail?.nextActions],
+            ...(!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
           ].map(([k,v])=><Box key={k}>
             <Typography variant="subtitle2" fontWeight={850}>{k}</Typography>
             <Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:.35,lineHeight:1.7}}>{v||'未登録'}</Typography>
           </Box>)}
+          {parseResearchOutline(detail?.currentState)&&<Box component="details" sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.2}}><Typography component="summary" variant="subtitle2" sx={{cursor:'pointer'}}>Context原文・次の行動（全体）</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.currentState}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.nextActions}</Typography></Box>}
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.5}>
             {(detail?.projectIds||[]).map(p=><Chip key={p} color="primary" size="small" label={map.get(p)||p}/>)}
             {(detail?.domains||[]).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}
