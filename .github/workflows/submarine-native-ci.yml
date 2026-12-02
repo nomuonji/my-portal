@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'functions/submarineExecution*'
+      - 'functions/outputStore.js'
+      - 'functions/agentMemoryStore.js'
+      - 'scripts/siwc-queue-validation-smoke.js'
       - 'functions/submarineStore.js'
       - 'scripts/submarine-execution-smoke.js'
       - 'functions/skillPackRegistry.js'
@@ -22,4 +25,4 @@ jobs:
           node-version: '22'
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
-      - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js
+      - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js
