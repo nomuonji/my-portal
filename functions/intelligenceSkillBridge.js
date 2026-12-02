@@ -91,7 +91,8 @@ async function legacyList(){
 async function resolvedVersionForPack(id){
   const store=require('./explorationBaseStore');
   const old=await store.trainersOf({kind:'intelligence_pack',id});
-  const current=await store.trainersOf({kind:'skill_pack',id}).catch(()=>[]);
+  // A failed lookup is not evidence that no current Dojo release exists.
+  const current=await store.trainersOf({kind:'skill_pack',id});
   const dojos=[...old,...current];
   if(!dojos.length)return {versionNumber:null,dojos:[]};
   const versions=[...new Set(dojos.map(x=>Number(x.releasedVersion)))];
