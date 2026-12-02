@@ -142,12 +142,27 @@ async function get(input = {}) {
   return { item, versions, feedback, databaseId: DATABASE_ID };
 }
 
+// Validate only new queued SIWC requests, before any output/version writes.
+async function validateQueuedSiwcPlan(type, metadata) {
+  if (type !== 'siwc_skill_execution_request' || metadata?.state !== 'queued') return;
+  if (metadata.protocol !== 'my-portal-siwc-v1') throw new Error('Invalid SIWC queue protocol');
+  if (typeof metadata.planId !== 'string' || !/^[0-9a-f]{64}$/.test(metadata.planId)) {
+    throw new Error('SIWC queue requires an exact 64-character planId');
+  }
+  const plan = await require('./agentMemoryStore').get({ id: metadata.planId });
+  if (plan.id !== metadata.planId || !String(plan.observation || '').includes('実行前固定JSON=')) {
+    throw new Error('SIWC queue plan does not contain a fixed execution plan');
+  }
+}
+
 async function create(input = {}) {
   requireConfirmation(input, 'output_create');
   const title = text(input.title, 300);
   const type = text(input.type || 'other', 80) || 'other';
   if (!title) throw new Error('title is required');
   const { content, contentFormat } = validateContent(input);
+  const metadata = jsonSafe(input.metadata || {});
+  await validateQueuedSiwcPlan(type, metadata);
   const now = FieldValue.serverTimestamp();
   const outputRef = db().collection(COLLECTIONS.outputs).doc();
   const versionNumber = 1;
@@ -158,7 +173,7 @@ async function create(input = {}) {
     type,
     summary: text(input.summary, 3000),
     tags: normalizeTags(input.tags),
-    metadata: jsonSafe(input.metadata || {}),
+    metadata,
     status: 'active',
     currentVersion: versionNumber,
     versionCount: 1,
