@@ -1,6 +1,51 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# Read-only evidence: never clear or modify a failure guard here.
+observe_guard() {
+  python3 - "$1" <<'PY'
+import datetime as dt
+import re, stat, sys
+from pathlib import Path
+root=Path(sys.argv[1])
+guard=root/'siwc-drain.guard'
+try:
+    info=guard.lstat()
+except FileNotFoundError:
+    print('SIWC GUARD STATE: absent')
+except OSError:
+    print('SIWC GUARD STATE: unclassified')
+else:
+    try:
+        if not stat.S_ISREG(info.st_mode) or info.st_size>64:
+            raise ValueError('not a small regular file')
+        raw=guard.read_text(encoding='utf-8').strip()
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z',raw):
+            raise ValueError('unexpected format')
+        dt.datetime.fromisoformat(raw.replace('Z','+00:00'))
+        print('SIWC GUARD STATE: present '+raw)
+    except (OSError, UnicodeError, ValueError):
+        print('SIWC GUARD STATE: unclassified')
+print('SIWC JOURNAL STATE: '+('present' if any(root.glob('pending-*.enc')) else 'absent'))
+PY
+}
+if [[ "${1:-}" == "--guard-observation-self-test" ]]; then
+  fixture="$(mktemp -d)"
+  trap 'rm -rf -- "$fixture"' EXIT
+  [[ "$(observe_guard "$fixture")" == $'SIWC GUARD STATE: absent\nSIWC JOURNAL STATE: absent' ]]
+  printf '%s' '2026-12-02T04:45:52.123Z' > "$fixture/siwc-drain.guard"
+  touch "$fixture/pending-test.enc"
+  [[ "$(observe_guard "$fixture")" == $'SIWC GUARD STATE: present 2026-12-02T04:45:52.123Z\nSIWC JOURNAL STATE: present' ]]
+  [[ "$(cat "$fixture/siwc-drain.guard")" == '2026-12-02T04:45:52.123Z' && -f "$fixture/pending-test.enc" ]]
+  printf '%s' 'unexpected or sensitive content' > "$fixture/siwc-drain.guard"
+  [[ "$(observe_guard "$fixture")" == $'SIWC GUARD STATE: unclassified\nSIWC JOURNAL STATE: present' ]]
+  rm "$fixture/siwc-drain.guard"
+  ln -s "$fixture/pending-test.enc" "$fixture/siwc-drain.guard"
+  [[ "$(observe_guard "$fixture")" == $'SIWC GUARD STATE: unclassified\nSIWC JOURNAL STATE: present' ]]
+  [[ -L "$fixture/siwc-drain.guard" ]]
+  echo 'GUARD OBSERVATION TEST PASSED'
+  exit 0
+fi
 mode="${1:-}"
 # Explicit, one-time owner-requested repair for the verified preparation-only incident.
 # Never use recovery for provider errors, limits, or uncertain prior inference.
@@ -765,10 +810,14 @@ else:
     print('NO ACTIVE DRAIN GUARD')
 PY
 fi
+# Diagnostic snapshot after exclusive ownership and existing reviewed recovery.
+# Missing launch evidence never proves that an interrupted inference did not run.
+observe_guard "$root"
 if [[ "$mode" == "probe" ]]; then
   echo 'PROBE_OK: SSH, existing runner and drain installation verified; no model call'
   exit 0
 fi
 # The existing worker accepts only bounded frozen SS-05 plans and fixed model.
 # No startup smoke, no polling after last job, no reauthorization.
+echo "SIWC DRAIN LAUNCH"
 node "$root/runner.mjs" vm-drain

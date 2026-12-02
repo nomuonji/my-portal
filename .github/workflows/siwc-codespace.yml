@@ -31,7 +31,10 @@ jobs:
           persist-credentials: false
       - name: Test lifecycle state reconciliation without API calls
         shell: bash
-        run: bash .siwc/lifecycle.sh --self-test
+        run: |
+          bash .siwc/lifecycle.sh --self-test
+          bash -n .siwc/remote-drain.sh
+          bash .siwc/remote-drain.sh --guard-observation-self-test
       - name: Verify target and explicit free-only authorization
         id: preflight
         env:
@@ -104,6 +107,15 @@ jobs:
           if grep -Fxq "CONTROLLER READY: exclusive drain worker owns this Codespace" "$log"; then
             echo "owns_worker=true" >> "$GITHUB_OUTPUT"
             echo "SSH CONTROLLER READY"
+          fi
+          # Whitelist fixed diagnostics only. The absence of a marker is
+          # inconclusive on SSH loss; it is never authority to clear a guard.
+          grep -Ex 'SIWC GUARD STATE: (absent|unclassified|present [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z)' "$log" || true
+          grep -Ex 'SIWC JOURNAL STATE: (present|absent)' "$log" || true
+          if grep -Fxq 'SIWC DRAIN LAUNCH' "$log"; then
+            echo 'DRAIN LAUNCH MARKER OBSERVED'
+          else
+            echo 'DRAIN LAUNCH MARKER NOT OBSERVED (not proof of no inference)'
           fi
           if [[ "$result" != 0 ]]; then
             # Emit only fixed diagnostic categories, never the raw remote log.
