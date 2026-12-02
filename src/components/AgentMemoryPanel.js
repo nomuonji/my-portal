@@ -1,8 +1,8 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Box,Button,Chip,Dialog,DialogActions,DialogContent,DialogTitle,Paper,Stack,Tab,Tabs,TextField,Typography,CircularProgress} from '@mui/material';
 export default function AgentMemoryPanel({api}){
- const [tab,setTab]=useState('inbox'),[items,setItems]=useState([]),[cursor,setCursor]=useState(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[detail,setDetail]=useState(null),[query,setQuery]=useState(''),[domain,setDomain]=useState(''),[key,setKey]=useState(''),[notice,setNotice]=useState('');
+ const [tab,setTab]=useState('memories'),[items,setItems]=useState([]),[cursor,setCursor]=useState(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[detail,setDetail]=useState(null),[query,setQuery]=useState(''),[domain,setDomain]=useState('');
  const load=useCallback(async(before)=>{
   setBusy(true);setError('');
   try{
@@ -18,35 +18,18 @@ export default function AgentMemoryPanel({api}){
   finally{setBusy(false);}
  },[api,tab,query,domain]);
  useEffect(()=>{setItems([]);setCursor(null);load();},[load]);
- const receive=async(id)=>{
-  setBusy(true);setError('');
-  try{const r=await api('',{method:'POST',body:JSON.stringify({action:'learning_inbox_receive',id})});
-   if(r.status!=='received')throw Error('受領を確認できませんでした');
-   setNotice('原典をAgent Memoryに受領しました');await load();
-  }catch(e){setError(e.message);}finally{setBusy(false);}
- };
  const open=async(id)=>{
   setError('');setBusy(true);
   try{setDetail(await api('?resource='+(tab==='materials'?'learning_material':'agent_memory')+'&id='+encodeURIComponent(id)));}
   catch(e){setError(e.message);}finally{setBusy(false);}
- };
- const saveKey=async()=>{
-  setBusy(true);setError('');
-  try{const r=await api('',{method:'POST',body:JSON.stringify({action:'learning_inbox_set_key',key})});
-   if(!r.configured)throw Error('設定を確認できません');setKey('');setNotice('送信キーを設定しました');
-  }catch(e){setError(e.message);}finally{setBusy(false);}
  };
  return <Box sx={{mt:4,pt:2,borderTop:theme=>'1px solid '+theme.palette.divider}}>
   <Typography variant="overline" color="text.secondary">AGENT KNOWLEDGE</Typography>
   <Typography variant="h6" component="h2" fontWeight={850}>Agent Memory — エージェント専用記憶</Typography>
   <Typography variant="body2" color="text.secondary" sx={{mb:2}}>ユーザー提供教材、自律研究、経験・仮説の蓄積。Contextの進捗やSkillの実行規則とは独立しています。受領・研究記録は正式採用を意味しません。</Typography>
   <Paper variant="outlined" sx={{p:2,borderRadius:2}}>
-   <Stack direction={{xs:'column',sm:'row'}} spacing={1} alignItems={{sm:'center'}}>
-    <TextField fullWidth size="small" type="password" autoComplete="new-password" label="学習送信キー（変更時のみ）" value={key} onChange={e=>setKey(e.target.value)}/>
-    <Button disabled={busy||!/^learn-[A-Za-z0-9-]{12,80}$/.test(key)} variant="outlined" onClick={saveKey}>設定</Button>
-   </Stack>
-   <Tabs value={tab} onChange={(_,v)=>{setTab(v);setNotice('');setDetail(null);}} variant="scrollable" scrollButtons="auto" sx={{mt:2}}>
-    <Tab value="inbox" label="受け渡し Inbox"/><Tab value="materials" label="原典教材"/><Tab value="memories" label="研究・経験・仮説"/>
+   <Tabs value={tab} onChange={(_,v)=>{setTab(v);setDetail(null);}} variant="scrollable" scrollButtons="auto" sx={{mt:2}}>
+    <Tab value="inbox" label="旧受け渡し（履歴）"/><Tab value="materials" label="原典教材"/><Tab value="memories" label="研究・経験・仮説"/>
    </Tabs>
    {tab==='memories'&&<Stack spacing={1} direction={{xs:'column',sm:'row'}} sx={{my:1}}>
     <TextField size="small" label="記憶検索" value={query} onChange={e=>setQuery(e.target.value)}/><TextField size="small" label="分野（完全一致）" value={domain} onChange={e=>setDomain(e.target.value)}/>
@@ -54,7 +37,7 @@ export default function AgentMemoryPanel({api}){
    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{my:1}}>
     <Typography variant="caption" color="text.secondary">{items.length} 件表示</Typography><Button size="small" disabled={busy} onClick={()=>load()}>更新</Button>
    </Stack>
-   {notice&&<Alert severity="success" sx={{mb:1}}>{notice}</Alert>}
+   {tab==='inbox'&&<Alert severity="info" sx={{mb:1}}>旧学習受け渡しは終了しました。未受領記録は履歴として保持しています。</Alert>}
    {error&&<Alert severity="error" sx={{mb:1}}>{error}</Alert>}
    {busy&&<CircularProgress size={20}/>}
    {!busy&&!items.length&&<Typography color="text.secondary" sx={{py:2}}>表示する記録がありません。</Typography>}
@@ -67,7 +50,7 @@ export default function AgentMemoryPanel({api}){
     {item.sourceUrl&&<Typography variant="body2" component="a" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceUrl}</Typography>}
     {item.truncated&&<Typography variant="caption" color="text.secondary" display="block">元投稿の省略あり</Typography>}
     {item.domains?.length>0&&<Typography variant="caption" color="text.secondary" display="block">{item.domains.join(' / ')}</Typography>}
-    <Button size="small" disabled={busy} onClick={()=>tab==='inbox'?receive(item.id):open(item.id)}>{tab==='inbox'?'原典を受領':'詳細を表示'}</Button>
+    {tab!=='inbox'&&<Button size="small" disabled={busy} onClick={()=>open(item.id)}>詳細を表示</Button>}
    </Paper>)}
    </Stack>
    {cursor&&<Button disabled={busy} onClick={()=>load(cursor)}>さらに表示</Button>}
