@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { Refresh, ContentCopy, AccountTreeOutlined, ArrowForward } from '@mui/icons-material';
+import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
+import { Refresh, ContentCopy, Search, ExpandMore, ChevronRight } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { auth } from '../firebase';
+import { atlasGroups, shortTitle } from './globalAtlas';
 
 async function get(path) {
   const user=auth.currentUser;
@@ -30,6 +31,7 @@ export default function GlobalOverview() {
   const [mode,setMode]=useState('all'),[query,setQuery]=useState(''),[expanded,setExpanded]=useState({});
   const [selected,setSelected]=useState(null),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState('');
   const [copyMessage,setCopyMessage]=useState('');
+  const [searchOpen,setSearchOpen]=useState(false);
   const reload=useCallback(async()=>{
     setLoading(true);setError('');setCopyMessage('');
     try{setData(await get('?resource=world_map&detail=overview'));}
@@ -37,11 +39,7 @@ export default function GlobalOverview() {
     finally{setLoading(false);}
   },[]);
   useEffect(()=>{reload();},[reload]);
-  const q=query.trim().toLowerCase();
-  const groups=useMemo(()=>(data?.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>{
-    const items=g.items.filter(r=>!q||JSON.stringify(r).toLowerCase().includes(q));
-    return {...g,total:items.length,items:expanded[g.id]||q?items:items.slice(0,4)};
-  }),[data,mode,q,expanded]);
+  const groups=useMemo(()=>atlasGroups(data,{mode,query,expanded}),[data,mode,query,expanded]);
   const open=async r=>{
     setSelected(r);setDetail(null);setDetailError('');
     try{
@@ -55,64 +53,63 @@ export default function GlobalOverview() {
   };
   const raw=detail&&selected&&detail.key===key(selected)?detail.raw:null;
   const c=raw?.context;
-  return <Box sx={{maxWidth:1560,mx:'auto',pb:5}}>
-    <Stack direction={{xs:'column',sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1.5}>
-      <Box>
-        <Typography variant="overline" color="text.secondary">WORLD MAP / CONTINUITY BRIEF</Typography>
-        <Typography variant="h4" fontWeight={900} sx={{fontSize:{xs:26,md:34}}}>全体イマココ</Typography>
-        <Typography variant="body2" color="text.secondary">目的から並行する研究・活動の現在地を俯瞰する。正本は既存Contextと道場。</Typography>
-      </Box>
-      <Stack direction="row" gap={1} flexWrap="wrap" useFlexGap>
-        <Button variant="outlined" startIcon={<Refresh/>} onClick={reload} disabled={loading}>更新</Button>
-        <Button variant="contained" startIcon={<ContentCopy/>} onClick={copy} disabled={!data||loading}>ブリーフをコピー</Button>
+  return <Box sx={{maxWidth:1480,mx:'auto',pb:3}}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{mb:1.5,flexWrap:'wrap'}}>
+      <Typography variant="h5" fontWeight={850}>全体イマココ</Typography>
+      <Stack direction="row" alignItems="center" gap={.4}>
+        <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_,v)=>v&&setMode(v)} aria-label="俯瞰範囲" sx={{'& .MuiToggleButton-root':{px:1.1,py:.5,fontSize:12,borderColor:'divider'}}}>
+          <ToggleButton value="all">全体</ToggleButton><ToggleButton value="human">人生</ToggleButton><ToggleButton value="agent">自己改善</ToggleButton>
+        </ToggleButtonGroup>
+        <Tooltip title="検索"><IconButton size="small" aria-label="検索" aria-expanded={searchOpen} onClick={()=>{setSearchOpen(v=>!v);setQuery('');}}><Search fontSize="small"/></IconButton></Tooltip>
+        <Tooltip title="ブリーフをコピー"><span><IconButton size="small" aria-label="ブリーフをコピー" onClick={copy} disabled={!data||loading}><ContentCopy fontSize="small"/></IconButton></span></Tooltip>
+        <Tooltip title="更新"><span><IconButton size="small" aria-label="更新" onClick={reload} disabled={loading}><Refresh fontSize="small"/></IconButton></span></Tooltip>
       </Stack>
     </Stack>
-    {copyMessage&&<Alert severity="info" sx={{mt:1}}>{copyMessage}</Alert>}
-    {error&&<Alert severity="error" sx={{mt:1}}>更新失敗: {error}{data?' — 前回取得分を表示中':''}</Alert>}
-    {loading&&<Box sx={{py:2}}><CircularProgress size={24}/></Box>}
+    {searchOpen&&<TextField autoFocus size="small" placeholder="テーマ・現在地を検索" value={query} onChange={e=>setQuery(e.target.value)} fullWidth inputProps={{'aria-label':'全体イマココ検索'}} sx={{mb:1.5}}/>}
+    {copyMessage&&<Alert severity="info" onClose={()=>setCopyMessage('')} sx={{mb:1}}>{copyMessage}</Alert>}
+    {error&&<Alert severity="error" sx={{mb:1}}>更新失敗: {error}{data?' — 前回取得分を表示中':''}</Alert>}
+    {loading&&<Box sx={{py:2}}><CircularProgress size={22}/></Box>}
     {data&&<>
-      {(data.warnings||[]).map(w=><Alert key={w} severity="warning" sx={{mt:1}}>{w}。欠落を不存在と扱わないでください。</Alert>)}
-      <Stack direction={{xs:'column',md:'row'}} gap={1} sx={{my:2}} alignItems={{md:'center'}}>
-        <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_,v)=>v&&setMode(v)} aria-label="俯瞰範囲">
-          <ToggleButton value="all">全体</ToggleButton><ToggleButton value="human">人生・事業</ToggleButton><ToggleButton value="agent">自己改善</ToggleButton>
-        </ToggleButtonGroup>
-        <TextField size="small" placeholder="テーマ・現在地・次の操作を検索" value={query} onChange={e=>setQuery(e.target.value)} fullWidth inputProps={{'aria-label':'全体イマココ検索'}}/>
-        <Button size="small" sx={{whiteSpace:'nowrap'}} onClick={()=>setExpanded(Object.fromEntries(data.groups.map(g=>[g.id,true])))}>全件展開</Button>
-        <Button size="small" sx={{whiteSpace:'nowrap'}} onClick={()=>setExpanded({})}>要約表示</Button>
-      </Stack>
-      <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:2}}>
-        Context {data.counts.contexts} · 道場 {data.counts.dojos} · 明示的な現在地 {data.counts.explicit} · 取得 {new Date(data.generatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} JST。{data.note}
-      </Typography>
+      {(data.warnings||[]).map(w=><Alert key={w} severity="warning" sx={{mb:1}}>{w}。欠落を不存在と扱わないでください。</Alert>)}
       {['human','agent','other'].map(layer=>{
         const gs=groups.filter(g=>g.layer===layer);
         if(!gs.length)return null;
-        return <Box key={layer} sx={{mb:3}}>
-          <Stack direction="row" gap={1} alignItems="center" sx={{mb:1}}><AccountTreeOutlined fontSize="small" color="action"/><Typography variant="h6" fontWeight={850}>{layer==='human'?'本人の根本目的':layer==='agent'?'エージェントの能力進化・横断支援':'未分類のContext'}</Typography></Stack>
-          <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'repeat(2,minmax(0,1fr))',xl:'repeat(3,minmax(0,1fr))'},gap:1.25,alignItems:'start'}}>
-          {gs.map(g=><Paper key={g.id} variant="outlined" sx={{p:1.5,borderRadius:2,minWidth:0}}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontWeight={850}>{g.title}</Typography><Typography variant="caption" color="text.secondary">{g.total}件</Typography></Stack>
-            <Divider sx={{my:1}}/>
-            {g.items.map(r=><Box key={key(r)} sx={{borderLeft:'1px solid',borderColor:'divider',pl:1.5,py:1.1,ml:.5,position:'relative','&:before':{content:'""',width:9,borderTop:'1px solid',borderColor:'divider',position:'absolute',left:0,top:21}}}>
-              <Stack direction="row" alignItems="start" justifyContent="space-between" gap={1}>
-                <Typography variant="body2" fontWeight={750} sx={{overflowWrap:'anywhere'}}>{r.title}</Typography>
-                <Chip size="small" variant="outlined" label={r.kind==='dojo'?'道場':'Context'} sx={{height:20,fontSize:10}}/>
+        return <Box key={layer} sx={{mb:layer==='other'?1:2}}>
+          {layer!=='other'&&<Typography variant="overline" color="text.secondary" sx={{fontWeight:750,letterSpacing:'.07em',lineHeight:2}}>{layer==='human'?'人生の三大課題':'エージェントの能力進化'}</Typography>}
+          <Box sx={{display:'grid',gridTemplateColumns:layer==='other'?'1fr':{xs:'1fr',sm:'repeat(2,minmax(0,1fr))',lg:'repeat(3,minmax(0,1fr))'},gap:{xs:1.25,lg:1.5},alignItems:'start'}}>
+            {gs.map(g=><Box key={g.id} component="section" aria-label={g.title} sx={{borderTop:'2px solid',borderColor:layer==='other'?'divider':'text.primary',minWidth:0,pt:.8,pb:.3,px:.25}}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} sx={{mb:.5}}>
+                <Typography variant="subtitle2" fontWeight={850}>{g.title}</Typography>
+                <Typography variant="caption" color="text.secondary">{g.total}</Typography>
               </Stack>
-              {r.explicit?<Typography variant="body2" sx={{color:'warning.main',fontWeight:650,mt:.4,overflowWrap:'anywhere'}}>← イマココ：{r.current||r.activePath}</Typography>:<Typography variant="caption" color="text.secondary">{label(r)}</Typography>}
-              {r.pathLabels?.length>1&&<Typography variant="caption" color="text.secondary" display="block" sx={{overflowWrap:'anywhere'}}>{r.pathLabels.slice(0,-1).join(' › ')}</Typography>}
-              {(r.next||r.stateBrief||r.summary)&&<Typography variant="body2" color="text.secondary" sx={{mt:.4,overflowWrap:'anywhere',display:'-webkit-box',WebkitLineClamp:3,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{r.next?'次：'+r.next:r.stateBrief||r.summary}</Typography>}
-              {r.kind==='dojo'&&<Typography variant="caption" display="block" sx={{mt:.4}}>v{r.version??'不明'} · 合格 {r.metrics?.rated>0&&r.metrics.pass!=null?r.metrics.pass+'/'+r.metrics.rated:'未評価'} · 直近 {recent(r.metrics)}{r.metrics?.awaiting>0?' · 評価待ち '+r.metrics.awaiting:''}</Typography>}
-              <Stack direction="row" justifyContent="space-between" alignItems="center" gap={.5}><Typography variant="caption" color="text.secondary">{formatDate(r.updatedAt)} 更新{r.status==='paused'?' · 保留':''}</Typography><Button size="small" onClick={()=>open(r)} endIcon={<ArrowForward fontSize="inherit"/>}>正本</Button></Stack>
+              {(layer!=='other'||expanded[g.id]||query)?g.items.map(r=><Box key={key(r)} component="button" type="button" onClick={()=>open(r)} title={r.title} sx={{
+                width:'100%',textAlign:'left',border:0,borderRadius:1,background:'transparent',color:'text.primary',cursor:'pointer',font:'inherit',display:'flex',alignItems:'flex-start',gap:.8,px:.4,py:.45,minHeight:28,
+                '&:hover':{bgcolor:'action.hover'},'&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}}}>
+                <Box aria-hidden sx={{flexShrink:0,width:6,height:6,mt:'7px',borderRadius:'50%',bgcolor:r.explicit?'warning.main':'transparent',border:'1px solid',borderColor:r.explicit?'warning.main':'text.disabled',opacity:r.status==='paused'?.4:1}}/>
+                <Box sx={{minWidth:0,flex:1}}>
+                  <Typography variant="body2" component="span" sx={{display:'block',fontSize:13.5,lineHeight:1.45,fontWeight:r.explicit?750:500,color:r.status==='paused'?'text.secondary':'text.primary',overflowWrap:'anywhere'}}>{shortTitle(r)}{r.status==='paused'?'（保留）':''}</Typography>
+                  {r.explicit&&<Typography variant="caption" component="span" sx={{display:'block',color:'warning.main',fontWeight:650,lineHeight:1.45,overflowWrap:'anywhere'}}>イマココ：{r.current||r.activePath}</Typography>}
+                </Box>
+                <ChevronRight aria-hidden sx={{fontSize:15,color:'text.disabled',mt:.2,flexShrink:0}}/>
+              </Box>):null}
+              {!g.total&&<Typography variant="caption" color="text.secondary">記録なし（取得範囲内）</Typography>}
+              {(layer==='other'||g.total>g.items.length||expanded[g.id])&&!query&&<Button size="small" onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))} endIcon={<ExpandMore sx={{transform:expanded[g.id]?'rotate(180deg)':'none'}}/>} sx={{color:'text.secondary',fontSize:11,mt:.25,py:.1,px:.5,minHeight:24}}>{expanded[g.id]?'折り畳む':layer==='other'?'その他を表示':'他 '+(g.total-g.items.length)+' 件'}</Button>}
             </Box>)}
-            {!g.items.length&&<Typography variant="body2" color="text.secondary">該当レコードなし（取得範囲内）</Typography>}
-            {g.total>4&&!q&&<Button fullWidth size="small" onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))}>{expanded[g.id]?'折り畳む':'残り '+(g.total-4)+'件を表示'}</Button>}
-          </Paper>)}
           </Box>
         </Box>;
       })}
+      <Divider sx={{mt:.5,mb:1}}/>
+      <Typography variant="caption" color="text.secondary" sx={{display:'block',fontSize:11}}>● 明示的な現在地　○ 関連記録（稼働状態ではない）　・　{formatDate(data.generatedAt)} 取得</Typography>
     </>}
     <Dialog open={Boolean(selected)} onClose={()=>setSelected(null)} maxWidth="md" fullWidth>
       <DialogTitle>{selected?.title}</DialogTitle>
       <DialogContent dividers>
+        {selected&&<Stack gap={.6} sx={{mb:2}}>
+          <Typography variant="caption" color="text.secondary">{label(selected)} · {formatDate(selected.updatedAt)} 更新</Typography>
+          {selected.explicit&&<Typography variant="body2" color="warning.main" fontWeight={700}>{selected.pathLabels?.join(' › ')||selected.current||selected.activePath}</Typography>}
+          {selected.kind==='dojo'&&<Typography variant="body2">v{selected.version??'不明'} · 合格 {selected.metrics?.rated>0&&selected.metrics.pass!=null?selected.metrics.pass+'/'+selected.metrics.rated:'未評価'} · 直近 {recent(selected.metrics)}</Typography>}
+          {selected.next&&<Typography variant="body2">次：{selected.next}</Typography>}
+        </Stack>}
         {detailError&&<Alert severity="error">{detailError}</Alert>}
         {!raw&&!detailError&&<CircularProgress size={24}/>}
         {c&&[['概要',c.summary],['目的',c.purpose],['既決事項・境界',c.decisions],['現在地・証拠',c.currentState],['次の操作',c.nextActions]].map(([title,value])=><Box key={title} sx={{mb:2}}><Typography fontWeight={800} variant="subtitle2">{title}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value||'未記録'}</Typography></Box>)}
