@@ -461,6 +461,7 @@ test('new v3 voice task material transfers exact author-marked sections, never h
   const freeze=(variantKey,policy)=>store.register({...args,variantKey,packSnapshot:{...args.packSnapshot,researchCandidate:{skillVersions:[],...(policy?{referencePolicy:policy}:{})}}});
   const old=await freeze('voice-transfer-old','creative_core_v2');
   const next=await freeze('voice-transfer-new');
+  const explicitV3=await freeze('voice-transfer-explicit-v3','creative_core_v3');
   const preview=(v,stage)=>store.preview(run(v.id,'voice-material-test',stage?{stageScope:{packId:root,stage}}:{}));
   const a=await preview(old,'voice'),b=await preview(next,'voice');
   assert.equal(b.executionManifest.consumerReference.policy,'creative_core_v3');
@@ -471,6 +472,7 @@ test('new v3 voice task material transfers exact author-marked sections, never h
   assert.deepEqual(b.executionManifest.voiceTaskMaterial.map(x=>[x.skillId,x.revision,x.section]),[['human-web-voice',20,1],['human-web-voice',20,2]]);
   assert.ok(b.executionManifest.voiceTaskMaterial.every(x=>x.bodyHash&&!Object.hasOwn(x,'body')));
   assert.notEqual(b.inputHash,a.inputHash);
+  assert.equal((await preview(explicitV3,'voice')).inputHash,b.inputHash,'explicit v3 must compile exactly as the existing default');
   assert.equal((await preview(old,'voice')).inputHash,a.inputHash);
   for(const stage of ['compose','gate','entry',undefined]){
     const x=await preview(old,stage),y=await preview(next,stage);
@@ -485,4 +487,13 @@ test('new v3 voice task material transfers exact author-marked sections, never h
   const hidden=await preview(host,'voice');
   assert.doesNotMatch(hidden.executionInput.user,/Host-only note/);
   assert.equal(hidden.executionManifest.voiceTaskMaterial,undefined);
+});
+
+
+test('MCP exposes all supported immutable research reference controls, including non-duplicated v2',()=>{
+  const {TOOLS}=require('../functions/submarineExecutionToolSchemas');
+  const tool=TOOLS.find(t=>t.name==='submarine_variant_register');
+  const policy=tool.inputSchema.properties.packSnapshot.properties.researchCandidate.properties.referencePolicy;
+  assert.deepEqual(policy.enum,['creative_core_v1','creative_core_v2','creative_core_v3','full_frozen']);
+  assert.ok(!tool.inputSchema.properties.packSnapshot.properties.researchCandidate.required.includes('referencePolicy'),'omitted policy retains prior default');
 });
