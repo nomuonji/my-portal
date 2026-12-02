@@ -64,7 +64,7 @@ function position(c) {
 }
 function contextRow(c) {
   return {kind:'context',id:c.id,title:c.title,group:classifyContext(c),status:c.status||'active',
-    updatedAt:date(c.updatedAt),revision:c.revision??null,summary:text(c.summary,170),...position(c)};
+    updatedAt:date(c.updatedAt),revision:c.revision??null,summary:text(c.summary,170),stateBrief:text(c.currentState,180),decisionBrief:text(c.decisions,180),...position(c)};
 }
 function dojoRow(c) {
   const loop=c.loop||{};
@@ -85,13 +85,17 @@ function projectOverview(contexts,dojos,{coverage={},warnings=[],generatedAt=new
     groups:GROUPS.map(g=>({...g,items:rows.filter(r=>r.group===g.id)})),
     counts:{contexts:rows.filter(r=>r.kind==='context').length,dojos:rows.filter(r=>r.kind==='dojo').length,explicit:rows.filter(r=>r.explicit).length}};
 }
-async function getOverview() {
+async function getOverview({limitPerGroup=null}={}) {
   const [c,d]=await Promise.allSettled([require('./contextRegistry').list(),require('./explorationBaseStore').list({})]);
   const names=['contexts','dojos'];
   const results=[c,d];
-  return projectOverview(c.status==='fulfilled'?c.value.items||[]:[],d.status==='fulfilled'?d.value.items||[]:[],{
+  const overview = projectOverview(c.status==='fulfilled'?c.value.items||[]:[],d.status==='fulfilled'?d.value.items||[]:[],{
     coverage:Object.fromEntries(results.map((r,i)=>[names[i],r.status==='fulfilled'?'loaded':'unavailable'])),
     warnings:results.flatMap((r,i)=>r.status==='rejected'?[names[i]+' の正本を取得できませんでした']:[]),
   });
+  return limitPerGroup ? compactOverview(overview,limitPerGroup) : overview;
 }
-module.exports={projectOverview,getOverview,position};
+function compactOverview(overview,limit=4) {
+  return {...overview, note:overview.note+' 各領域は明示現在地と最新記録を優先。残りはContext/道場索引から取得。', groups:overview.groups.map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<limit||r.explicit)}))};
+}
+module.exports={projectOverview,getOverview,position,compactOverview};
