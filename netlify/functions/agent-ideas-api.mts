@@ -145,18 +145,7 @@ export default async (request: Request) => {
     const url = new URL(request.url);
     // The clipper credential grants POST submission only, never access to the
     // general authenticated API or the receipt/administration operations.
-    if (url.pathname === "/api/agent-ideas/learning-inbox") {
-      if (request.method !== "POST") return json({error:"Method not allowed"},405);
-      ensureFirebaseAdmin();
-      const key = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i,"");
-      if (!(await learningInbox.authorized(key))) return json({error:"Unauthorized"},401);
-      const body = await request.text();
-      if (Buffer.byteLength(body) > 150000) return json({error:"Payload too large"},413);
-      let post;
-      try { post = JSON.parse(body); } catch { return json({error:"Invalid JSON"},400); }
-      if (post?.ping === true) return json({ok:true,scope:"learning-inbox-submit"});
-      return json(await learningInbox.enqueue(post));
-    }
+    if (url.pathname === "/api/agent-ideas/learning-inbox") return json({error:"Learning handoff retired; use the current source research workflow."},410);
     const user = await requireFirebaseUser(request);
 
     if (request.method === "GET") {
@@ -507,8 +496,8 @@ export default async (request: Request) => {
       if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
       if (action === "chat_skill_relation_policy_publish") return json(await skillRelationPolicies.publish({policy:body.policy,expectedRevision:body.expectedRevision,changeReason:body.changeReason,benchmark:body.benchmark,confirm:body.confirm===true}));
       if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
-      if (action === "learning_inbox_set_key") return json(await learningInbox.setKey({key:body.key}));
-      if (action === "learning_inbox_receive") return json(await learningInbox.receive({id:body.id}));
+      // Legacy learning handoff write action retired.
+      // Legacy learning handoff write action retired.
       if (action === "context_event_create") return json(await contextRegistry.addEvent({contextId:body.contextId,kind:body.kind,summary:body.summary,detail:body.detail,source:body.source||"portal-ui",sourceUrl:body.sourceUrl,idempotencyKey:body.idempotencyKey,confirm:body.confirm===true}));
       if (action === "world_map_update") {
         return json(await worldMap.update({
