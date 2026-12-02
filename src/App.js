@@ -73,6 +73,7 @@ import Ogiri from './components/Ogiri';
 import SocialArchive from './components/SocialArchive';
 import PortalBoards from './components/PortalBoards';
 import WorldHome from './components/WorldHome';
+import GlobalOverview from './components/GlobalOverview';
 import ThinkingWorkspace from './components/ThinkingWorkspace';
 import Hobby from './components/Hobby';
 import FeatureRequests from './components/FeatureRequests';
@@ -171,6 +172,7 @@ function App() {
   const pageTitle = useMemo(() => {
     const path = location.pathname;
     if (path === '/') return 'ホーム';
+    if (path.startsWith('/imakoko')) return '全体イマココ';
     if (path.startsWith('/boards')) return 'ボード';
     if (path.startsWith('/dashboard')) return 'Agent HQ';
     if (path.startsWith('/thinking')) return '思考テーマ';
@@ -375,7 +377,7 @@ function App() {
   const navGroups = [
     {
       label: '入口',
-      items: [{ to: '/', label: 'ホーム', hint: '全体像 / 参照先 / Skills', icon: <HomeIcon /> }],
+      items: [{ to: '/', label: 'ホーム', hint: '全体像 / 参照先 / Skills', icon: <HomeIcon /> }, { to: '/imakoko', label: '全体イマココ', hint: '人生・事業・自己改善の現在地とブリーフ', icon: <ExplorationIcon /> }],
     },
     {
       label: '自分',
@@ -641,6 +643,7 @@ function App() {
                 <Route path="/jobs/*" element={<Navigate to="/submarines?sub=job-db" replace />} />
                 <Route path="/submarines" element={<Submarines />} />
                 <Route path="/consumer-models" element={<ConsumerModels />} />
+                <Route path="/imakoko" element={<GlobalOverview />} />
                 <Route path="/exploration" element={<ExplorationBases />} />
                 <Route path="/outputs" element={<Outputs />} />
                 <Route path="/prompts" element={<Prompts />} />
