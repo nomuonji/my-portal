@@ -425,8 +425,23 @@ function createStore(options = {}) {
       throw Error('Comparison cannot include caller-supplied bodies or another Pack');
     const c=input.comparison;
     const baseline=await get({versionId:c.baselineVersionId});
-    if(!baseline.snapshot||baseline.snapshot.comparison||baseline.submarineId!==input.submarineId||baseline.baseId!==input.baseId)
+    if(!baseline.snapshot||baseline.submarineId!==input.submarineId||baseline.baseId!==input.baseId)
       throw Error('Comparison requires an exact Pack baseline of the same ship and dojo');
+    // A narrow policy-only ablation on an immutable v3 research snapshot.
+    // A Skill-ablation baseline is allowed here because no Skill is changed.
+    // The original comparison remains reachable through its exact parent ID.
+    if(c.referencePolicy!==undefined){
+      if(Object.keys(c).some(k=>!['baselineVersionId','referencePolicy'].includes(k)))
+        throw Error('Reference policy comparison cannot change a Skill');
+      if(c.referencePolicy!=='creative_core_v4'||baseline.snapshot.researchCandidate?.referencePolicy!=='creative_core_v3'||baseline.snapshot.packs?.[0]?.id!=='viral-post-pack')
+        throw Error('Only frozen viral-post research v3 to v4 policy comparison is supported');
+      const snapshot=JSON.parse(JSON.stringify(baseline.snapshot));
+      snapshot.researchCandidate.referencePolicy=c.referencePolicy;
+      snapshot.comparison={baselineVersionId:baseline.id,baselineFingerprint:baseline.fingerprint,
+        from:'creative_core_v3',to:'creative_core_v4',operation:'reference_policy',contextPolicy:'baseline_bodies_resources_and_examples_frozen'};
+      return {body:baseline.body,modules:baseline.modules.map(m=>({...m})),snapshot};
+    }
+    if(baseline.snapshot.comparison)throw Error('Comparison requires an exact Pack baseline of the same ship and dojo');
     const id=slug(c.skillId,'comparison Skill ID');
     if(c.omit===true?c.versionNumber!==undefined:!Number.isInteger(c.versionNumber)||c.versionNumber<1)
       throw Error('Specify exactly one replacement version or explicit omit');
