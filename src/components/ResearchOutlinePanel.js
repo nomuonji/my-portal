@@ -10,7 +10,7 @@ function OutlineNode({node,active,selected,collapsed,toggle,select,disabled}){
   const current=node.id===active.id;
   const ancestor=active.path.slice(0,node.path.length).join(' > ')===node.path.join(' > ');
   return <Box>
-    <Stack direction="row" alignItems="start" spacing={.5} sx={{borderRadius:1,p:.5,backgroundColor:current?'action.selected':selected===node.id?'action.hover':'transparent',borderLeft:current?3:3,borderColor:current?'primary.main':'transparent'}}>
+    <Stack direction="row" alignItems="start" spacing={.5} sx={{borderRadius:1,p:.5,backgroundColor:current?'action.selected':selected===node.id?'action.hover':'transparent',borderLeft:3,borderColor:current?'primary.main':'transparent'}}>
       {hasChildren?<Button size="small" aria-label={(open?'折り畳む ':'展開する ')+node.id} aria-expanded={open} onClick={()=>toggle(node.id)} sx={{minWidth:28,p:.2}}>{open?<ExpandMore fontSize="small"/>:<ChevronRight fontSize="small"/>}</Button>:<Box sx={{width:28,flexShrink:0}}/>}
       <Button size="small" color="inherit" disabled={disabled} onClick={()=>select(node.id)} aria-current={current?'step':undefined} sx={{flex:1,justifyContent:'start',textAlign:'left',textTransform:'none',fontWeight:ancestor?750:400,lineHeight:1.55,whiteSpace:'normal',minWidth:0}}>
         {node.path.at(-1)} {node.label}
@@ -21,7 +21,7 @@ function OutlineNode({node,active,selected,collapsed,toggle,select,disabled}){
   </Box>;
 }
 export default function ResearchOutlinePanel({context,saving,disabled,onSave}){
-  const map=parseResearchOutline(context.currentState);
+  const map=parseResearchOutline(context?.currentState);
   const [collapsed,setCollapsed]=useState([]);
   const [selected,setSelected]=useState(null);
   const [draft,setDraft]=useState(null);
