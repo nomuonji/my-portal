@@ -7,9 +7,9 @@ const ROOTS=[
     {title:'The Annotated World',goal:'高品質な英語・思想教材の継続制作',ids:['sYc4YfteomqM7QC1qGNq']},
   ]},
   {id:'income',layer:'human',title:'Ⅱ. どう生活し、稼ぐか',branches:[
-    {title:'半オート錬金',ids:['alchemy-system'],dynamicPath:true},
+    {title:'半オート錬金',ids:['alchemy-system'],dynamicPath:true,children:[{title:'その他の利確経路',ids:['j1avs3oRotfqOehIEmVl','privacy-first-job-discovery']}]},
     {title:'SNS・YouTube事業',goal:'市場で通用する企画・作品の獲得',ids:['T90DNi0EPFTfk0PY3yXH','q0ySa5XOqGvywnNtjpmU']},
-    {title:'既存サイト事業・SEO',ids:['DwONQnyfc0R1mXrhg435','seo-source-ownership']},
+    {title:'既存サイト事業・SEO',children:[{title:'Free Consult',ids:['DwONQnyfc0R1mXrhg435','O5EZCpgamGBwFSCWGJ9f']},{title:'SEO品質・検索流入',ids:['seo-article-writing','seo-source-ownership','seo-competitive-case-corpus']}]},
     {title:'司法書士資格の取得',ids:['ugaUq3kFKfsfqchT5jZi']},
   ]},
   {id:'life',layer:'human',title:'Ⅲ. どう楽しく生き、面白い人になるか',branches:[
@@ -24,14 +24,18 @@ const ROOTS=[
     {title:'創作能力',children:[
       {title:'バズ投稿の品質向上',ids:['ZDwVrySLVx0PjlqdyxDK','viral-post-method-discovery'],dynamicPath:true},
       {title:'ユーモア',ids:['humor-craft']},
-      {title:'SNS企画・キャラクター',ids:['sns-account-concept-ideation','character-creation-studio']},
-      {title:'動画制作・企画',ids:['short-video-direction','youtube-scriptwriting']},
+      {title:'SNS企画',ids:['sns-account-concept-ideation']},
+      {title:'キャラクター制作',ids:['character-creation-studio']},
+      {title:'動画制作',ids:['short-video-direction']},
+      {title:'長尺YouTube企画',ids:['youtube-scriptwriting']},
       {title:'サイトデザイン',ids:['site-originality-studio']},
+      {title:'個別Skill・発想能力',children:[{title:'文体',ids:['specialist-human-web-voice']},{title:'発想',ids:['specialist-creative-thinking']},{title:'大衆文化',ids:['specialist-baka-culture-content-engine']},{title:'共感・反応の識別',ids:['specialist-idea-resonance-lab']},{title:'SNS文章化',ids:['specialist-text-native-social-copywriting']},{title:'狙わない発想',ids:['unaimed-ideation']}]},
     ]},
     {title:'市場理解・収益能力',children:[
       {title:'商品発掘',goal:'バズる × 売れる商材の発見',ids:['free-consult-catchy-products']},
       {title:'マネタイズ発想',ids:['monetization-ideation']},
       {title:'お宝キーワード',ids:['treasure-keyword-note']},
+      {title:'市場探索Skill',ids:['specialist-creative-market-discovery']},
     ]},
     {title:'自律実行・自己改善能力',children:[
       {title:'自己研鑽',goal:'改善効果の実証・自律実行の改善',ids:['W1Ezf9gmcFe7nwYePmd0']},
@@ -53,42 +57,80 @@ function currentChain(r,fullPath){
   }
   return nodes;
 }
+// A next-step record is not a formal activePath. Label its basis, never promote it
+// to a verified running state. Keep the whole canonical text in the detail view.
+function taskTitle(value) {
+  const s=String(value||'').trim().replace(/^(?:【[^】]+】\s*|(?:\d+[.)、]|[（(][a-zA-Z0-9]+[）)])\s*)/,'');
+  const parts=s.split(/[\r\n。]/).map(v=>v.trim()).filter(Boolean);
+  const first=parts.find(v=>! /^(?:チャット指示時のみ|定期実行なし|追加定期化なし|構造コード実装済み・候補CI合格|新研究\s|【復元アンカー】)/.test(v))||parts[0]||s;
+  return clean(first,55);
+}
+function recordedPosition(r) {
+  if(!r)return {title:'現在地の記録なし',note:'要確認',children:[]};
+  if(r.explicit)return currentChain(r,false)[0];
+  if(r.status==='paused')return {title:taskTitle(r.next)||'保留中',record:r,note:'保留・最終記録',children:[]};
+  if(r.next)return {title:taskTitle(r.next),record:r,current:true,basis:'次の課題',children:[]};
+  if(r.kind==='dojo')return {title:taskTitle(r.goal)||'研究課題の記録なし',record:r,note:'実証課題・進捗未記録',children:[]};
+  if(r.stateBrief&&!r.stateBrief.startsWith('{')&&!r.stateBrief.startsWith('['))return {title:taskTitle(r.stateBrief),record:r,note:'最終記録・現在地要確認',children:[]};
+  return {title:'現在地の記録なし',record:r,note:'要確認',children:[]};
+}
+function shortRecordTitle(r){
+  return clean(String(r.title||r.id).split(/｜| — /)[0],36);
+}
 function buildPurposeTree(data){
   const all=(data?.groups||[]).flatMap(g=>g.items||[]);
   const byId=new Map(all.map(r=>[r.id,r]));
   const used=new Set();
+  const shown=new Set();
   function node(spec){
     const records=(spec.ids||[]).map(id=>byId.get(id)).filter(Boolean);
     records.forEach(r=>used.add(ref(r)));
     const children=(spec.children||[]).map(node);
-    for(const r of records){
-      if(r.explicit)children.push(...currentChain(r,spec.dynamicPath));
-    }
-    // Secondary records stay reachable in the record details, but are not a second activity branch.
+    const explicit=records.filter(r=>r.explicit);
     const main=records[0];
-    if(spec.goal&&!records.some(r=>r.explicit))children.push({title:spec.goal,record:main,note:'目標',children:[]});
-    return {title:spec.title,record:main,related:records.slice(1),note:spec.note||(!main&&!children.length?'記録未取得':undefined),children};
+    // Prefer the actual current path over a less recent run of the same activity.
+    if(explicit.length) {
+      const paths=explicit.flatMap(r=>{shown.add(ref(r));return currentChain(r,spec.dynamicPath);});
+      children.unshift(...paths);
+    } else if(main) {
+      const p=recordedPosition(main);shown.add(ref(main));
+      children.push(...(spec.goal?[{title:spec.goal,record:main,children:[p]}]:[p]));
+    } else if(spec.goal) {
+      children.push({title:spec.goal,children:[recordedPosition(null)]});
+    } else if(!children.length&&!spec.note) {
+      children.push(recordedPosition(null));
+    }
+    // Keep each distinct dojo's current/next question visible even when grouped
+    // with a Context. A context-only duplicate stays accessible as a related record.
+    for(const r of records.slice(1).filter(r=>!r.explicit&&r.kind==='dojo')){
+      if(explicit.length&&r.id==='viral-post-method-discovery'){shown.add(ref(r));continue;} // same activity; formal path wins
+      children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
+    }
+    return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
   }
   const roots=ROOTS.map(r=>({...r,children:r.branches.map(node)}));
-  // Any new explicitly recorded position must appear even if not in the curated taxonomy.
-  for(const r of all.filter(r=>r.explicit&&!used.has(ref(r)))){
+  for(const r of all.filter(r=>!used.has(ref(r))&&(r.explicit||r.kind==='dojo'))){
     const root=roots.find(x=>x.id===r.group)||roots[3];
-    root.children.push({title:clean(r.title,70),record:r,children:currentChain(r,false)});
-    used.add(ref(r));
+    root.children.push({title:shortRecordTitle(r),record:r,children:r.explicit?currentChain(r,false):[recordedPosition(r)]});
+    used.add(ref(r));shown.add(ref(r));
   }
   const other=all.filter(r=>!used.has(ref(r)));
-  return {roots,other};
+  // Supplementary Contexts include stale and reference-only records. Preserve all
+  // their next steps without crowding the primary activity tree.
+  const supplemental=all.filter(r=>!shown.has(ref(r)));
+  const additional=(data?.groups||[]).map(g=>({id:g.id,title:g.title,layer:g.layer,children:supplemental.filter(r=>r.group===g.id).map(r=>({title:clean(r.title,70),record:r,children:[recordedPosition(r)]}))})).filter(g=>g.children.length);
+  return {roots,other,additional,covered:shown.size,supplementalCount:supplemental.length};
 }
 function treeText(tree,generatedAt){
   const lines=['# 全体イマココ',String(generatedAt||'')];
   function walk(children,prefix){
     children.forEach((n,i)=>{
       const last=i===children.length-1;
-      lines.push(prefix+(last?'└ ':'├ ')+n.title+(n.current?' ← イマココ':n.note?' — '+n.note:''));
+      lines.push(prefix+(last?'└ ':'├ ')+n.title+(n.current?' ← イマココ'+(n.basis?'（'+n.basis+'）':''):n.note?' — '+n.note:''));
       walk(n.children||[],prefix+(last?'　 ':'│ '));
     });
   }
-  tree.roots.forEach(r=>{lines.push('',r.title);walk(r.children,'');});
+  [...tree.roots,...(tree.additional||[])].forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
-export {buildPurposeTree,treeText};
+export {buildPurposeTree,treeText,recordedPosition};
