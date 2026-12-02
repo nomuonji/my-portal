@@ -56,11 +56,12 @@ function legacyDoc(space) {
  };
 }
 // A one-time, idempotent COPY into the new collection. Legacy material stays untouched.
-async function migrateLegacy() {
+async function migrateLegacy({knownIds}={}) {
  const snap=await db().collection('spaces').where('themeOwner','==','assistant').limit(250).get();
  const eligible=snap.docs.filter(d=>d.data().themeOwner==='assistant' && d.data().status!=='archived');
+ const missing=eligible.filter(doc=>!knownIds||!knownIds.has('legacy-'+doc.id));
  let imported=0;
- for(const doc of eligible){
+ for(const doc of missing){
    const ref=db().collection(CONTEXTS).doc('legacy-'+doc.id);
    await db().runTransaction(async tx=>{
      const old=await tx.get(ref);
@@ -70,11 +71,13 @@ async function migrateLegacy() {
      imported+=1;
    });
  }
- return {eligible:eligible.length,imported};
+ return {eligible:eligible.length,checked:missing.length,imported};
 }
 async function list(input={}) {
- await migrateLegacy();
- const docs=await db().collection(CONTEXTS).limit(250).get();
+ let docs=await db().collection(CONTEXTS).limit(250).get();
+ const migration=await migrateLegacy({knownIds:new Set(docs.docs.map(d=>d.id))});
+ // Refetch even if a concurrent importer won the transaction.
+ if(migration.checked>0)docs=await db().collection(CONTEXTS).limit(250).get();
  const projectId=txt(input.projectId,140),domain=txt(input.domain,100);
  const items=docs.docs.map(serialize).filter(x=>(!projectId||x.projectIds.includes(projectId)) &&
  (!domain||x.domains.includes(domain)) && (input.includeArchived===true||x.status!=='archived'))
