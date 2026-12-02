@@ -91,4 +91,4 @@ function treeText(tree,generatedAt){
   tree.roots.forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
-module.exports={buildPurposeTree,treeText};
+export {buildPurposeTree,treeText};
