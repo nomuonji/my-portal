@@ -33,7 +33,7 @@ function parseResearchOutline(value){
   const positions={}, fields={};
   for(let i=card+1;i<stop;i++){
     const m=lines[i].match(/^(activePath)\s*=\s*(.*)$/)||lines[i].match(/^(sectionGoal|exitEvidence|evidence|next|parked|boundary)[：:]\s*(.*)$/);
-    if(!m)continue;
+    if(!m){if(lines[i].trim())return invalid('現在地カードは各項目を1行で記載してください。');continue;}
     if(Object.prototype.hasOwnProperty.call(positions,m[1]))return invalid('現在地カードに重複する項目があります。');
     positions[m[1]]=i;fields[m[1]]=m[2];
   }
@@ -54,6 +54,7 @@ function updateResearchCard(context,targetId,patch){
   for(const key of ['sectionGoal','exitEvidence','evidence','next','parked']){
     if(Object.prototype.hasOwnProperty.call(patch,key))next[key]=singleLine(patch[key]);
   }
+  if(moving&&!['sectionGoal','exitEvidence','next'].every(k=>Object.prototype.hasOwnProperty.call(patch,k)))throw Error('移動先の到達目標・完了条件・次の操作を明示してください。');
   if(!next.sectionGoal||!next.exitEvidence||!next.next)throw Error('到達目標・完了条件・次の操作を入力してください。');
   if(moving){
     const reason=singleLine(patch.reason);
@@ -62,6 +63,9 @@ function updateResearchCard(context,targetId,patch){
     const old=map.fields;
     const saved=singleLine('保留した前セクション '+old.activePath+'｜移動理由：'+reason+'｜目標：'+old.sectionGoal+'｜完了条件：'+old.exitEvidence+'｜証拠：'+old.evidence+'｜次：'+old.next+'｜旧Context次：'+(context.nextActions||''));
     next.parked=[old.parked,next.parked===old.parked?'':next.parked,saved].filter(Boolean).join(' ／ ');
+  }else if(context.nextActions&&singleLine(context.nextActions)!==map.fields.next&&singleLine(context.nextActions)!==next.next){
+    const saved='更新前のContext次（再確認用）：'+singleLine(context.nextActions);
+    if(!next.parked.includes(saved))next.parked=[next.parked,saved].filter(Boolean).join(' ／ ');
   }
   const lines=[...map.lines];
   for(const n of map.nodes)lines[n.line]=lines[n.line].replace(/\s*\[(?:★現在の研究セクション|現在の中間目標)\]/g,'');
