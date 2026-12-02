@@ -19,15 +19,20 @@ function assessAlchemy(x, now) {
   if (!money(x.costCapMinor) || !money(x.conservativeRewardMinor) || !x.currency) need.push("bound_cost_and_reward_in_same_currency");
   else if (x.conservativeRewardMinor <= x.costCapMinor) bad.push("no_positive_conservative_margin");
   if (x.confirmation || x.receipt) {
+    // Reconcile actual receipts even when the original estimate was unprofitable.
+    const preflightBad = bad.filter(v => v !== "no_positive_conservative_margin");
+    bad.length = 0; bad.push(...preflightBad);
+    const preflightNeed = need.filter(v => !["verify_terms","verify_buyer_or_funded_reward","verify_production_asset","verify_delivery_and_payment_route","bound_cost_and_reward_in_same_currency"].includes(v));
+    need.length = 0; need.push(...preflightNeed);
     if (!evidence(x.confirmation) || !evidence(x.submission)) bad.push("missing_confirmation_or_submission_evidence");
     if (!evidence(x.recipient) || !evidence(x.permission)) bad.push("missing_authorized_recipient_or_permission");
     if (x.receipt) {
       const r=x.receipt;
-      if (!evidence(r) || !evidence(r.costEvidence) || !r.transactionId || r.ownerMatched !== true || r.currency !== x.currency || !money(r.receivedMinor) || !money(r.costMinor) || !money(r.feeMinor) || !money(r.costMinor+r.feeMinor)) bad.push("unreconciled_receipt");
+      if (!evidence(r) || !evidence(r.costEvidence) || typeof r.transactionId !== "string" || !r.transactionId.trim() || r.final !== true || r.ownerMatched !== true || r.currency !== x.currency || !money(r.receivedMinor) || !money(r.costMinor) || !money(r.feeMinor) || !money(r.costMinor+r.feeMinor)) bad.push("unreconciled_receipt");
       if (Array.isArray(x.otherTransactionIds) && x.otherTransactionIds.includes(r.transactionId)) bad.push("duplicate_transaction");
       if (bad.length || need.length) return {id:x.id,stage:"reconciliation_blocked",action:"resolve_evidence",blockers:[...bad,...need],netMinor:null};
       const net=r.receivedMinor-r.costMinor-r.feeMinor;
-      return {id:x.id,stage:net>0?"profit_received":"nonpositive_received",action:"record_verified_receipt",blockers:[],netMinor:net,currency:r.currency};
+      return {id:x.id,stage:net>0?(x.kind==="token"?"token_received":"profit_received"):"nonpositive_received",action:"record_verified_receipt",blockers:[],netMinor:net,currency:r.currency};
     }
     if (!bad.length && !need.length) return {id:x.id,stage:"reward_confirmed",action:"reconcile_receipt",blockers:[],netMinor:null};
   }
@@ -40,7 +45,7 @@ function assessAlchemy(x, now) {
 function tests() {
  const e={verified:true,ref:"test:fixture"}, now=Date.parse("2026-12-02T00:00:00Z");
  const x={id:"fixture",kind:"cash",terms:e,demand:e,asset:e,route:e,recipient:e,permission:e,currency:"JPY",costCapMinor:100,conservativeRewardMinor:300,deadline:"2026-12-03T00:00:00Z"};
- const receipt={...e,transactionId:"fixture-tx",ownerMatched:true,currency:"JPY",receivedMinor:300,costMinor:100,feeMinor:20,costEvidence:e};
+ const receipt={...e,transactionId:"fixture-tx",final:true,ownerMatched:true,currency:"JPY",receivedMinor:300,costMinor:100,feeMinor:20,costEvidence:e};
  const cases=[
  ["ready",x,"ready_for_preparation",null],
  ["unverified permission",{...x,permission:{verified:false,ref:"fake"}},"research_or_approval",null],
@@ -58,6 +63,9 @@ function tests() {
  ["wrong currency",{...x,submission:e,confirmation:e,receipt:{...receipt,currency:"USD"}},"reconciliation_blocked",null],
  ["duplicate",{...x,submission:e,confirmation:e,receipt,otherTransactionIds:["fixture-tx"]},"reconciliation_blocked",null],
  ["negative actual",{...x,submission:e,confirmation:e,receipt:{...receipt,costMinor:500}},"nonpositive_received",-220],
+ ["reconcile loss despite negative estimate",{...x,costCapMinor:500,submission:e,confirmation:e,receipt:{...receipt,costMinor:500}},"nonpositive_received",-220],
+ ["partial receipt",{...x,submission:e,confirmation:e,receipt:{...receipt,final:false}},"reconciliation_blocked",null],
+ ["token not fiat",{...x,kind:"token",currency:"USDC",submission:e,confirmation:e,receipt:{...receipt,currency:"USDC"}},"token_received",180],
  ["missing cost proof",{...x,submission:e,confirmation:e,receipt:{...receipt,costEvidence:null}},"reconciliation_blocked",null],
  ["fake received before submission",{...x,confirmation:e,receipt},"reconciliation_blocked",null]
  ];
