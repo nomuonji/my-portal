@@ -2,5 +2,5 @@
   "protocol": "siwc-codespace-v1",
   "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "inspect-ssh-interruption-46812087926-no-inference-20261202"
+  "requestId": "observe-existing-guard-no-inference-20261202-pr267"
 }
