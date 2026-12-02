@@ -34,7 +34,7 @@ function TreeLines({nodes,open,prefix=''}) {
         <Box sx={{display:'flex',alignItems:'baseline',gap:0,minWidth:0}}>
           <Box component="span" aria-hidden sx={{whiteSpace:'pre',fontFamily:'monospace',color:'text.disabled',flexShrink:0,fontSize:13}}>{prefix+(last?'└─ ':'├─ ')}</Box>
           <Box component={n.record?'button':'span'} type={n.record?'button':undefined} onClick={n.record?()=>open(n.record,n.related):undefined} sx={{minWidth:0,border:0,p:0,background:'transparent',textAlign:'left',font:'inherit',fontSize:{xs:13,md:14},lineHeight:1.7,cursor:n.record?'pointer':'default',color:n.current?'warning.main':'text.primary',fontWeight:n.current?750:500,overflowWrap:'anywhere','&:hover':n.record?{textDecoration:'underline'}:{}}}>
-            {n.title}{n.current&&' ← イマココ'}{n.note&&<Box component="span" sx={{color:'text.secondary',fontSize:11,fontWeight:400}}> — {n.note}</Box>}
+            {n.title}{n.current&&' ← イマココ'}{n.current&&n.basis&&<Box component="span" sx={{fontWeight:400,fontSize:11,color:'text.secondary'}}>（{n.basis}）</Box>}{n.note&&<Box component="span" sx={{color:'text.secondary',fontSize:11,fontWeight:400}}> — {n.note}</Box>}
           </Box>
         </Box>
         {!!n.children?.length&&<TreeLines nodes={n.children} open={open} prefix={prefix+(last?'   ':'│  ')}/>}
@@ -44,7 +44,7 @@ function TreeLines({nodes,open,prefix=''}) {
 }
 export default function GlobalOverview() {
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
-  const [mode,setMode]=useState('all'),[query,setQuery]=useState(''),[showRecords,setShowRecords]=useState(false),[searchOpen,setSearchOpen]=useState(false);
+  const [mode,setMode]=useState('all'),[query,setQuery]=useState(''),[showRecords,setShowRecords]=useState(true),[searchOpen,setSearchOpen]=useState(false);
   const [selected,setSelected]=useState(null),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState('');
   const [copyMessage,setCopyMessage]=useState('');
   const [related,setRelated]=useState([]);
@@ -57,6 +57,7 @@ export default function GlobalOverview() {
   useEffect(()=>{reload();},[reload]);
   const tree=useMemo(()=>buildPurposeTree(data),[data]);
   const roots=tree.roots.filter(r=>mode==='all'||r.layer===mode);
+  const additional=tree.additional.filter(r=>mode==='all'||r.layer===mode);
   const searchResults=useMemo(()=>{
     const q=query.trim().toLowerCase();
     return q?(data?.groups||[]).flatMap(g=>g.items||[]).filter(r=>JSON.stringify(r).toLowerCase().includes(q)):[];
@@ -69,7 +70,7 @@ export default function GlobalOverview() {
     }catch(e){setDetailError(e.message);}
   };
   const copy=async(full=false)=>{
-    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):treeText({...tree,roots},data.generatedAt));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
+    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):treeText({...tree,roots,additional},data.generatedAt));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
     catch(e){setCopyMessage('コピーできませんでした。ブラウザのクリップボード権限を確認してください。');}
   };
   const raw=detail&&selected&&detail.key===key(selected)?detail.raw:null;
@@ -107,11 +108,11 @@ export default function GlobalOverview() {
         </Box>
         <Divider sx={{mt:.5,mb:.75}}/>
         <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-          <Typography variant="caption" color="text.secondary">← イマココは正本の明示的な現在地。その他は目的・関連活動。</Typography>
+          <Typography variant="caption" color="text.secondary">← イマココ：正式な現在地／記録上の次の課題。実行中を意味しない。</Typography>
           <Button size="small" onClick={()=>copy(true)} disabled={loading} sx={{fontSize:11,color:'text.secondary'}}>ブリーフ</Button>
-          <Button size="small" onClick={()=>setShowRecords(v=>!v)} sx={{flexShrink:0,fontSize:11,color:'text.secondary'}}>{showRecords?'閉じる':'その他の記録 '+tree.other.length+'件'}</Button>
+          <Button size="small" onClick={()=>setShowRecords(v=>!v)} sx={{flexShrink:0,fontSize:11,color:'text.secondary'}}>{showRecords?'関連Contextを折り畳む':'関連Contextを表示'}</Button>
         </Stack>
-        {showRecords&&tree.other.map(r=><Button key={key(r)} onClick={()=>open(r)} sx={{display:'block',textAlign:'left',textTransform:'none',color:'text.primary'}}>{r.title}</Button>)}
+        {showRecords&&additional.length>0&&<Box sx={{mt:2}}><Typography variant="subtitle1" fontWeight={850} sx={{mb:1}}>関連Contextの最終記録・次の課題</Typography><Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',lg:'minmax(0,1fr) minmax(0,1fr)'},gap:2}}>{additional.map(g=><Box key={g.id} sx={{minWidth:0}}><Typography variant="subtitle2" fontWeight={750} color="text.secondary">{g.title}</Typography><TreeLines nodes={g.children} open={open}/></Box>)}</Box></Box>}
       </>}
     </>}
     <Dialog open={Boolean(selected)} onClose={()=>setSelected(null)} maxWidth="md" fullWidth>
