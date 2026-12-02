@@ -65,3 +65,37 @@ test('historical composite Intelligence becomes an immutable Skill Pack view wit
   assert.deepEqual(Object.keys(LEGACY_PACKS).sort(),
     ['marketing-creative-cognition','monetization-intelligence','video-production-intelligence','youtube-view-growth-intelligence'].sort());
 });
+
+
+test('legacy Pack release lookup distinguishes no release from an unavailable current registry',async()=>{
+  const Module=require('node:module');
+  const bridge=require('../functions/intelligenceSkillBridge');
+  const original=Module._load;
+  let old=[],current=[],failure=false;
+  Module._load=function(request,parent,isMain){
+    if(request==='./explorationBaseStore'&&parent?.filename?.endsWith('intelligenceSkillBridge.js'))return {
+      trainersOf:async ({kind})=>{
+        if(kind==='intelligence_pack')return old;
+        if(failure)throw Error('release lookup unavailable');
+        return current;
+      },
+    };
+    return original.call(this,request,parent,isMain);
+  };
+  try{
+    const id='monetization-intelligence';
+    assert.equal((await bridge.resolvedVersionForPack(id)).versionNumber,null);
+    old=[{baseId:'old',releasedVersion:4}];
+    assert.equal((await bridge.resolvedVersionForPack(id)).versionNumber,4);
+    old=[];
+    current=[{baseId:'current',releasedVersion:6}];
+    assert.equal((await bridge.resolvedVersionForPack(id)).versionNumber,6);
+    old=[{baseId:'old',releasedVersion:4}];
+    await assert.rejects(()=>bridge.resolvedVersionForPack(id),/Conflicting/);
+    old=[];
+    failure=true;
+    await assert.rejects(()=>bridge.resolvedVersionForPack(id),/release lookup unavailable/);
+    old=[{baseId:'old',releasedVersion:4}];
+    await assert.rejects(()=>bridge.resolvedVersionForPack(id),/release lookup unavailable/);
+  }finally{Module._load=original;}
+});
