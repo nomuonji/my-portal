@@ -29,6 +29,9 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Test lifecycle state reconciliation without API calls
+        shell: bash
+        run: bash .siwc/lifecycle.sh --self-test
       - name: Verify target and explicit free-only authorization
         id: preflight
         env:
@@ -67,16 +70,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$MODE" == "probe" || "$MODE" == "drain" || "$MODE" == "recover-reviewed-prepare" ]]
-          state="$(gh api "user/codespaces/$SPACE" --jq .state)"
-          if [[ "$state" == "Shutdown" ]]; then
-            gh api -X POST "user/codespaces/$SPACE/start" --silent
-          fi
-          for i in {1..30}; do
-            state="$(gh api "user/codespaces/$SPACE" --jq .state)"
-            [[ "$state" == "Available" ]] && break
-            sleep 4
-          done
-          [[ "$state" == "Available" ]] || { echo "::error::Codespace did not become available"; exit 1; }
+          source .siwc/lifecycle.sh
+          siwc_start_and_wait
           echo "CODESPACE AVAILABLE"
           # An ephemeral key pair, never the owner's existing SSH key.
           keydir="$(mktemp -d "$RUNNER_TEMP/siwc-ssh.XXXXXX")"
@@ -134,16 +129,10 @@ jobs:
         timeout-minutes: 3
         run: |
           set -euo pipefail
-          state="$(gh api "user/codespaces/$SPACE" --jq .state)"
-          if [[ "$state" != "Shutdown" && "$state" != "ShuttingDown" ]]; then
-            gh api -X POST "user/codespaces/$SPACE/stop" --silent
-          fi
-          for i in {1..24}; do
-            state="$(gh api "user/codespaces/$SPACE" --jq .state)"
-            if [[ "$state" == "Shutdown" ]]; then echo "verified_shutdown=true" >> "$GITHUB_OUTPUT"; echo "CODESPACE SHUTDOWN VERIFIED"; exit 0; fi
-            sleep 5
-          done
-          echo "::error::Shutdown not confirmed; check Codespaces UI"; exit 1
+          source .siwc/lifecycle.sh
+          siwc_stop_and_wait
+          echo "verified_shutdown=true" >> "$GITHUB_OUTPUT"
+          echo "CODESPACE SHUTDOWN VERIFIED"
       - name: Publish bounded lifecycle receipt
         if: ${{ always() }}
         env:
