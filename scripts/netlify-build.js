@@ -13,6 +13,10 @@ function run(command, args, { shell = false } = {}) {
   if (result.status !== 0) process.exit(result.status || 1);
 }
 
+if (process.env.MY_PORTAL_DIRECT_DRAFT === '1' && (process.env.CONTEXT !== 'deploy-preview' || process.env.TURSO_MIGRATE_ON_BUILD === '1')) {
+  throw new Error('Direct draft requires deploy-preview context and no enabled Turso migration');
+}
+
 if (process.env.TURSO_MIGRATE_ON_BUILD === '1') {
   console.log('[turso] TURSO_MIGRATE_ON_BUILD=1: migrating Firestore to Turso before build.');
   run(process.execPath, ['scripts/migrate-firestore-to-turso.js', '--apply']);
