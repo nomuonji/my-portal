@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
+  "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "owner-reviewed-ssh-46812087926-archive-no-inference-20261202"
+  "requestId": "imakoko-voice-v28-v30-20261202-1c9efaf4"
 }
