@@ -725,6 +725,40 @@ if guard.exists() or guard.is_symlink():
         # local plan parsing before validation/reservation have been verified.
         guard.rename(input_archive)
         print('OWNER REVIEWED INPUT GUARD ARCHIVED')
+    # Existing owner authorization (2026-12-01): recover only a verified
+    # controller input mistake before inference, never provider/auth/usage limits.
+    # Actions 46799037118: missing plan ID confirmed in failed queue
+    # 50b2k1PgTj86gs57XpQa; ledger 485 unchanged, zero unharvested, shutdown.
+    # No-inference probe 46808850146 verified clean journal state and shutdown.
+    # PR #261 deployed: reject missing plan references before queue creation.
+    # Keep the failed request and archive only this matching guard.
+    elif datetime.fromisoformat('2026-12-02T02:58:34.181691+00:00')<=stamp<=datetime.fromisoformat('2026-12-02T02:59:05.012000+00:00'):
+        input_archive=root/'siwc-drain.guard.reviewed-missing-plan-46799037118'
+        if input_archive.exists() or input_archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
+        source=(root/'runner.mjs').read_text(encoding='utf-8')
+        def verified_plan_lookup_before_reservation(source):
+            try:
+                batch=source.index('async function batch(session,model,dir,rl,portalKey,job=null){')
+                plan_id=source.index('const planId=job?.planId??PLAN_ID;',batch)
+                lookup=source.index("const m=await portal('agent_memory_get',{id:planId});",plan_id)
+                validate=source.index('  validatePlan(plan);',lookup)
+                reserve=source.index("await portal('submarine_execution_prepare'",validate)
+            except ValueError:
+                return False
+            prefix=source[batch:validate]
+            return batch<plan_id<lookup<validate<reserve and prefix.count("await portal('agent_memory_get'")==1 and not any(token in prefix for token in ("submarine_execution_prepare","generate(","ensureSession(","catalog(","submarine_execution_record"))
+        # Check the actual installed program, not an error message alone.
+        if not verified_plan_lookup_before_reservation(source):
+            raise SystemExit('SIWC PAUSED: missing-plan pre-inference boundary not verified')
+        # A changed prefix with an inference call or a reservation before the
+        # lookup must fail closed; test the actual verifier before touching guard.
+        lookup_anchor="const m=await portal('agent_memory_get',{id:planId});"
+        for forbidden in ("await generate(session,model,system,user);","await portal('submarine_execution_prepare',{});","await ensureSession(session);"):
+            if verified_plan_lookup_before_reservation(source.replace(lookup_anchor,forbidden+"\n"+lookup_anchor,1)):
+                raise SystemExit('SIWC PAUSED: recovery verifier regression')
+        guard.rename(input_archive)
+        print('OWNER REVIEWED INPUT GUARD ARCHIVED')
     else:
         print('UNRELATED GUARD RETAINED')
 else:
