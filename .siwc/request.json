@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "probe",
+  "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "reviewed-input-recovery-46799037118-20261202"
+  "requestId": "dojo-20261202-stage-request-contrast-v1"
 }
