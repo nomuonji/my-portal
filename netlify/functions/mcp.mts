@@ -583,7 +583,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
   await ensureAgentData();
-  if (name === "world_map_get") return structured(args?.detail === "overview" ? await worldMap.getOverview() : args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
+  if (name === "world_map_get") return structured(args?.detail === "overview" ? await worldMap.getOverview({limitPerGroup:4}) : args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
   if (name === "portal_workspace_open") {
     // Reuse the existing globally registered MCP tool for the Skill Dojo UI.
     // ChatGPT may cache tools/list across a plugin connection, even as the
