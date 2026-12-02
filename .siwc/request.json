@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-20261202-voice28-preserve-fixed-drafts-v1"
+  "requestId": "review-input-incident-46799037118-no-inference-20261202"
 }
