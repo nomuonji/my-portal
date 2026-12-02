@@ -23,7 +23,7 @@ function brief(groups,data) {
         '  '+label(r)+': '+(r.pathLabels?.join(' > ')||r.current||r.activePath||'未記録'),
         r.goal&&'  目的: '+r.goal,r.next&&'  次: '+r.next,r.exit&&'  完了条件（要正本照合）: '+r.exit,
         r.kind==='dojo'&&'  版: '+(r.version??'不明')+' / 本人合格: '+(r.metrics?.rated>0&&r.metrics.pass!=null?r.metrics.pass+'/'+r.metrics.rated:'未評価')+' / 直近: '+recent(r.metrics),
-        r.summary&&'  概要: '+r.summary].filter(Boolean).join('\n'))])].join('\n');
+        r.summary&&'  概要: '+r.summary, !r.explicit&&r.stateBrief&&'  状態記録（抜粋）: '+r.stateBrief, r.decisionBrief&&'  既決事項（抜粋）: '+r.decisionBrief].filter(Boolean).join('\n'))])].join('\n');
 }
 export default function GlobalOverview() {
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
@@ -99,7 +99,7 @@ export default function GlobalOverview() {
               </Stack>
               {r.explicit?<Typography variant="body2" sx={{color:'warning.main',fontWeight:650,mt:.4,overflowWrap:'anywhere'}}>← イマココ：{r.current||r.activePath}</Typography>:<Typography variant="caption" color="text.secondary">{label(r)}</Typography>}
               {r.pathLabels?.length>1&&<Typography variant="caption" color="text.secondary" display="block" sx={{overflowWrap:'anywhere'}}>{r.pathLabels.slice(0,-1).join(' › ')}</Typography>}
-              {(r.next||r.summary)&&<Typography variant="body2" color="text.secondary" sx={{mt:.4,overflowWrap:'anywhere',display:'-webkit-box',WebkitLineClamp:3,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{r.next?'次：'+r.next:r.summary}</Typography>}
+              {(r.next||r.stateBrief||r.summary)&&<Typography variant="body2" color="text.secondary" sx={{mt:.4,overflowWrap:'anywhere',display:'-webkit-box',WebkitLineClamp:3,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{r.next?'次：'+r.next:r.stateBrief||r.summary}</Typography>}
               {r.kind==='dojo'&&<Typography variant="caption" display="block" sx={{mt:.4}}>v{r.version??'不明'} · 合格 {r.metrics?.rated>0&&r.metrics.pass!=null?r.metrics.pass+'/'+r.metrics.rated:'未評価'} · 直近 {recent(r.metrics)}{r.metrics?.awaiting>0?' · 評価待ち '+r.metrics.awaiting:''}</Typography>}
               <Stack direction="row" justifyContent="space-between" alignItems="center" gap={.5}><Typography variant="caption" color="text.secondary">{formatDate(r.updatedAt)} 更新{r.status==='paused'?' · 保留':''}</Typography><Button size="small" onClick={()=>open(r)} endIcon={<ArrowForward fontSize="inherit"/>}>正本</Button></Stack>
             </Box>)}
