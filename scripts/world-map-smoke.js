@@ -164,11 +164,25 @@ try {
     await assert.rejects(()=>contexts.save({id:legacy.context.id,expectedRevision:revision,confirm:true,context:{title:'Invalid stale update',domains:['seo']}}),/revision conflict/);
     await contexts.addEvent({contextId:legacy.context.id,kind:'decision',summary:'Respect project boundaries',confirm:true,idempotencyKey:'confirmed-decision-1'});
     await contexts.addEvent({contextId:legacy.context.id,kind:'decision',summary:'Respect project boundaries',confirm:true,idempotencyKey:'confirmed-decision-1'});
+    documentReads.length=0;collectionReads.length=0;
     const continuity=await contexts.get({id:legacy.context.id});
+    assert.ok(!collectionReads.includes('spaces'),'existing Context must not rerun legacy migration');
+    assert.ok(!collectionReads.includes('projects'),'linked projects fetched by ID, not full scan');
+    assert.deepEqual(continuity.linkedProjects,[{id:'site-operations',name:'Site Operations'}]);
     assert.equal(continuity.history.length,3);
     assert.ok(continuity.history.some(x=>x.kind==='decision'));
     assert.ok(continuity.history.some(x=>x.kind==='correction'));
+    documentReads.length=0;collectionReads.length=0;
     assert.equal((await contexts.list({domain:'seo'})).count,1);
+    assert.deepEqual(documentReads,[],'existing legacy Contexts must not incur transaction reads in list');
+    assert.deepEqual(collectionReads,['contexts','spaces'],'reuse the Context snapshot when no import is needed');
+    const modern=await contexts.save({id:'modern-fixture',expectedRevision:0,confirm:true,context:{title:'Modern Context',domains:['test'],projectIds:['site-operations']}});
+    await contexts.addEvent({contextId:modern.context.id,kind:'finding',summary:'modern evidence',confirm:true,idempotencyKey:'modern-test'});
+    documentReads.length=0;collectionReads.length=0;
+    const modernDetail=await contexts.get({id:modern.context.id});
+    assert.equal(modernDetail.history.length,1);
+    assert.deepEqual(collectionReads,['contextEvents'],'nonlegacy detail never reads legacy collections, spaces or unrelated projects');
+    assert.deepEqual(documentReads,['contexts/modern-fixture','projects/site-operations']);
     assert.equal(before.routes.some(r => r.id === 'site-seo'), true);
 
     await assert.rejects(() => world.update({ expectedRevision:0, routes:[] }), /confirm/);
@@ -214,6 +228,12 @@ try {
     assert.match(mcp,/world_map_get/);
     const server=fs.readFileSync(path.join(__dirname,'../netlify/functions/agent-ideas-api.mts'),'utf8');
     assert.match(server,/agentGuide: body.agentGuide/);
+    assert.match(server,/learning-inbox.*410/);
+    assert.doesNotMatch(server,/learningInbox\.(enqueue|receive|setKey)\(/);
+    assert.doesNotMatch(mcp,/learning_inbox_receive/);
+    const memoryPanel=fs.readFileSync(path.join(__dirname,'../src/components/AgentMemoryPanel.js'),'utf8');
+    assert.doesNotMatch(memoryPanel,/learning_inbox_(receive|set_key)/);
+    assert.match(memoryPanel,/useState\('memories'\)/);
     assert.match(home, /show\('skills'\)/);
     assert.match(home, /show\('contexts'\)/);
     const contextPanel=fs.readFileSync(path.join(__dirname,'../src/components/ContextPanel.js'),'utf8');

@@ -1,0 +1,59 @@
+name: Netlify direct deployment (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Draft verification or approved production cutover
+        type: choice
+        options: [draft, production]
+        default: draft
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: my-portal-direct-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check credentials and release gate
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_DIRECT_PRODUCTION_READY: ${{ vars.NETLIFY_DIRECT_PRODUCTION_READY }}
+          DEPLOY_MODE: ${{ inputs.mode }}
+        run: |
+          test -n "$NETLIFY_AUTH_TOKEN" || { echo "NETLIFY_AUTH_TOKEN is not configured"; exit 1; }
+          if [ "$DEPLOY_MODE" = production ]; then
+            test "$NETLIFY_DIRECT_PRODUCTION_READY" = 1 || { echo "Verify the draft and stop duplicate cloud builds before enabling production"; exit 1; }
+          fi
+      - run: npm ci --ignore-scripts
+      - name: Install fixed Netlify CLI
+        run: npm install --global netlify-cli@27.20.1
+      - name: Build, bundle, and deploy without a second build
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
+          NETLIFY_FORCE_BUILD: '1'
+          DEPLOY_MODE: ${{ inputs.mode }}
+          CI: 'false'
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOY_MODE" = production ]; then
+            export CONTEXT=production
+            netlify build --context production
+            test -f build/index.html
+            netlify deploy --no-build --context production --prod --dir build --functions netlify/functions --message "Direct production ${GITHUB_SHA}"
+          else
+            export CONTEXT=deploy-preview MY_PORTAL_DIRECT_DRAFT=1
+            netlify build --context deploy-preview
+            test -f build/index.html
+            netlify deploy --no-build --context deploy-preview --dir build --functions netlify/functions --message "Direct draft ${GITHUB_SHA}"
+          fi
