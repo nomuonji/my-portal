@@ -1,6 +1,5 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
-  "freeOnlyConfirmed": true,
-  "requestId": "dojo-20261202-stage-request-contrast-v1"
+  "action": "auth-check",
+  "requestId": "state-review-46809627099-20261202"
 }
