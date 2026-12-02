@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "dojo-20261202-creative15-inquiry-v1"
+  "requestId": "inspect-ssh-interruption-46812087926-no-inference-20261202"
 }
