@@ -82,7 +82,7 @@ export default function GlobalOverview() {
                 <Typography variant="subtitle2" fontWeight={850}>{g.title}</Typography>
                 <Typography variant="caption" color="text.secondary">{g.total}</Typography>
               </Stack>
-              {(layer!=='other'||expanded[g.id]||query)?g.items.map(r=><Box key={key(r)} component="button" type="button" onClick={()=>open(r)} title={r.title} sx={{
+              {g.items.filter(r=>layer!=='other'||expanded[g.id]||query||r.explicit).map(r=><Box key={key(r)} component="button" type="button" onClick={()=>open(r)} title={r.title} sx={{
                 width:'100%',textAlign:'left',border:0,borderRadius:1,background:'transparent',color:'text.primary',cursor:'pointer',font:'inherit',display:'flex',alignItems:'flex-start',gap:.8,px:.4,py:.45,minHeight:28,
                 '&:hover':{bgcolor:'action.hover'},'&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}}}>
                 <Box aria-hidden sx={{flexShrink:0,width:6,height:6,mt:'7px',borderRadius:'50%',bgcolor:r.explicit?'warning.main':'transparent',border:'1px solid',borderColor:r.explicit?'warning.main':'text.disabled',opacity:r.status==='paused'?.4:1}}/>
@@ -91,7 +91,7 @@ export default function GlobalOverview() {
                   {r.explicit&&<Typography variant="caption" component="span" sx={{display:'block',color:'warning.main',fontWeight:650,lineHeight:1.45,overflowWrap:'anywhere'}}>イマココ：{r.current||r.activePath}</Typography>}
                 </Box>
                 <ChevronRight aria-hidden sx={{fontSize:15,color:'text.disabled',mt:.2,flexShrink:0}}/>
-              </Box>):null}
+              </Box>)}
               {!g.total&&<Typography variant="caption" color="text.secondary">記録なし（取得範囲内）</Typography>}
               {(layer==='other'||g.total>g.items.length||expanded[g.id])&&!query&&<Button size="small" onClick={()=>setExpanded(x=>({...x,[g.id]:!x[g.id]}))} endIcon={<ExpandMore sx={{transform:expanded[g.id]?'rotate(180deg)':'none'}}/>} sx={{color:'text.secondary',fontSize:11,mt:.25,py:.1,px:.5,minHeight:24}}>{expanded[g.id]?'折り畳む':layer==='other'?'その他を表示':'他 '+(g.total-g.items.length)+' 件'}</Button>}
             </Box>)}
