@@ -494,6 +494,48 @@ test('MCP exposes all supported immutable research reference controls, including
   const {TOOLS}=require('../functions/submarineExecutionToolSchemas');
   const tool=TOOLS.find(t=>t.name==='submarine_variant_register');
   const policy=tool.inputSchema.properties.packSnapshot.properties.researchCandidate.properties.referencePolicy;
-  assert.deepEqual(policy.enum,['creative_core_v1','creative_core_v2','creative_core_v3','full_frozen']);
+  assert.deepEqual(policy.enum,['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4','full_frozen']);
   assert.ok(!tool.inputSchema.properties.packSnapshot.properties.researchCandidate.required.includes('referencePolicy'),'omitted policy retains prior default');
+});
+
+
+test('v4 isolates nonselected support instructions in voice only, preserving exact user input, old variants and all selected stages',async()=>{
+  const root='viral-post-pack',child='marketing-creative-cognition';
+  const rootInstructions='ROOT CREATIVE CONTRACT: preserve source and editorial gate';
+  const childInstructions='UNSELECTED MARKET CONTRACT: conversion, transaction, revenue';
+  const voice='VOICE PURPOSE\n<!-- execution:task -->\nAUTHOR WORD OPERATIONS\n<!-- /execution:task -->\n<!-- execution:host -->\nHOST KNOWLEDGE\n<!-- /execution:host -->';
+  const model={id:'audience',version:'1.7',variables:[{key:'attention'}],searchEvidence:['market evidence']};
+  const resolve=async args=>{
+    const isRoot=args.id===root;
+    const skills=isRoot?[{skillId:'creative-thinking',stage:'compose',required:true},{skillId:'human-web-voice',stage:'voice',required:true},{skillId:'copy-edit',stage:'edit',required:true},{skillId:'quality-gate',stage:'gate',required:true}]:[{skillId:'market-discovery',stage:'source',required:true}];
+    return {versionPolicy:'latest_dojo_release',definition:{id:args.id,versionNumber:isRoot?5:1,dojoBaseId:specimen.baseId,entrySkillId:isRoot?'entry':null,skills,supportingPackIds:isRoot?[child]:[],instructions:isRoot?rootInstructions:childInstructions},
+      execution:{versionNumber:isRoot?5:1,entry:isRoot?{id:'entry',revision:1,body:'Coordinator'}:null,members:skills.map(s=>({skillId:s.skillId,revision:1,body:s.skillId==='human-web-voice'?voice:s.skillId+' BODY'})),selectedConsumerModel:isRoot?model:null}};
+  };
+  const {store,run}=setup({resolvePack:resolve,resolveCandidatePack:resolve});
+  const freeze=(key,policy,selected=false)=>store.register({submarineId:specimen.submarineId,baseId:specimen.baseId,variantKey:key,expectedRevision:0,confirm:true,packSnapshot:{id:root,versionNumber:5,stages:['compose','voice','edit'],examples:'exclude',supportingStages:[{id:child,stages:selected?['source']:[]}],researchCandidate:{skillVersions:[],referencePolicy:policy}}});
+  const a=await freeze('voice-support-v3','creative_core_v3');
+  const b=await freeze('voice-support-v4','creative_core_v4');
+  const selected=await freeze('voice-support-v4-selected','creative_core_v4',true);
+  const preview=(v,stage,packId=root)=>store.preview(run(v.id,'voice-support-ablation',stage?{stageScope:{packId,stage}}:{}));
+  const old=await preview(a,'voice'),next=await preview(b,'voice');
+  assert.match(old.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.doesNotMatch(next.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.match(next.executionInput.system,/ROOT CREATIVE CONTRACT/);
+  assert.match(next.executionInput.system,/AUTHOR WORD OPERATIONS/);
+  assert.equal(old.executionInput.user,next.executionInput.user);
+  assert.deepEqual(old.executionManifest.voiceTaskMaterial,next.executionManifest.voiceTaskMaterial);
+  assert.deepEqual(old.executionManifest.modules,next.executionManifest.modules);
+  assert.equal(old.executionManifest.consumerReference.hash,next.executionManifest.consumerReference.hash);
+  const deferred=next.hostInstructions.find(x=>x.kind==='supporting_pack_stage_reference');
+  assert.equal(deferred.skillId,child);
+  assert.equal(deferred.body,childInstructions);
+  assert.ok(next.executionManifest.hostSections.some(x=>x.bodyHash===deferred.bodyHash));
+  assert.equal((await store.get({versionId:b.id})).snapshot.supportInstructions.find(p=>p.id===child).body,childInstructions);
+  assert.notEqual(old.inputHash,next.inputHash);
+  for(const stage of ['compose','edit','gate','entry',undefined]){
+    assert.deepEqual((await preview(a,stage)).executionInput,(await preview(b,stage)).executionInput);
+  }
+  assert.match((await preview(selected,'voice')).executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.match((await preview(b,'source',child)).executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.equal((await preview(a,'voice')).inputHash,old.inputHash);
 });
