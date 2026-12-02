@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import ResearchOutlinePanel from './ResearchOutlinePanel';
+import {parseResearchOutline,updateResearchCard} from './researchOutline';
 import {
  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
  DialogTitle, Divider, Paper, Stack, TextField, Typography
@@ -68,6 +70,23 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
  };
+ const saveResearchCard=async(target,patch)=>{
+   if(!detail?.id||editing||saving||loading||error)return false;
+   setSaving(true);setError('');
+   try{
+     const change=updateResearchCard(detail,target,patch);
+     const body=encode(decode({...detail,...change}));
+     const result=await api('',{method:'POST',body:JSON.stringify({
+       action:'context_save',id:detail.id,context:body,expectedRevision:detail.revision,confirm:true
+     })});
+     const fresh=await api(`?resource=context&id=${encodeURIComponent(detail.id)}`);
+     setDetail(fresh.context);setDraft(decode(fresh.context));setHistory(fresh.history||[]);
+     if(fresh.context.currentState!==change.currentState||fresh.context.nextActions!==change.nextActions||fresh.context.revision!==result.context.revision)throw Error('保存後の再取得で差分を検出しました。最新の状態を確認してください。');
+     await afterSave();
+     return true;
+   }catch(e){setError(e.message);return false;}
+   finally{setSaving(false);}
+ };
  const addEvent=async()=>{
    if(!detail?.id||!eventSummary.trim())return;
    setSaving(true);setError('');
@@ -124,7 +143,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
         {(c.domains||[]).slice(0,5).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}
       </Stack>
       <Stack direction="row" gap={.6} sx={{mt:1.25}}>
-        <Button size="small" onClick={()=>open(c)}>現在地と履歴を見る</Button>
+        <Button size="small" onClick={()=>open(c)}>{parseResearchOutline(c.currentState)&&!parseResearchOutline(c.currentState).error?'研究目次・現在地を見る':'現在地と履歴を見る'}</Button>
         <Button size="small" startIcon={<EditIcon fontSize="small"/>} onClick={()=>{open(c).then(()=>setEditing(true));}}>編集</Button>
       </Stack>
     </Paper>)}
@@ -161,13 +180,15 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             <option value="active">active</option><option value="paused">paused</option><option value="archived">archived</option>
           </TextField>
         </>:<>
+          <ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
-            ['現在地',detail?.currentState],['次',detail?.nextActions],
+            ...(!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
           ].map(([k,v])=><Box key={k}>
             <Typography variant="subtitle2" fontWeight={850}>{k}</Typography>
             <Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:.35,lineHeight:1.7}}>{v||'未登録'}</Typography>
           </Box>)}
+          {parseResearchOutline(detail?.currentState)&&<Box component="details" sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.2}}><Typography component="summary" variant="subtitle2" sx={{cursor:'pointer'}}>Context原文・次の行動（全体）</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.currentState}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.nextActions}</Typography></Box>}
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.5}>
             {(detail?.projectIds||[]).map(p=><Chip key={p} color="primary" size="small" label={map.get(p)||p}/>)}
             {(detail?.domains||[]).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}
