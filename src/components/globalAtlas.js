@@ -58,7 +58,7 @@ function atlasGroups(data,{mode='all',query='',expanded={},limit=7}={}) {
   return (data?.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>{
     const rows=rankRows(g,g.items.filter(r=>!q||JSON.stringify(r).toLowerCase().includes(q)||shortTitle(r).toLowerCase().includes(q)));
     const full=Boolean(expanded[g.id]||q);
-    const items=full?rows:rows.filter((r,i)=>i<limit||r.explicit);
+    const items=full?rows:g.layer==='other'?rows.filter(r=>r.explicit):rows.filter((r,i)=>i<limit||r.explicit);
     return {...g,total:rows.length,items};
   });
 }
