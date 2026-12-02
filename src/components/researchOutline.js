@@ -77,4 +77,4 @@ function updateResearchCard(context,targetId,patch){
   if(!verified||verified.error||verified.active.id!==target.id)throw Error('更新後の現在地が不正です。');
   return {currentState,nextActions:next.next};
 }
-module.exports={parseResearchOutline,updateResearchCard};
+export {parseResearchOutline,updateResearchCard};
