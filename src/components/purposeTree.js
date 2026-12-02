@@ -3,18 +3,18 @@
 const ROOTS=[
   {id:'purpose',layer:'human',title:'Ⅰ. 人生で何をなすべきか',branches:[
     {title:'社会芸術・思想の実践',children:[{title:'具体的な活動への転換',note:'探索テーマ・現在地未記録'}]},
-    {title:'言語自作・界隈形成',ids:['shared-language-creation','shared-language-dictionary']},
-    {title:'The Annotated World',ids:['sYc4YfteomqM7QC1qGNq']},
+    {title:'言語自作・界隈形成',goal:'命名センス・認識語彙の獲得',ids:['shared-language-creation','shared-language-dictionary']},
+    {title:'The Annotated World',goal:'高品質な英語・思想教材の継続制作',ids:['sYc4YfteomqM7QC1qGNq']},
   ]},
   {id:'income',layer:'human',title:'Ⅱ. どう生活し、稼ぐか',branches:[
     {title:'半オート錬金',ids:['alchemy-system'],dynamicPath:true},
-    {title:'SNS・YouTube事業',ids:['T90DNi0EPFTfk0PY3yXH','q0ySa5XOqGvywnNtjpmU']},
+    {title:'SNS・YouTube事業',goal:'市場で通用する企画・作品の獲得',ids:['T90DNi0EPFTfk0PY3yXH','q0ySa5XOqGvywnNtjpmU']},
     {title:'既存サイト事業・SEO',ids:['DwONQnyfc0R1mXrhg435','seo-source-ownership']},
     {title:'司法書士資格の取得',ids:['ugaUq3kFKfsfqchT5jZi']},
   ]},
   {id:'life',layer:'human',title:'Ⅲ. どう楽しく生き、面白い人になるか',branches:[
     {title:'未知の文化・思想・趣味との出会い',children:[
-      {title:'Curio',ids:['curio-editorial-workflow','curio-interest-research']},
+      {title:'Curio',goal:'本人の関心に刺さるコンテンツの発掘',ids:['curio-editorial-workflow','curio-interest-research']},
       {title:'未知探索',ids:['unknown-discovery-engine','personal-discovery']},
     ]},
     {title:'ユーモア・表現・創作',children:[{title:'独自のセンスの獲得',note:'能力錬成は横断支援へ'}]},
@@ -29,12 +29,12 @@ const ROOTS=[
       {title:'サイトデザイン',ids:['site-originality-studio']},
     ]},
     {title:'市場理解・収益能力',children:[
-      {title:'商品発掘',ids:['free-consult-catchy-products']},
+      {title:'商品発掘',goal:'バズる × 売れる商材の発見',ids:['free-consult-catchy-products']},
       {title:'マネタイズ発想',ids:['monetization-ideation']},
       {title:'お宝キーワード',ids:['treasure-keyword-note']},
     ]},
     {title:'自律実行・自己改善能力',children:[
-      {title:'自己研鑽・改善効果の実証',ids:['W1Ezf9gmcFe7nwYePmd0']},
+      {title:'自己研鑽',goal:'改善効果の実証・自律実行の改善',ids:['W1Ezf9gmcFe7nwYePmd0']},
       {title:'仮説形成・分析',ids:['hypothesis-formation-analysis']},
     ]},
     {title:'My Portal・各種実行基盤',ids:['WrSHihC8S4Lq7cqHJTqU','agent-agenda','personal-edge-inventory']},
@@ -66,6 +66,7 @@ function buildPurposeTree(data){
     }
     // Secondary records stay reachable in the record details, but are not a second activity branch.
     const main=records[0];
+    if(spec.goal&&!records.some(r=>r.explicit))children.push({title:spec.goal,record:main,note:'目標',children:[]});
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note||(!main&&!children.length?'記録未取得':undefined),children};
   }
   const roots=ROOTS.map(r=>({...r,children:r.branches.map(node)}));
