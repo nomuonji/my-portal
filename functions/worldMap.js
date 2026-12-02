@@ -382,4 +382,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { get, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };

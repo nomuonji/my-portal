@@ -66,6 +66,7 @@ function routeMatches(route, q) {
   return !q || searchable(route).includes(q);
 }
 const LAUNCH = [
+  { to: '/imakoko', label: '全体イマココ', note: '人生・事業・エージェント自己改善の現在地とブリーフ', icon: <TreeIcon /> },
   { to: '/prompts', label: 'プロンプト管理', note: '改善・制作・調査の指示文 / 現行版と履歴', icon: <BookIcon /> },
   { to: '/submarines', label: '全艦の成果', note: 'Discover・仕事DB・未知探索が持ち帰ったもの', icon: <DiscoveryIcon /> },
   { to: '/boards', label: 'ボード', note: '企画・興味・ネタのストック', icon: <BoardIcon /> },

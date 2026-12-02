@@ -1,0 +1,56 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {projectOverview,position,compactOverview}=require('../functions/globalOverview');
+const fs=require('node:fs');
+const path=require('node:path');
+const context=(id,patch={})=>({id,title:id,summary:'summary',status:'active',updatedAt:'2026-12-02T12:00:00Z',revision:4,...patch});
+const rows=v=>v.groups.flatMap(g=>g.items);
+test('resolves the actual active leaf in numbered and lettered paths, not the parent',()=>{
+  const c=context('alchemy-system',{currentState:'## 最新の目的階層\n0. 根本目的\n1. 半オート錬金\n1.1 アフィリエイト\n1.1.1 実売研究\n(a) 売れる商材 ← いまここ\n(b) 集客\n\nactivePath = 0 > 1 > 1.1 > 1.1.1 > (a)\nsectionGoal：実証\nexitEvidence：入金の確認\nnext：試作'});
+  const result=position(c);
+  assert.equal(result.current,'売れる商材');
+  assert.deepEqual(result.pathLabels,['根本目的','半オート錬金','アフィリエイト','実売研究','売れる商材']);
+  assert.equal(result.exit,'入金の確認');
+  assert.equal(result.next,'試作');
+});
+test('does not mark an unrecorded or unresolved path as a solved leaf',()=>{
+  assert.equal(position(context('legacy',{nextActions:'次にやること'})).explicit,false);
+  const v=position(context('x',{currentState:'0. root\n1. old leaf\nactivePath = 0 > 1 > 1.3\nsectionGoal：別の目標'}));
+  assert.deepEqual(v.pathLabels,[]);
+  assert.equal(v.current,'別の目標');
+});
+test('preserves unique source identity, archived exclusion, actual zero metrics and missing coverage',()=>{
+  const ctx=[context('alchemy-system',{title:'錬金'}),context('shared-language-creation',{title:'言語自作'}),context('unknown'),context('closed',{status:'archived'})];
+  const dojo=[{id:'viral-post-method-discovery',title:'バズ',status:'active',target:{versionNumber:85},loop:{rated:10,pass:0,recentRated:10,recentPassRate:0}},
+    {id:'hypothesis-formation-analysis',title:'仮説',status:'active',loop:{rated:0,pass:0,currentPassRate:null}},{id:'retired',status:'closed'}];
+  const result=projectOverview(ctx,dojo,{coverage:{contexts:'loaded',dojos:'unavailable'},warnings:['partial']});
+  assert.equal(rows(result).length,5);
+  assert.equal(new Set(rows(result).map(r=>r.kind+':'+r.id)).size,5);
+  assert.equal(result.groups.find(g=>g.id==='income').items[0].id,'alchemy-system');
+  assert.equal(result.groups.find(g=>g.id==='purpose').items[0].id,'shared-language-creation');
+  assert.equal(result.groups.find(g=>g.id==='other').items[0].id,'unknown');
+  assert.equal(rows(result).find(r=>r.id==='viral-post-method-discovery').metrics.recentPassRate,0);
+  assert.equal(rows(result).find(r=>r.id==='hypothesis-formation-analysis').metrics.currentPassRate,null);
+  assert.equal(result.coverage.dojos,'unavailable');
+  assert.deepEqual(result.warnings,['partial']);
+});
+test('brief is bounded but never drops explicitly recorded current positions',()=>{
+  const ctx=Array.from({length:12},(_,i)=>context('context-'+i,{currentState:i<5?'0. root\nactivePath = 0\nsectionGoal：goal': 'x'.repeat(8000)}));
+  const full=projectOverview(ctx,[]);
+  const short=compactOverview(full,4);
+  const group=short.groups.find(g=>g.id==='other');
+  assert.equal(group.total,12);
+  assert.equal(group.items.length,5);
+  assert.ok(group.items.every(r=>r.explicit));
+  assert.ok(rows(full).every(r=>r.stateBrief.length<=180));
+  assert.equal(rows(full).length,12);
+});
+test('Web and MCP share the existing authenticated read route and retain navigation',()=>{
+  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+  assert.match(read('netlify/functions/mcp.mts'),/detail === "overview" \? await worldMap.getOverview\(\{limitPerGroup:4\}\)/);
+  assert.match(read('netlify/functions/agent-ideas-api.mts'),/get\("detail"\) === "overview" \? await worldMap.getOverview\(\)/);
+  assert.match(read('functions/worldMapToolSchemas.js'),/'bootstrap', 'compact', 'full', 'overview'/);
+  assert.match(read('src/App.js'),/Route path="\/imakoko" element=\{<GlobalOverview \/>\}/);
+  assert.match(read('src/components/WorldHome.js'),/to: '\/imakoko'/);
+  assert.match(read('src/components/GlobalOverview.js'),/get\('\?resource=world_map&detail=overview'\)/);
+});
