@@ -61,7 +61,8 @@ function currentChain(r,fullPath){
 // to a verified running state. Keep the whole canonical text in the detail view.
 function taskTitle(value) {
   const s=String(value||'').trim().replace(/^(?:【[^】]+】\s*|(?:\d+[.)、]|[（(][a-zA-Z0-9]+[）)])\s*)/,'');
-  const first=s.split(/[\r\n。]/).find(v=>v.trim())||s;
+  const parts=s.split(/[\r\n。]/).map(v=>v.trim()).filter(Boolean);
+  const first=parts.find(v=>! /^(?:チャット指示時のみ|定期実行なし|追加定期化なし|構造コード実装済み・候補CI合格|新研究\s|【復元アンカー】)/.test(v))||parts[0]||s;
   return clean(first,55);
 }
 function recordedPosition(r) {
@@ -89,7 +90,8 @@ function buildPurposeTree(data){
     const main=records[0];
     // Prefer the actual current path over a less recent run of the same activity.
     if(explicit.length) {
-      for(const r of explicit){children.push(...currentChain(r,spec.dynamicPath));shown.add(ref(r));}
+      const paths=explicit.flatMap(r=>{shown.add(ref(r));return currentChain(r,spec.dynamicPath);});
+      children.unshift(...paths);
     } else if(main) {
       const p=recordedPosition(main);shown.add(ref(main));
       children.push(...(spec.goal?[{title:spec.goal,record:main,children:[p]}]:[p]));
