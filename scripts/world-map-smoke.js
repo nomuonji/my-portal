@@ -172,7 +172,10 @@ try {
     assert.equal(continuity.history.length,3);
     assert.ok(continuity.history.some(x=>x.kind==='decision'));
     assert.ok(continuity.history.some(x=>x.kind==='correction'));
+    documentReads.length=0;collectionReads.length=0;
     assert.equal((await contexts.list({domain:'seo'})).count,1);
+    assert.deepEqual(documentReads,[],'existing legacy Contexts must not incur transaction reads in list');
+    assert.deepEqual(collectionReads,['contexts','spaces'],'reuse the Context snapshot when no import is needed');
     const modern=await contexts.save({id:'modern-fixture',expectedRevision:0,confirm:true,context:{title:'Modern Context',domains:['test'],projectIds:['site-operations']}});
     await contexts.addEvent({contextId:modern.context.id,kind:'finding',summary:'modern evidence',confirm:true,idempotencyKey:'modern-test'});
     documentReads.length=0;collectionReads.length=0;
