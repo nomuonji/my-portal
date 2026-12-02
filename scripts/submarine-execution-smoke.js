@@ -511,7 +511,10 @@ test('v4 isolates nonselected support instructions in voice only, preserving exa
     return {versionPolicy:'latest_dojo_release',definition:{id:args.id,versionNumber:isRoot?5:1,dojoBaseId:specimen.baseId,entrySkillId:isRoot?'entry':null,skills,supportingPackIds:isRoot?[child]:[],instructions:isRoot?rootInstructions:childInstructions},
       execution:{versionNumber:isRoot?5:1,entry:isRoot?{id:'entry',revision:1,body:'Coordinator'}:null,members:skills.map(s=>({skillId:s.skillId,revision:1,body:s.skillId==='human-web-voice'?voice:s.skillId+' BODY'})),selectedConsumerModel:isRoot?model:null}};
   };
-  const {store,run}=setup({resolvePack:resolve,resolveCandidatePack:resolve});
+  let resolveCalls=0;
+  const countedResolve=async args=>{resolveCalls++;return resolve(args);};
+  const {store,run}=setup({resolvePack:countedResolve,resolveCandidatePack:countedResolve,
+    readSkillVersion:async({id,versionNumber})=>({id,versionNumber,body:voice+'\nEXACT CANDIDATE VOICE'})});
   const freeze=(key,policy,selected=false)=>store.register({submarineId:specimen.submarineId,baseId:specimen.baseId,variantKey:key,expectedRevision:0,confirm:true,packSnapshot:{id:root,versionNumber:5,stages:['compose','voice','edit'],examples:'exclude',supportingStages:[{id:child,stages:selected?['source']:[]}],researchCandidate:{skillVersions:[],referencePolicy:policy}}});
   const a=await freeze('voice-support-v3','creative_core_v3');
   const b=await freeze('voice-support-v4','creative_core_v4');
@@ -538,4 +541,36 @@ test('v4 isolates nonselected support instructions in voice only, preserving exa
   assert.match((await preview(selected,'voice')).executionInput.system,/UNSELECTED MARKET CONTRACT/);
   assert.match((await preview(b,'source',child)).executionInput.system,/UNSELECTED MARKET CONTRACT/);
   assert.equal((await preview(a,'voice')).inputHash,old.inputHash);
+
+  // The actual research baseline can itself be a single-Skill ablation.
+  // No live registry lookup may occur when deriving the policy-only arm.
+  const common={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true};
+  const candidate=await store.register({...common,variantKey:'voice-candidate-v3',comparison:{baselineVersionId:a.id,skillId:'human-web-voice',versionNumber:2}});
+  const countBefore=resolveCalls;
+  const derived=await store.register({...common,variantKey:'voice-candidate-v4',comparison:{baselineVersionId:candidate.id,referencePolicy:'creative_core_v4'}});
+  assert.equal(resolveCalls,countBefore);
+  const original=await store.get({versionId:candidate.id}),changed=await store.get({versionId:derived.id});
+  assert.equal(changed.parentVersionId,original.id);
+  assert.equal(changed.snapshot.comparison.baselineFingerprint,original.fingerprint);
+  assert.equal(changed.snapshot.comparison.operation,'reference_policy');
+  assert.equal(changed.body,original.body);
+  assert.deepEqual(changed.modules,original.modules);
+  const expected=clone(original.snapshot);
+  expected.researchCandidate.referencePolicy='creative_core_v4';
+  expected.comparison=changed.snapshot.comparison;
+  assert.deepEqual(changed.snapshot,expected);
+  const cv3=await preview(candidate,'voice'),cv4=await preview(derived,'voice');
+  assert.match(cv3.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.doesNotMatch(cv4.executionInput.system,/UNSELECTED MARKET CONTRACT/);
+  assert.match(cv4.executionInput.system,/EXACT CANDIDATE VOICE/);
+  assert.equal(cv3.executionInput.user,cv4.executionInput.user);
+  assert.deepEqual(cv3.executionManifest.modules,cv4.executionManifest.modules);
+  assert.equal(cv3.executionManifest.consumerReference.hash,cv4.executionManifest.consumerReference.hash);
+  assert.deepEqual(cv3.executionManifest.voiceTaskMaterial,cv4.executionManifest.voiceTaskMaterial);
+  for(const stage of ['compose','edit','gate','entry',undefined]){
+    assert.deepEqual((await preview(candidate,stage)).executionInput,(await preview(derived,stage)).executionInput);
+  }
+  assert.equal((await preview(candidate,'voice')).inputHash,cv3.inputHash);
+  await assert.rejects(store.register({...common,variantKey:'invalid-mixed-policy',comparison:{baselineVersionId:candidate.id,referencePolicy:'creative_core_v4',skillId:'human-web-voice',versionNumber:3}}),/cannot change a Skill/);
+  await assert.rejects(store.register({...common,variantKey:'invalid-non-v3-policy',comparison:{baselineVersionId:derived.id,referencePolicy:'creative_core_v4'}}),/Only frozen viral-post research v3 to v4/);
 });
