@@ -1,6 +1,7 @@
 [build]
   command = "node scripts/netlify-build.js"
   publish = "build"
+  ignore = "node ./scripts/netlify-ignore.js"
 
 [build.environment]
   NODE_VERSION = "22"

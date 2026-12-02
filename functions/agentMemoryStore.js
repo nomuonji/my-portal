@@ -78,7 +78,7 @@ async function list(input={}){
       const v=serialize(doc);
       if((!domain||v.domains.includes(domain))&&(!search||[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ').toLowerCase().includes(search))){
         const {id,kind,title,domains,status,createdAt,materialIds,sourceUrls}=v;
-        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls});
+        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{})});
       }
       if(items.length===limit)break;
     }
