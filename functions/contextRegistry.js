@@ -57,7 +57,7 @@ function legacyDoc(space) {
 }
 // A one-time, idempotent COPY into the new collection. Legacy material stays untouched.
 async function migrateLegacy() {
- const snap=await db().collection('spaces').limit(250).get();
+ const snap=await db().collection('spaces').where('themeOwner','==','assistant').limit(250).get();
  const eligible=snap.docs.filter(d=>d.data().themeOwner==='assistant' && d.data().status!=='archived');
  let imported=0;
  for(const doc of eligible){
@@ -86,12 +86,13 @@ async function listEvents(input={}) {
  const contextId=txt(input.contextId,160);
  if(!contextId)throw new Error('contextId required');
  const cap=Math.min(Math.max(Number(input.limit)||75,1),100);
+ const oldId=contextId.startsWith('legacy-')?contextId.slice(7):null;
+ const empty={docs:[]};
  const [newSnap,legacySnap,decisionsSnap]=await Promise.all([
    db().collection(EVENTS).where('contextId','==',contextId).limit(1000).get(),
-   db().collection(LEGACY_NOTES).limit(250).get(),
-   db().collection('decisions').limit(250).get()
+   oldId?db().collection(LEGACY_NOTES).where('spaceId','==',oldId).limit(250).get():empty,
+   oldId?db().collection('decisions').where('spaceId','==',oldId).limit(250).get():empty
  ]);
- const oldId=contextId.startsWith('legacy-')?contextId.slice(7):null;
  const newItems=newSnap.docs.map(d=>({id:d.id,...d.data(),createdAt:iso(d.data().createdAt)}))
    .filter(x=>x.contextId===contextId);
  // Keep old discussion notes visible without changing their original ownership.
@@ -112,12 +113,13 @@ async function listEvents(input={}) {
 }
 async function get(input={}) {
  const id=txt(input.id||input.contextId,160);if(!id)throw new Error('Context id required');
- await migrateLegacy();
- const snap=await db().collection(CONTEXTS).doc(id).get();
+ let snap=await db().collection(CONTEXTS).doc(id).get();
+ if(!snap.exists&&id.startsWith('legacy-')){await migrateLegacy();snap=await db().collection(CONTEXTS).doc(id).get();}
  if(!snap.exists)throw new Error('Context not found');
- const [history,projects]=await Promise.all([listEvents({contextId:id}),db().collection('projects').limit(250).get()]);
+ const projectIds=[...new Set(snap.data().projectIds||[])];
+ const [history,projects]=await Promise.all([listEvents({contextId:id}),Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
  return {context:serialize(snap),history:history.items,
-  linkedProjects:projects.docs.filter(d=>snap.data().projectIds?.includes(d.id)).map(d=>({id:d.id,name:d.data().name||d.id}))};
+  linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
@@ -140,8 +142,8 @@ async function addEvent(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const contextId=txt(input.contextId,160),summary=txt(input.summary,1000);
  if(!contextId||!summary)throw new Error('contextId and summary required');
- await migrateLegacy();
- const parent=await db().collection(CONTEXTS).doc(contextId).get();
+ let parent=await db().collection(CONTEXTS).doc(contextId).get();
+ if(!parent.exists&&contextId.startsWith('legacy-')){await migrateLegacy();parent=await db().collection(CONTEXTS).doc(contextId).get();}
  if(!parent.exists)throw new Error('Context not found');
  const kind=allowedKinds.includes(input.kind)?input.kind:'handoff';
  const idem=txt(input.idempotencyKey,160);
