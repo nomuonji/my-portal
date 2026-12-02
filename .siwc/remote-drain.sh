@@ -804,6 +804,49 @@ if guard.exists() or guard.is_symlink():
                 raise SystemExit('SIWC PAUSED: recovery verifier regression')
         guard.rename(input_archive)
         print('OWNER REVIEWED INPUT GUARD ARCHIVED')
+    # Owner authorization 2026-12-02: judge and clear this exact SSH incident.
+    # 46812087926: shell closed, shutdown confirmed. 46830961673: guard
+    # timestamp confirmed, no pending journal, shutdown confirmed. Portal
+    # ledger 495 unchanged, zero outstanding reservations/unharvested; only
+    # queued request 8Pyh3F8ASy5L0Iyq2LrK never claimed. A fresh reservation
+    # is required before inference. No evidence of provider limit rejection.
+    # Archive only this one exact guard during probe; do not launch inference.
+    elif stamp==datetime.fromisoformat('2026-12-02T04:45:51.293+00:00'):
+        archive=root/'siwc-drain.guard.reviewed-ssh-46812087926'
+        if archive.exists() or archive.is_symlink() or any(root.glob('pending-*.enc')):
+            raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
+        source=(root/'runner.mjs').read_text(encoding='utf-8')
+        def reservation_order_verified(s):
+            anchors=[
+                'async function batch(session,model,dir,rl,portalKey,job=null){',
+                '  validatePlan(plan);',
+                'await portal(\'submarine_execution_prepare\'',
+                'assertFreshReservation(prepared);',
+                'assertStagePrepared(a,prepared,stageArgs);',
+                'wave.push({a,prepared,stageArgs});',
+                'await executeWave(session,wave,',
+                'const generated=await generate(session,model,prepared.executionInput.system,prepared.executionInput.user,true);',
+            ]
+            try:
+                points=[s.index(a) for a in anchors]
+            except ValueError:
+                return False
+            if points!=sorted(set(points)) or any(s.count(a)!=1 for a in anchors):
+                return False
+            before=s[points[0]:points[2]]
+            if any(x in before for x in ('generate(', 'ensureSession(', 'catalog(', 'executeWave(', 'submarine_execution_record')):
+                return False
+            between=s[points[2]:points[5]]
+            return not any(x in between for x in ('generate(', 'ensureSession(', 'catalog(', 'executeWave(')) and 'SIWC_EXACT_RESERVATION_V5' in s and 'prepared.replayed===true' in s and 'const width=1; // SIWC_SINGLE_PORTAL_LEASE_V3' in s
+        if not reservation_order_verified(source):
+            raise SystemExit('SIWC PAUSED: reservation order not verified')
+        batch='async function batch(session,model,dir,rl,portalKey,job=null){'
+        for forbidden in ('await generate(session,model,system,user);','await ensureSession(session);','await catalog(session);'):
+            if reservation_order_verified(source.replace(batch,batch+forbidden,1)):
+                raise SystemExit('SIWC PAUSED: reservation order regression')
+        guard.rename(archive)
+        print('OWNER REVIEWED INPUT GUARD ARCHIVED')
+        print('OWNER REVIEWED SSH GUARD ARCHIVED')
     else:
         print('UNRELATED GUARD RETAINED')
 else:
