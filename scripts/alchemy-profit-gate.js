@@ -28,8 +28,9 @@ function assessAlchemy(x, now) {
     if (!evidence(x.recipient) || !evidence(x.permission)) bad.push("missing_authorized_recipient_or_permission");
     if (x.receipt) {
       const r=x.receipt;
-      if (!evidence(r) || !evidence(r.costEvidence) || typeof r.transactionId !== "string" || !r.transactionId.trim() || r.final !== true || r.ownerMatched !== true || r.currency !== x.currency || !money(r.receivedMinor) || !money(r.costMinor) || !money(r.feeMinor) || !money(r.costMinor+r.feeMinor)) bad.push("unreconciled_receipt");
-      if (Array.isArray(x.otherTransactionIds) && x.otherTransactionIds.includes(r.transactionId)) bad.push("duplicate_transaction");
+      if (!evidence(r) || !evidence(r.costEvidence) || typeof r.transactionId !== "string" || !r.transactionId.trim() || r.final !== true || r.ownerMatched !== true || typeof x.currency !== "string" || !x.currency.trim() || r.currency !== x.currency || !money(r.receivedMinor) || !money(r.costMinor) || !money(r.feeMinor) || !money(r.costMinor+r.feeMinor)) bad.push("unreconciled_receipt");
+      if (!evidence(x.receiptLedger) || !Array.isArray(x.otherTransactionIds) || x.otherTransactionIds.some(v => typeof v !== "string")) bad.push("receipt_ledger_unverified");
+      else if (x.otherTransactionIds.includes(r.transactionId)) bad.push("duplicate_transaction");
       if (bad.length || need.length) return {id:x.id,stage:"reconciliation_blocked",action:"resolve_evidence",blockers:[...bad,...need],netMinor:null};
       const net=r.receivedMinor-r.costMinor-r.feeMinor;
       return {id:x.id,stage:net>0?(x.kind==="token"?"token_received":"profit_received"):"nonpositive_received",action:"record_verified_receipt",blockers:[],netMinor:net,currency:r.currency};
@@ -44,7 +45,7 @@ function assessAlchemy(x, now) {
 }
 function tests() {
  const e={verified:true,ref:"test:fixture"}, now=Date.parse("2026-12-02T00:00:00Z");
- const x={id:"fixture",kind:"cash",terms:e,demand:e,asset:e,route:e,recipient:e,permission:e,currency:"JPY",costCapMinor:100,conservativeRewardMinor:300,deadline:"2026-12-03T00:00:00Z"};
+ const x={id:"fixture",kind:"cash",receiptLedger:e,otherTransactionIds:[],terms:e,demand:e,asset:e,route:e,recipient:e,permission:e,currency:"JPY",costCapMinor:100,conservativeRewardMinor:300,deadline:"2026-12-03T00:00:00Z"};
  const receipt={...e,transactionId:"fixture-tx",final:true,ownerMatched:true,currency:"JPY",receivedMinor:300,costMinor:100,feeMinor:20,costEvidence:e};
  const cases=[
  ["ready",x,"ready_for_preparation",null],
@@ -66,6 +67,8 @@ function tests() {
  ["reconcile loss despite negative estimate",{...x,costCapMinor:500,submission:e,confirmation:e,receipt:{...receipt,costMinor:500}},"nonpositive_received",-220],
  ["partial receipt",{...x,submission:e,confirmation:e,receipt:{...receipt,final:false}},"reconciliation_blocked",null],
  ["token not fiat",{...x,kind:"token",currency:"USDC",submission:e,confirmation:e,receipt:{...receipt,currency:"USDC"}},"token_received",180],
+ ["missing currency",{...x,currency:undefined,submission:e,confirmation:e,receipt:{...receipt,currency:undefined}},"reconciliation_blocked",null],
+ ["missing ledger",{...x,receiptLedger:undefined,submission:e,confirmation:e,receipt},"reconciliation_blocked",null],
  ["missing cost proof",{...x,submission:e,confirmation:e,receipt:{...receipt,costEvidence:null}},"reconciliation_blocked",null],
  ["fake received before submission",{...x,confirmation:e,receipt},"reconciliation_blocked",null]
  ];
