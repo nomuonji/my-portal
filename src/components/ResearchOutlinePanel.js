@@ -17,7 +17,7 @@ function OutlineNode({node,active,selected,collapsed,toggle,select,disabled}){
       </Button>
       {current&&<Chip color="primary" size="small" label="現在地" sx={{mt:.4}}/>}
     </Stack>
-    {hasChildren&&<Collapse in={open}><Box sx={{ml:2,pl:.6,borderLeft:'1px solid',borderColor:'divider'}}>{node.children.map(child=><OutlineNode key={child.id} node={child} {...{active,selected,collapsed,toggle,select,disabled}}/>)}</Box></Collapse>}
+    {hasChildren&&<Collapse in={open}><Box sx={{ml:{xs:.5,sm:2},pl:.6,borderLeft:'1px solid',borderColor:'divider'}}>{node.children.map(child=><OutlineNode key={child.id} node={child} {...{active,selected,collapsed,toggle,select,disabled}}/>)}</Box></Collapse>}
   </Box>;
 }
 export default function ResearchOutlinePanel({context,saving,disabled,onSave}){
