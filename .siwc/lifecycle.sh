@@ -31,7 +31,7 @@ siwc_start_and_wait() {
       case "$state" in
         Available) return 0;;
         Shutdown|Starting|Provisioning) ;;
-        *) echo "::error::Unexpected start transition; no takeover" >&2; return 1;;
+        *) echo "LIFECYCLE TRANSITION: unknown state; read-only wait, no takeover" >&2;;
       esac
     else
       rc=$?; [[ "$rc" == 75 ]] || return 1
@@ -48,7 +48,7 @@ siwc_stop_and_wait() {
         Shutdown) return 0;;
         Available) if [[ "$sent" == 0 ]]; then sent=1; siwc_post_once stop || return 1; fi;;
         Starting|Provisioning|ShuttingDown) ;;
-        *) echo "::error::Unexpected shutdown transition; check Codespaces UI" >&2; return 1;;
+        *) echo "LIFECYCLE TRANSITION: unknown state; read-only wait, no stop request" >&2;;
       esac
     else
       rc=$?; [[ "$rc" == 75 ]] || return 1
@@ -84,13 +84,19 @@ if [[ "${BASH_SOURCE[0]}" == "$0" && "${1:-}" == "--self-test" ]]; then
     esac
   }
   reset() { : >"$tmp/posts"; printf "%s\n" "$@" >"$tmp/states"; }
-  mock_result=ambiguous; reset Shutdown EMPTY Starting Available
+  mock_result=ambiguous; reset Shutdown EMPTY UnknownTransition Starting Available
   siwc_start_and_wait; [[ "$(wc -l <"$tmp/posts")" == 1 ]]; grep -q "/start" "$tmp/posts"
-  mock_result=success; reset Starting Available ShuttingDown Shutdown
+  mock_result=success; reset Starting UnknownTransition Available ShuttingDown UnknownTransition Shutdown
   siwc_stop_and_wait; [[ "$(wc -l <"$tmp/posts")" == 1 ]]; grep -q "/stop" "$tmp/posts"
   mock_result=limit; reset Shutdown Available
   if siwc_start_and_wait; then exit 1; fi; [[ "$(wc -l <"$tmp/posts")" == 1 ]]; [[ "$(cat "$tmp/states")" == Available ]]
   mock_result=success; reset BAD_OWNER
   if siwc_start_and_wait; then exit 1; fi; [[ ! -s "$tmp/posts" ]]
+  mock_result=success; reset UnknownTransition
+  if siwc_start_and_wait; then exit 1; fi; [[ ! -s "$tmp/posts" ]]
+  reset Shutdown $(printf "UnknownTransition %.0s" {1..30})
+  if siwc_start_and_wait; then exit 1; fi; [[ "$(wc -l <"$tmp/posts")" == 1 ]]
+  reset $(printf "UnknownTransition %.0s" {1..24})
+  if siwc_stop_and_wait; then exit 1; fi; [[ ! -s "$tmp/posts" ]]
   echo "LIFECYCLE MOCK TEST OK"
 fi
