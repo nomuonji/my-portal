@@ -54,3 +54,24 @@ test('Web and MCP share the existing authenticated read route and retain navigat
   assert.match(read('src/components/WorldHome.js'),/to: '\/imakoko'/);
   assert.match(read('src/components/GlobalOverview.js'),/get\('\?resource=world_map&detail=overview'\)/);
 });
+
+
+const {atlasGroups,shortTitle}=require('../src/components/globalAtlas');
+test('atlas prioritizes primary branches and keeps explicit positions, even above display limit',()=>{
+  const others=Array.from({length:12},(_,i)=>({id:'x'+i,title:'item '+i,explicit:i>=4}));
+  const data={groups:[{id:'creative',layer:'agent',items:[...others,{id:'humor-craft',title:'long',explicit:false}]}]};
+  const g=atlasGroups(data,{limit:3})[0];
+  assert.equal(g.total,13);
+  assert.equal(g.items.length,8);
+  assert.ok(g.items.every(r=>r.explicit));
+  assert.equal(atlasGroups(data,{expanded:{creative:true}})[0].items.length,13);
+  assert.equal(shortTitle({id:'humor-craft',title:'long'}),'ユーモア');
+  assert.equal(atlasGroups(data,{mode:'human'}).length,0);
+  assert.equal(atlasGroups(data,{query:'ユーモア'})[0].items[0].id,'humor-craft');
+});
+test('unclassified collapsed records do not appear in clipboard scope, but explicit positions remain',()=>{
+  const data={groups:[{id:'other',layer:'other',items:[{id:'a',title:'A'},{id:'b',title:'B',explicit:true}]}]};
+  assert.deepEqual(atlasGroups(data)[0].items.map(x=>x.id),['b']);
+  assert.equal(atlasGroups(data,{expanded:{other:true}})[0].items.length,2);
+  assert.deepEqual(atlasGroups(data,{query:'"A"'})[0].items.map(x=>x.id),['a']);
+});
