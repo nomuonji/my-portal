@@ -1,6 +1,5 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
-  "freeOnlyConfirmed": true,
-  "requestId": "dojo-20261202-material-depth-compose-v3"
+  "action": "auth-check",
+  "requestId": "review-state-46810751745-20261202"
 }
