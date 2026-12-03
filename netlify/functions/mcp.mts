@@ -841,7 +841,6 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     return structured({ context: saved.context, linkedProjects: saved.linkedProjects, historyCount: (saved.history || []).length });
   }
   if (name === "context_event_create") return structured(await contextRegistry.addEvent(args));
-  if (name === "learning_inbox_list") return structured(await learningInbox.list(args));
   if (name === "learning_material_list") return structured(await learningInbox.materials(args));
   if (name === "learning_material_get") return structured(await learningInbox.getMaterial(args));
   if (name === "agent_memory_list") return structured(await agentMemory.list(args));
