@@ -15,6 +15,8 @@ function validateProblems(s){
  for(const e of relations){if(!ids.has(e.sourceId)||!ids.has(e.targetId)||e.sourceId===e.targetId||!types.includes(e.relation))throw Error('Invalid problem relation');}
  // Parent completion already requires child completion, so include these edges.
  const hierarchy=s.problems.filter(p=>p.parentId).map(p=>[p.parentId,p.id]);
+ const st=require('./improvementStore');
+ for(const e of relations.filter(e=>e.relation==='depends_on'))if(st.pathOf(s,e.targetId).some(n=>n.id===e.sourceId))throw Error('Dependency on own descendant is redundant and would block its own work');
  acyclic([...hierarchy,...relations.filter(e=>e.relation==='depends_on').map(e=>[e.sourceId,e.targetId])],'Prerequisite');
  acyclic([...hierarchy.map(([a,b])=>[b,a]),...relations.filter(e=>e.relation==='contributes_to').map(e=>[e.sourceId,e.targetId])],'Contribution');
  acyclic(relations.filter(e=>e.relation==='supersedes').map(e=>[e.sourceId,e.targetId]),'Supersession');
@@ -103,4 +105,32 @@ async function reviewLegacy(input){
   return {criterion:c};
  });
 }
-module.exports={types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy};
+async function inventory(input){
+ const st=require('./improvementStore'),ctx=await st.get(input),s=ctx.improvement,p=st.problem(s,input.problemId||s.sectionProblemId);
+ const path=st.pathOf(s,p.id);
+ const links=[...new Set(path.flatMap(n=>(n.links||[]).filter(l=>l.kind==='dojo').map(l=>l.id)))];
+ const kind=input.kind||'hypotheses',limit=Math.min(Math.max(Number(input.limit)||20,1),100);
+ const collection={hypotheses:'explorationBaseItems',runs:'explorationBaseRuns',trials:'explorationBaseTrials',relations:'explorationHypothesisEdges'}[kind];
+ if(!collection)throw Error('Invalid inventory kind');
+ const result=[];
+ for(const baseId of links){
+  if(input.baseId&&input.baseId!==baseId)continue;
+  const baseSnap=await st.db().collection('explorationBases').doc(baseId).get();
+  if(!baseSnap.exists){result.push({baseId,available:false});continue;}
+  const base=baseSnap.data();
+  let q=st.db().collection(collection).where('baseId','==',baseId);
+  if(kind==='hypotheses')q=q.where('kind','==','hypothesis');
+  if(input.beforeId)q=q.where('id','<',st.id(input.beforeId));
+  const rows=(await q.orderBy('id','desc').limit(limit+1).get()).docs.map(d=>d.data());
+  const items=rows.slice(0,limit).map(d=>{
+   const reference='dojo-'+({hypotheses:'hypothesis',runs:'run',trials:'trial',relations:'relation'}[kind])+':'+baseId+':'+d.id;
+   if(kind==='hypotheses')return {reference,id:d.id,title:d.title,statement:d.statement,stage:d.stage,status:d.status,pipelineStage:d.pipelineStage||'unknown',statusReason:d.statusReason||'',evidenceCount:(d.evidence||[]).length,counterexampleCount:(d.counterexamples||[]).length};
+   if(kind==='runs')return {reference,id:d.id,status:d.status,objective:d.objective,summary:d.summary,verdicts:d.verdicts,negativeVerdicts:d.negativeVerdicts,methodVersion:d.methodVersion};
+   if(kind==='trials')return {reference,id:d.id,label:d.label,status:d.status,verdict:d.verdict||null,ratedAt:d.ratedAt||null,hypothesisIds:d.hypothesisIds||[],version:d.version??null};
+   return {reference,id:d.id,sourceId:d.sourceId,targetId:d.targetId,relation:d.relation,status:d.status,rationale:d.rationale};
+  });
+  result.push({baseId,revision:base.revision,release:base.method?.bodyRef||null,items,nextBeforeId:rows.length>limit?rows[limit-1].id:null});
+ }
+ return {contextId:ctx.contextId,problemId:p.id,kind,sources:result,note:'Live read-only federation of canonical dojo records. No H/T/R data copied or status translated to a generic verdict. Use canonical dojo write gates for these records; generic attempts and hypotheses remain separate for non-dojo research.'};
+}
+module.exports={types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy,inventory};

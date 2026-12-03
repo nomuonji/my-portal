@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),Module=requ
 const records=new Map([['contexts/c',{title:'context',revision:1,currentState:'legacy origin',nextActions:'legacy next'}]]);
 const clone=x=>JSON.parse(JSON.stringify(x));
 function ref(path){return {id:path.split('/').at(-1),path,collection:n=>collection(path+'/'+n),get:async()=>({id:path.split('/').at(-1),exists:records.has(path),data:()=>clone(records.get(path))})};}
-function collection(path,filters=[],order=null,cap=Infinity){return {doc:k=>ref(path+'/'+k),where:(k,o,v)=>collection(path,[...filters,[k,o,v]],order,cap),orderBy:(k,o)=>collection(path,filters,[k,o],cap),limit:n=>collection(path,filters,order,n),get:async()=>({docs:[...records].filter(([p,v])=>p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/')&&filters.every(([k,o,x])=>o==='=='?v[k]===x:v[k]<x)).sort((a,b)=>order?(order[1]==='desc'?-1:1)*(a[1][order[0]]-b[1][order[0]]):0).slice(0,cap).map(([p,v])=>({data:()=>clone(v)}))})};}
+function collection(path,filters=[],order=null,cap=Infinity){return {doc:k=>ref(path+'/'+k),where:(k,o,v)=>collection(path,[...filters,[k,o,v]],order,cap),orderBy:(k,o)=>collection(path,filters,[k,o],cap),limit:n=>collection(path,filters,order,n),get:async()=>({docs:[...records].filter(([p,v])=>p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/')&&filters.every(([k,o,x])=>o==='=='?v[k]===x:v[k]<x)).sort((a,b)=>order?(order[1]==='desc'?-1:1)*(typeof a[1][order[0]]==='string'?a[1][order[0]].localeCompare(b[1][order[0]]):a[1][order[0]]-b[1][order[0]]):0).slice(0,cap).map(([p,v])=>({data:()=>clone(v)}))})};}
 const original=Module._load;Module._load=function(name,...args){if(name==='./documentDb')return {getDocumentDb:()=>({collection,runTransaction:async action=>{const writes=[];const result=await action({get:r=>r.get(),set:(r,v)=>writes.push([r.path,clone(v)])});for(const [k,v] of writes)records.set(k,v);return result;}})};return original.call(this,name,...args);};
 const s=require('../functions/improvementStore');Module._load=original;
 const base=()=>({contextId:'c',expectedRevision:records.get('contexts/c').revision,confirm:true});
@@ -116,6 +116,7 @@ test('graph constraints, competing hypotheses, and stable parent contract after 
  await s.activate({...b(),reason:'checked',migrationEvidence:['proof']});
  await g.relation({...b(),sourceId:'a',targetId:'b',relation:'depends_on',reason:'b before a'});
  await assert.rejects(g.relation({...b(),sourceId:'b',targetId:'a',relation:'depends_on',reason:'cycle'}),/cycle/);
+ await assert.rejects(g.relation({...b(),sourceId:'root',targetId:'b',relation:'depends_on',reason:'redundant'}),/own descendant/);
  await assert.rejects(s.checkAction({contextId:'graph',problemId:'a',operationKey:'test',conditions:'fixed',targetCriterionIds:['quality'],relevance:'test'}),/prerequisite/);
  const plan=await g.plan({contextId:'graph'});assert.equal(plan.blockedCandidates[0].id,'a');assert.ok(plan.candidates.some(p=>p.id==='b'));assert.equal(plan.prerequisites[0].id,'b');
  await s.changeProblem({...b(),problemId:'a',focus:false,reason:'switch operation'});
@@ -131,4 +132,16 @@ test('graph constraints, competing hypotheses, and stable parent contract after 
 test('legacy review delivery must not be mistaken for owner approval',()=>{
  const p=require('../functions/improvementMigration').preview({revision:1,currentState:'## 目的階層と目次\n0. root\n1. section\n## 現在地カード\nactivePath = 0 > 1\nsectionGoal：Restore voice\nexitEvidence：本人指示。①対照比較。②独立生成。③編集保持。④改善稿の原文を本人評価に接続。本人採否なしに本人合格を主張しない。'});
  const q=p.problems.find(x=>x.id==='1');assert.equal(q.criteria.length,4);assert.equal(q.criteria.map(c=>c.text).join(''),q.legacyExitContract);assert.ok(q.criteria.every(c=>!c.requiresHuman));
+});
+
+test('linked dojo inventory reads existing canonical records and does not create local duplicates',async()=>{
+ const g=require('../functions/improvementGraph');
+ records.set('explorationBaseItems/dojo__H-001',{baseId:'dojo',id:'H-001',kind:'hypothesis',title:'old hypothesis',statement:'original claim',status:'open',stage:'observed'});
+ records.set('explorationBaseItems/dojo__H-002',{baseId:'dojo',id:'H-002',kind:'hypothesis',title:'rejected hypothesis',status:'rejected'});
+ records.set('explorationBaseItems/other__H-009',{baseId:'other',id:'H-009',kind:'hypothesis',title:'unlinked'});
+ const r=await g.inventory({contextId:'h',problemId:'voice',kind:'hypotheses',limit:1});
+ assert.equal(r.sources[0].items[0].reference,'dojo-hypothesis:dojo:H-002');assert.equal(r.sources[0].nextBeforeId,'H-002');
+ const next=await g.inventory({contextId:'h',problemId:'voice',kind:'hypotheses',beforeId:'H-002'});
+ assert.equal(next.sources[0].items[0].statement,'original claim');assert.equal(next.sources[0].items.length,1);
+ assert.equal((await s.hypotheses({contextId:'h'})).items.length,1);
 });
