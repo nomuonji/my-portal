@@ -18,7 +18,8 @@ test('problem lifecycle, repeated attempts, revision conflicts and projection',a
  const start={problemId:'voice',attemptId:'A1',operationKey:' Remove Consumer Model ',conditions:'v5 two topics',action:'remove model input',expectedEffect:'style improves',targetCriterionIds:['quality'],relevance:'Compare same style target with and without model input'};
  await s.startAttempt({...base(),...start});
  await assert.rejects(s.startAttempt({...base(),...start,attemptId:'A2'}),/already running/);
- await s.finishAttempt({...base(),attemptId:'A1',outcome:'ineffective',result:'0/2',evidenceRefs:['actual comparison']});
+ const first=await s.finishAttempt({...base(),attemptId:'A1',outcome:'ineffective',result:'0/2',evidenceRefs:['actual comparison']});
+ assert.equal(first.continuation.decision,'parent_unresolved_choose_next_operation');assert.equal(first.continuation.sectionId,'voice');assert.equal(first.continuation.unresolvedCriteria[0].id,'quality');assert.equal(first.continuation.recordedNextAction,null,'missing next hint must not imply completion');
  await assert.rejects(s.finishAttempt({...base(),attemptId:'A1',outcome:'effective',result:'rewrite',evidenceRefs:['x']}),/already finished/);
  await assert.rejects(s.startAttempt({...base(),...start,attemptId:'A2',operationKey:'remove consumer model'}),/Repeated operation/);
  await s.startAttempt({...base(),...start,attemptId:'A2',retryReason:'new version tests regression',conditions:'v6'});
@@ -29,8 +30,8 @@ test('problem lifecycle, repeated attempts, revision conflicts and projection',a
  assert.equal((await s.get({contextId:'c'})).improvement.problems.find(x=>x.id==='voice').status,'investigating','attempt finish cannot resolve problem');
  await assert.rejects(s.changeProblem({...base(),problemId:'root',status:'resolved',reason:'child incomplete',evidence:[{criterionId:'quality',attemptId:'A1',refs:['x'],finding:'x'}]}),/finished effective attempt|Unresolved child/);
  await assert.rejects(s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'no proof'}),/requires evidence/);
- await s.finishAttempt({...base(),attemptId:'A2',outcome:'effective',result:'actual matched comparison',evidenceRefs:['test']});
- await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',attemptId:'A2',refs:['test'],finding:'verified'}]});
+ const effective=await s.finishAttempt({...base(),attemptId:'A2',outcome:'effective',result:'actual matched comparison',evidenceRefs:['test']});assert.equal(effective.continuation.decision,'parent_unresolved_choose_next_operation','positive operation still needs parent criterion resolution');
+ const resolved=await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',attemptId:'A2',refs:['test'],finding:'verified'}]});assert.equal(resolved.continuation.decision,'section_resolved_check_requested_scope');assert.deepEqual(resolved.continuation.unresolvedCriteria,[]);
  await s.changeProblem({...base(),problemId:'voice',status:'reopened',focus:true,reason:'new regression'});
  assert.equal(records.get('contexts/c').currentState,'legacy origin');assert.equal(records.get('contexts/c').nextActions,'legacy next');
  assert.equal((await s.get({contextId:'c'})).position.problemStatus,'reopened');
@@ -218,7 +219,7 @@ test('native attempt assessment is distinct from native run and cannot be forged
  await assert.rejects(s.assessNative({...b(),...assessment}),/must finish/);
  records.set('explorationBaseRuns/dojo__R-100',{...run,status:'finished',summary:'real run evidence',verdicts:[{result:'inconclusive'}]});
  await assert.rejects(s.assessNative({...b(),...assessment,evidenceRefs:['dojo-run:dojo:R-100','dojo-trial:dojo:T-1']}),/belong to the bound run/);
- await s.assessNative({...b(),...assessment});
+ const assessed=await s.assessNative({...b(),...assessment});assert.equal(assessed.continuation.decision,'parent_unresolved_choose_next_operation');assert.equal(assessed.continuation.sectionId,'p');
  assert.equal((await s.attempts({contextId:'native',attemptId:aId})).item.outcome,'effective');
  assert.equal(records.get('explorationBaseRuns/dojo__R-100').verdicts[0].result,'inconclusive');
  await assert.rejects(s.assessNative({...b(),...assessment}),/already recorded/);
@@ -295,4 +296,18 @@ test('real-work regression: partial progress across distinct stages is not stagn
  assert.equal(r.guidance(alchemy).level,'direct');
  const same=[a('new','partial','a','skitch'),a('again','partial','a','skitch'),a('old','partial','a','skitch')];assert.equal(r.guidance(same).level,'diagnostic');
  const voice=[a('v34','inconclusive','c','hand'),a('compose','ineffective','c','compose'),a('consumer','ineffective','c','consumer'),a('edit','partial','d','edit')];assert.equal(r.guidance(voice).level,'diagnostic');
+});
+
+test('operation on a child retains the parent contract and next-action hint',async()=>{
+ records.set('contexts/continuation',{revision:1,currentState:'',nextActions:''});
+ const b=()=>({contextId:'continuation',expectedRevision:records.get('contexts/continuation').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('parent')});await s.addProblem({...b(),problem:{...node('child','parent'),nextAction:'compare actual artifacts'}});
+ await s.changeProblem({...b(),problemId:'child',sectionProblemId:'parent',focus:true,reason:'parent contract'});
+ await s.activate({...b(),reason:'verified',migrationEvidence:['test']});
+ await s.startAttempt({...b(),problemId:'child',attemptId:'probe',operationKey:'probe',conditions:'same task',action:'compare',expectedEffect:'effect',targetCriterionIds:['quality'],localCriterionIds:['quality'],relevance:'test parent'});
+ const result=await s.finishAttempt({...b(),attemptId:'probe',outcome:'effective',result:'child effect',evidenceRefs:['artifact']});
+ assert.equal(result.continuation.sectionId,'parent');assert.equal(result.continuation.recordedNextAction,'compare actual artifacts');assert.equal(result.continuation.currentProblemId,'child');
+ const child=await s.changeProblem({...b(),problemId:'child',status:'resolved',focus:false,reason:'child proof',evidence:[{criterionId:'quality',attemptId:'probe',refs:['artifact'],finding:'child evidence'}]});
+ assert.equal(child.continuation.sectionId,'parent');assert.equal(child.continuation.decision,'parent_unresolved_choose_next_operation');assert.equal(child.continuation.unresolvedCriteria.length,1);assert.equal(child.continuation.currentProblemId,null);
+ assert.equal(records.get('contexts/continuation').improvement.problems.find(p=>p.id==='parent').status,'open');
 });
