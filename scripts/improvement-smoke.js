@@ -268,7 +268,7 @@ test('inline purpose outline preserves the real legacy contract, paused branch a
  records.set('contexts/inline',{revision:9,currentState:legacy,nextActions:'独立編集審査・正規リンク条件を確認'});
  const b=()=>({contextId:'inline',expectedRevision:records.get('contexts/inline').revision,confirm:true});
  const p=await s.previewLegacy({contextId:'inline'});assert.equal(p.activeProblemId,'1.1.1.(a)');assert.equal(p.sectionProblemId,'1.1.1');assert.equal(p.problems.find(p=>p.id==='1.2').status,'parked');assert.equal(p.problems.find(n=>n.id===p.activeProblemId).title,'市場で実際に売れた商材と購買動機の探索');
- assert.equal(p.problems.find(p=>p.id===p.sectionProblemId).criteria[0].text,'自分の成果、独立した再現。商品承認と自分の成約を混同しない。');
+ assert.equal(p.problems.find(n=>n.id===p.sectionProblemId).criteria[0].text,'自分の成果、独立した再現。商品承認と自分の成約を混同しない。');
  await s.importLegacy({...b(),digest:p.digest,nextAction:p.legacyNext,reason:'preserve real contract',historicalAttempts:[{attemptId:'old-a8',operationKey:'old traffic approach',conditions:'A8',action:'acquire clicks',result:'1037 clicks, no conversions',outcome:'ineffective',evidenceRefs:['legacy-context-revision:9']}]});
  await s.activate({...b(),reason:'verified',migrationEvidence:['legacy-context-revision:9']});
  const resume=await s.resume({contextId:'inline'});assert.equal(resume.current.id,'1.1.1.(a)');assert.ok(resume.constraints.includes('旧保留事項：旧CSV分析を前提条件にしない。'));assert.equal(resume.recentAttempts[0].historical,true);assert.equal(records.get('contexts/inline').currentState,legacy);
