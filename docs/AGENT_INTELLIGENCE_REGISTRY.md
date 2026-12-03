@@ -9,7 +9,7 @@
 - `skillPacks` + immutable `skillPackVersions`: canonical Skill Pack workflow manifests for new definitions. `viral-post-pack` continues to reference its original coordinator Skill and Dojo.
 - `intelligencePacks` + immutable `intelligencePackVersions`: historical storage for the seven old Intelligences. These IDs, versions, owner feedback and historical records **must not be destroyed**.
 
-The existing `intelligence_pack_get/list/version_*`, `intelligence_get/list`, and `cognitive_bundle_resolve` endpoints remain compatibility APIs. They do not imply a separate kind of intelligence runtime and should not be used for new capability taxonomy.
+The existing `intelligence_pack_get/list/version_*` and `cognitive_bundle_resolve` endpoints remain compatibility APIs. The duplicate `intelligence_get/list` aliases use the same registry handlers and are no longer advertised in tools/list; their direct dispatch remains for cached clients. Historical definitions remain accessible through `intelligence_pack_get/list`. These endpoints do not imply a separate kind of intelligence runtime and should not be used for new capability taxonomy.
 
 ## Migration of historical composite records
 
