@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {projectOverview,position,compactOverview}=require('../functions/globalOverview');
+const {projectOverview,position,compactOverview,projectTree}=require('../functions/globalOverview');
 const fs=require('node:fs');
 const path=require('node:path');
 const context=(id,patch={})=>({id,title:id,summary:'summary',status:'active',updatedAt:'2026-12-02T12:00:00Z',revision:4,...patch});
@@ -47,9 +47,9 @@ test('brief is bounded but never drops explicitly recorded current positions',()
 });
 test('Web and MCP share the existing authenticated read route and retain navigation',()=>{
   const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "overview"\) return structured\(await worldMap\.getOverview\(\{limitPerGroup:4\}\)\)/);
-  assert.match(read('netlify/functions/agent-ideas-api.mts'),/get\("detail"\) === "overview" \? await worldMap.getOverview\(\)/);
-  assert.match(read('functions/worldMapToolSchemas.js'),/'bootstrap', 'compact', 'full', 'overview'/);
+  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "overview"\) return structured\(await worldMap\.getOverview\(\{limitPerGroup:4,includeTreeText:true\}\)\)/);
+  assert.match(read('netlify/functions/agent-ideas-api.mts'),/detail === "overview" \? await worldMap.getOverview\(\{includeTree:true\}\)/);
+  assert.match(read('functions/worldMapToolSchemas.js'),/'bootstrap', 'compact', 'full', 'overview', 'tree'/);
   assert.match(read('src/App.js'),/Route path="\/imakoko" element=\{<GlobalOverview \/>\}/);
   assert.match(read('src/components/WorldHome.js'),/to: '\/imakoko'/);
   assert.match(read('src/components/GlobalOverview.js'),/get\('\?resource=world_map&detail=overview'\)/);
@@ -110,4 +110,33 @@ test('the default UI shows supplementary positions, not only explicit cards',()=
   assert.match(ui,/\[showRecords,setShowRecords\]=useState\(true\)/);
   assert.match(ui,/TreeLines nodes=\{g.children\}/);
   assert.match(ui,/n.current&&n.basis/);
+});
+
+test('server tree contains records outside the overview sample, warnings, and real evaluation zeros',()=>{
+  const ctx=Array.from({length:12},(_,i)=>context('extra-'+i,{title:'追加記録'+i,nextActions:'課題'+i}));
+  const dojo=[{id:'viral-post-method-discovery',title:'バズ',status:'active',target:{versionNumber:85},loop:{rated:10,pass:0,recentRated:10,recentPassRate:0},lastRun:{nextStep:'独立試作'}}];
+  const full=projectOverview(ctx,dojo,{generatedAt:'2026-12-03T10:00:00Z',warnings:['一部未取得']});
+  const {tree,treeText:out}=projectTree(full);
+  for(let i=0;i<12;i++)assert.ok(out.includes('追加記録'+i));
+  assert.match(out,/本人合格 0\/10/);
+  assert.match(out,/警告: 一部未取得/);
+  assert.equal(tree.covered+tree.supplementalCount,13);
+  assert.match(out,/Context 12件・道場 1件/);
+});
+test('paused activePath never appears as a live marker, unresolved path is not replaced with a goal',()=>{
+  const input=[context('paused',{status:'paused',currentState:'0. 停止対象\nactivePath = 0',nextActions:'保留課題'}),context('unresolved',{currentState:'0. 根\nactivePath = 0 > 1.2\nsectionGoal：未解決目標'})];
+  const {treeText:out}=projectTree(projectOverview(input,[]));
+  assert.match(out,/保留課題 — 保留・最終記録/);
+  assert.doesNotMatch(out,/保留課題 ← イマココ/);
+  assert.match(out,/0 > 1.2 ← イマココ — 経路ラベル未解決/);
+  assert.doesNotMatch(out,/未解決目標 ← イマココ/);
+});
+test('MCP and web routes share the server-built projection; UI does not rebuild the tree',()=>{
+  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "tree"\) return structured\(await worldMap\.getTree\(\)\)/);
+  assert.match(read('netlify/functions/agent-ideas-api.mts'),/detail === "tree" \? await worldMap.getTree\(\)/);
+  const ui=read('src/components/GlobalOverview.js');
+  assert.doesNotMatch(ui,/buildPurposeTree\(/);
+  assert.match(ui,/data\?\.purposeTree/);
+  assert.match(ui,/mode==='all'\?data\.treeText/);
 });
