@@ -202,3 +202,24 @@ test('cross-context dependency blocks work, rejects inherited cycles, and guards
  await cross.relation({...e(),expectedGraphRevision:1,remove:true,reason:'prerequisite no longer applicable'});
  assert.equal((await cross.get({})).edges.length,0);assert.equal((await cross.history({})).items.length,2);
 });
+
+test('native attempt assessment is distinct from native run and cannot be forged or finished through generic finish',async()=>{
+ const g=require('../functions/improvementCrossGraph');
+ records.set('contexts/native',{revision:1,status:'active',currentState:'',nextActions:''});
+ const b=()=>({contextId:'native',expectedRevision:records.get('contexts/native').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('p')});
+ await s.link({...b(),problemId:'p',kind:'dojo',linkId:'dojo',reason:'actual native link'});
+ await s.changeProblem({...b(),problemId:'p',focus:true,reason:'test'});await s.activate({...b(),reason:'test',migrationEvidence:['test']});
+ const run={id:'R-100',baseId:'dojo',status:'open',objective:'native controlled test'};
+ await s.db().runTransaction(async tx=>{run.improvementBinding=await s.bindNativeRun(tx,s.db(),run,{contextId:'native',expectedRevision:b().expectedRevision,problemId:'p',operationKey:'native test',conditions:'fixed',targetCriterionIds:['quality'],relevance:'test',expectedEffect:'quality evidence'});tx.set(s.db().collection('explorationBaseRuns').doc('dojo__R-100'),run);});
+ const aId=run.improvementBinding.attemptId;
+ await assert.rejects(s.finishAttempt({...b(),attemptId:aId,outcome:'effective',result:'fake',evidenceRefs:['fake']}),/Finish the canonical/);
+ const assessment={attemptId:aId,outcome:'effective',result:'observed effect',evidenceRefs:['dojo-run:dojo:R-100']};
+ await assert.rejects(s.assessNative({...b(),...assessment}),/must finish/);
+ records.set('explorationBaseRuns/dojo__R-100',{...run,status:'finished',summary:'real run evidence',verdicts:[{result:'inconclusive'}]});
+ await assert.rejects(s.assessNative({...b(),...assessment,evidenceRefs:['dojo-run:dojo:R-100','dojo-trial:dojo:T-1']}),/belong to the bound run/);
+ await s.assessNative({...b(),...assessment});
+ assert.equal((await s.attempts({contextId:'native',attemptId:aId})).item.outcome,'effective');
+ assert.equal(records.get('explorationBaseRuns/dojo__R-100').verdicts[0].result,'inconclusive');
+ await assert.rejects(s.assessNative({...b(),...assessment}),/already recorded/);
+});

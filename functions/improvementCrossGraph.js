@@ -3,18 +3,18 @@
 const crypto=require('node:crypto');
 const store=()=>require('./improvementStore');
 const graph=()=>require('./improvementGraph');
-const registry=()=>store().db().collection('portalContextAtlas').doc('improvementCrossGraph-v1');
+const registry=(database=store().db())=>database.collection('portalContextAtlas').doc('improvementCrossGraph-v1');
 const empty=()=>({revision:0,edges:[]});
 const key=(c,p)=>c+':'+p;
 const edgeId=e=>crypto.createHash('sha256').update(JSON.stringify([e.sourceContextId,e.sourceProblemId,e.targetContextId,e.targetProblemId,e.relation])).digest('hex').slice(0,32);
 function contextIds(edges){return [...new Set(edges.flatMap(e=>[e.sourceContextId,e.targetContextId]))];}
-async function load(tx,contextId,override){
- const snap=await tx.get(registry()),data=snap.exists?snap.data():empty();
+async function load(tx,contextId,override,database=store().db()){
+ const snap=await tx.get(registry(database)),data=snap.exists?snap.data():empty();
  const ids=contextIds(data.edges);
  const docs=new Map();
  if(ids.includes(contextId)||override){
   for(const id of [...new Set([...ids,...(override||[])])]){
-   const doc=await tx.get(store().db().collection('contexts').doc(id));
+   const doc=await tx.get(database.collection('contexts').doc(id));
    if(!doc.exists)throw Error('Cross-graph Context missing: '+id);
    docs.set(id,doc.data());
   }

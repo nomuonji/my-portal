@@ -10,6 +10,7 @@ class Snapshot {
 }
 class DocumentRef {
   constructor(db, collection, id) { this.db = db; this.collectionPath = collection; this.id = id; }
+  collection(name) { return new CollectionRef(this.db,this.collectionPath+'/'+this.id+'/'+name); }
   async get() { this.db.reads.push(this.collectionPath+'/'+this.id); return new Snapshot(this.id, this.db.records.get(this.collectionPath + '/' + this.id)); }
 }
 class CollectionRef {
@@ -1839,4 +1840,27 @@ test('research pages load only actual hypotheses and rated trials, preserve full
   assert.equal(done.status,'synthesized');
   assert.equal(db.reads.filter(x=>x.startsWith(H)).length,3,'only hypotheses plus one cited observation are read');
   assert.ok(db.reads.includes(H+baseId+'__S-1005'));
+});
+
+test('native run binding shares the operation gate and is atomic with original dojo run, not a second run',async()=>{
+ const db=new MemoryDb(),store=createStore({getDb:()=>db}),improvement=require('../functions/improvementStore');
+ await store.create({id:'test-base',title:'T',summary:'S',outcome,method,...auth});
+ const root=improvement.makeProblem({id:'p',title:'Problem',origin:'Observed gap',goal:'Actual improvement',criteria:[{id:'quality',text:'Measured result'}]});
+ root.links=[{kind:'dojo',id:'test-base'}];
+ db.records.set('contexts/c',{revision:1,status:'active',improvement:{mode:'active',problems:[root],activeProblemId:'p',sectionProblemId:'p',sequence:0}});
+ const binding={contextId:'c',expectedRevision:1,problemId:'p',targetCriterionIds:['quality'],operationKey:'compare mechanism',conditions:'fixed material',relevance:'discriminate causes',expectedEffect:'identify difference'};
+ const input={baseId:'test-base',objective:'controlled research',unknownTerritoryProbe:'inspect unexplored conditions',responseMode:'compact'};
+ await assert.rejects(store.startRun({...input,improvementBinding:{...binding,expectedRevision:99}}),/revision conflict/);
+ assert.equal(db.records.get('contexts/c').revision,1);
+ const started=await store.startRun({...input,improvementBinding:binding});assert.equal(started.runId,'R-001');
+ const aId=started.improvementBinding.attemptId,record=db.records.get('contexts/c/improvementAttempts/'+aId);
+ assert.equal(record.kind,'dojo_run_ref');assert.equal(record.status,undefined);
+ assert.equal((await improvement.projectAttempt(record,db)).status,'running');
+ await assert.rejects(store.startRun({...input,improvementBinding:{...binding,expectedRevision:2}}),/existing dojo run/);
+ await store.finishRun({baseId:'test-base',runId:'R-001',summary:'No clear effect',notMovedReason:'insufficient evidence',responseMode:'compact'});
+ const done=await improvement.projectAttempt(record,db);assert.equal(done.status,'finished');assert.equal(done.outcome,null);assert.equal(done.result,'No clear effect');
+ await assert.rejects(store.startRun({...input,improvementBinding:{...binding,expectedRevision:2}}),/Repeated operation/);
+ const second=await store.startRun({...input,improvementBinding:{...binding,expectedRevision:2,retryReason:'retest under independent materials',conditions:'new independent materials'}});
+ assert.equal(second.runId,'R-002');assert.equal(db.records.get('contexts/c/improvementAttempts/'+second.improvementBinding.attemptId).previousAttemptId,aId);
+ assert.equal(db.records.get('contexts/c').revision,3);
 });
