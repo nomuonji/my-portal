@@ -6,7 +6,7 @@ export default function AgentMemoryPanel({api}){
  const load=useCallback(async(before)=>{
   setBusy(true);setError('');
   try{
-   const resource=tab==='inbox'?'learning_inbox':tab==='materials'?'learning_materials':'agent_memories';
+   const resource=tab==='materials'?'learning_materials':'agent_memories';
    const params=new URLSearchParams({resource});
    if(before)params.set('before',before);
    if(tab==='memories'){if(query)params.set('q',query);if(domain)params.set('domain',domain);}
@@ -29,7 +29,7 @@ export default function AgentMemoryPanel({api}){
   <Typography variant="body2" color="text.secondary" sx={{mb:2}}>ユーザー提供教材、自律研究、経験・仮説の蓄積。Contextの進捗やSkillの実行規則とは独立しています。受領・研究記録は正式採用を意味しません。</Typography>
   <Paper variant="outlined" sx={{p:2,borderRadius:2}}>
    <Tabs value={tab} onChange={(_,v)=>{setTab(v);setDetail(null);}} variant="scrollable" scrollButtons="auto" sx={{mt:2}}>
-    <Tab value="inbox" label="旧受け渡し（履歴）"/><Tab value="materials" label="原典教材"/><Tab value="memories" label="研究・経験・仮説"/>
+    <Tab value="materials" label="原典教材"/><Tab value="memories" label="研究・経験・仮説"/>
    </Tabs>
    {tab==='memories'&&<Stack spacing={1} direction={{xs:'column',sm:'row'}} sx={{my:1}}>
     <TextField size="small" label="記憶検索" value={query} onChange={e=>setQuery(e.target.value)}/><TextField size="small" label="分野（完全一致）" value={domain} onChange={e=>setDomain(e.target.value)}/>
@@ -37,7 +37,6 @@ export default function AgentMemoryPanel({api}){
    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{my:1}}>
     <Typography variant="caption" color="text.secondary">{items.length} 件表示</Typography><Button size="small" disabled={busy} onClick={()=>load()}>更新</Button>
    </Stack>
-   {tab==='inbox'&&<Alert severity="info" sx={{mb:1}}>旧学習受け渡しは終了しました。未受領記録は履歴として保持しています。</Alert>}
    {error&&<Alert severity="error" sx={{mb:1}}>{error}</Alert>}
    {busy&&<CircularProgress size={20}/>}
    {!busy&&!items.length&&<Typography color="text.secondary" sx={{py:2}}>表示する記録がありません。</Typography>}
@@ -45,12 +44,12 @@ export default function AgentMemoryPanel({api}){
    {items.map(item=><Paper key={item.id} variant="outlined" sx={{p:1.5,overflowWrap:'anywhere'}}>
     <Stack direction="row" alignItems="start" justifyContent="space-between" spacing={1}>
       <Typography fontWeight={700}>{item.title||item.postKey||item.id}</Typography>
-      <Chip size="small" variant="outlined" label={tab==='inbox'?'未受領':item.learningStatus==='unverified'?'未検証':item.status==='candidate'?'候補':item.status||'記録'}/>
+      <Chip size="small" variant="outlined" label={item.learningStatus==='unverified'?'未検証':item.status==='candidate'?'候補':item.status||'記録'}/>
     </Stack>
     {item.sourceUrl&&<Typography variant="body2" component="a" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceUrl}</Typography>}
     {item.truncated&&<Typography variant="caption" color="text.secondary" display="block">元投稿の省略あり</Typography>}
     {item.domains?.length>0&&<Typography variant="caption" color="text.secondary" display="block">{item.domains.join(' / ')}</Typography>}
-    {tab!=='inbox'&&<Button size="small" disabled={busy} onClick={()=>open(item.id)}>詳細を表示</Button>}
+    <Button size="small" disabled={busy} onClick={()=>open(item.id)}>詳細を表示</Button>
    </Paper>)}
    </Stack>
    {cursor&&<Button disabled={busy} onClick={()=>load(cursor)}>さらに表示</Button>}
