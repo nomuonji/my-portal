@@ -229,7 +229,8 @@ test('proportional research guidance preserves routine work and challenges stall
  assert.equal(r.guidance([],[],[]).level,'direct');
  const a=(id,outcome)=>({id,status:'finished',outcome});
  assert.equal(r.guidance([a('a','effective'),a('b','ineffective')]).level,'direct');
- assert.equal(r.guidance([a('a','inconclusive'),a('b','partial'),a('c','ineffective')]).level,'diagnostic');
+ assert.equal(r.guidance([a('a','inconclusive'),a('b','partial'),a('c','ineffective')]).level,'compare');
+ assert.equal(r.guidance([a('a','inconclusive'),a('b','ineffective'),a('c','ineffective')]).level,'diagnostic');
  assert.equal(r.guidance([], [{id:'h1',status:'proposed'},{id:'h2',status:'proposed'}],[{sourceId:'h1',targetId:'h2',relation:'contradicts'}]).level,'compare');
  assert.equal(r.guidance([{status:'running'},{status:'finished',outcome:'abandoned'}]).recentNonEffective,0);
 });
@@ -277,10 +278,21 @@ test('inline purpose outline preserves the real legacy contract, paused branch a
 });
 test('negative diagnosis does not reset lack of improvement; old failures do not force research forever',()=>{
  const r=require('../functions/improvementResearch'),a=(id,outcome)=>({id,status:'finished',outcome});
- const old=[a('a','ineffective'),a('b','partial'),a('c','ineffective')];
+ const old=[a('a','ineffective'),a('b','inconclusive'),a('c','ineffective')];
  assert.equal(r.guidance([a('new','effective'),...old]).level,'direct');
  const g=r.guidance([{...a('diag','effective'),researchDesign:{objective:'discrimination'}},...old]);
  assert.equal(g.level,'diagnostic');assert.equal(g.recentNonEffective,3);assert.equal(g.recentDiagnosticSuccess,1);
  assert.deepEqual(g.failureRefs,['a','c']);
  assert.equal(r.guidance([{id:'native',status:'finished',outcome:null}]).unassessedAttempts,1);
+});
+
+test('real-work regression: partial progress across distinct stages is not stagnation',()=>{
+ const r=require('../functions/improvementResearch');
+ const a=(id,outcome,problemId,operationKey)=>({id,status:'finished',outcome,problemId,operationKey});
+ const hypotheses=[{id:'match',status:'proposed'},{id:'no-purchase',status:'proposed'}],relations=[{sourceId:'match',targetId:'no-purchase',relation:'contradicts'}];
+ const alchemy=[a('skitch','partial','a','skitch'),a('puzzle','partial','c','prototype'),a('content','partial','b','research'),a('tv','partial','a','tv'),a('ranking','partial','a','ranking'),a('a8','ineffective','d','old traffic')];
+ const g=r.guidance(alchemy,hypotheses,relations);assert.equal(g.recentNonEffective,6);assert.equal(g.negativeObservations,1);assert.equal(g.repeatObservations,0);assert.equal(g.level,'compare');
+ assert.equal(r.guidance(alchemy).level,'direct');
+ const same=[a('new','partial','a','skitch'),a('again','partial','a','skitch'),a('old','partial','a','skitch')];assert.equal(r.guidance(same).level,'diagnostic');
+ const voice=[a('v34','inconclusive','c','hand'),a('compose','ineffective','c','compose'),a('consumer','ineffective','c','consumer'),a('edit','partial','d','edit')];assert.equal(r.guidance(voice).level,'diagnostic');
 });
