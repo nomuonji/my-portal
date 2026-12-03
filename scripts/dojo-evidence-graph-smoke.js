@@ -236,6 +236,26 @@ test('Rule merge proposals require exact pinned text, real human verdicts and in
  assert.equal(stale.evidenceEligible,false);
 });
 
+test('pending human ratings do not instruct the agent to stop independent work or unlock release',()=>{
+  const {loopView}=require('../functions/explorationLoop');
+  const baseNow={method:{version:'v20',bodyRef:{versionNumber:20}},outcome:{confirmedBy:'user'}};
+  const accepted=rated('T-001','pass',['H-001'],{version:20,methodVersion:'v20'});
+  const pending={id:'T-002',kind:'trial',status:'awaiting',version:20,methodVersion:'v20',
+    label:'Awaiting review',body:'A complete text post awaiting human review',hypothesisIds:['H-001']};
+  const args={feedbackLog:[],base:baseNow,hypotheses:[h('H-001')]};
+  const before=loopView({...args,trials:[accepted]});
+  const after=loopView({...args,trials:[accepted,pending]});
+  assert.equal(after.awaiting.length,1);
+  assert.equal(after.awaiting[0].reviewStatus,'ready');
+  assert.equal(after.overall.rated,1);
+  assert.equal(after.gates.canReleaseNewVersion,false);
+  assert.deepEqual(after.gates,before.gates);
+  assert.ok(!before.nextActions.some(x=>x.includes('評価可能な見本が')));
+  const guidance=after.nextActions.find(x=>x.includes('評価可能な見本が'));
+  assert.match(guidance,/評価・承認に依存しない研究・実作・比較は続ける/);
+  assert.match(guidance,/既存の提出・リリースゲートは維持/);
+});
+
 test('release regression monitor warns only after enough human ratings and disjoint intervals',()=>{
  const {loopView}=require('../functions/explorationLoop');
  const r=(id,version,verdict)=>rated(id,verdict,['H-001'],{version,methodVersion:version===2?'v2':'v1'});
