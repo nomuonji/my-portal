@@ -30,7 +30,18 @@ function preview(d){
  if(path.join('|')!==expected.join('|'))throw Error('Legacy path mismatch');
  const sectionProblemId=last.startsWith('(')?active.parentId:active.id,section=byId.get(sectionProblemId);
  section.origin=fields.sectionGoal;section.goal=fields.sectionGoal;
- section.criteria=[{id:'legacy-exit',text:fields.exitEvidence,requiresHuman:/本人合格|本人採否|本人評価/.test(fields.exitEvidence)}];
+ section.legacyExitContract=fields.exitEvidence;
+// Never infer that showing work for human review is a passing-rating gate.
+// The exact known owner contract distinguishes submission from a claim of acceptance.
+const explicitSubmission=fields.exitEvidence.includes('改善稿の原文を本人評価に接続。本人採否なしに本人合格を主張しない。');
+const clauses=explicitSubmission?fields.exitEvidence.split(/(?=[①②③④])/):[fields.exitEvidence];
+if(explicitSubmission&&clauses.length===5){
+ const prefix=clauses.shift();
+ section.criteria=clauses.map((text,i)=>({id:'legacy-exit-'+(i+1),text:(i===0?prefix:'')+text,requiresHuman:false}));
+}else{
+ const ambiguous=/本人合格|本人採否|本人評価/.test(fields.exitEvidence);
+ section.criteria=[{id:'legacy-exit',text:fields.exitEvidence,requiresHuman:false,reviewRequired:ambiguous}];
+}
  section.status='investigating';active.status='investigating';
  return {digest:crypto.createHash('sha256').update(JSON.stringify([d.revision,source,next])).digest('hex'),sourceRevision:d.revision,problems,activeProblemId,sectionProblemId,legacyNext:next||fields.next||'',legacyBoundary:fields.boundary||'',legacyEvidence:fields.evidence||'',note:'All legacy text is retained. Unverified old closure labels stay open; criteria must be defined before resolution.'};
 }

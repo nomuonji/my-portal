@@ -2,7 +2,7 @@
 const crypto=require('node:crypto');
 const {getDocumentDb}=require('./documentDb');
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
-const statuses=['open','investigating','validating','blocked','parked','resolved','reopened'];
+const statuses=['open','investigating','validating','blocked','parked','resolved','reopened','superseded'];
 const outcomes=['effective','partial','ineffective','inconclusive','abandoned'];
 const id=(v)=>{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.()-]{0,159}$/.test(v))throw Error('Invalid identifier');return v;};
 const str=(v,n=2000)=>{if(typeof v!=='string'||!v.trim()||v.length>n)throw Error('Required text or length invalid');return v.trim();};
@@ -15,18 +15,19 @@ const stateOf=d=>d.improvement||{schemaVersion:1,mode:'shadow',activeProblemId:n
 const problem=(s,k)=>{const p=s.problems.find(x=>x.id===id(k));if(!p)throw Error('Problem not found');return p;};
 function pathOf(s,k){const result=[],seen=new Set();while(k){if(seen.has(k))throw Error('Problem cycle');seen.add(k);const p=problem(s,k);result.unshift(p);k=p.parentId;}return result;}
 function validate(s){
+ require('./improvementGraph').validateProblems(s);
  if(!['shadow','active'].includes(s.mode)||s.problems.length>100)throw Error('Invalid problem state or capacity; split Context deliberately');
  if(new Set(s.problems.map(p=>p.id)).size!==s.problems.length)throw Error('Duplicate problem ID');
- for(const p of s.problems){pathOf(s,p.id);if(!statuses.includes(p.status))throw Error('Invalid status');if(p.status==='resolved'&&s.problems.some(x=>x.parentId===p.id&&x.status!=='resolved'))throw Error('Unresolved child');}
- if(s.activeProblemId&&pathOf(s,s.activeProblemId).some(p=>['resolved','parked','blocked'].includes(p.status)))throw Error('Active path cannot be resolved, parked or blocked');
+ for(const p of s.problems){pathOf(s,p.id);if(!statuses.includes(p.status))throw Error('Invalid status');if(p.status==='resolved'&&s.problems.some(x=>x.parentId===p.id&&!require('./improvementGraph').childSatisfied(s,x)))throw Error('Unresolved child');}
+ if(s.activeProblemId&&pathOf(s,s.activeProblemId).some(p=>['resolved','parked','blocked','superseded'].includes(p.status)))throw Error('Active path cannot be resolved, parked or blocked');
  if(s.activeProblemId&&(!s.sectionProblemId||!pathOf(s,s.activeProblemId).some(p=>p.id===s.sectionProblemId)))throw Error('Focus must be inside the research section');
  if(s.mode==='active'&&!s.problems.length)throw Error('No problems to activate');
  if(Buffer.byteLength(JSON.stringify(s))>250000)throw Error('Problem state capacity exceeded; split Context deliberately');
  return s;
 }
 function position(s){if(!s||s.mode!=='active')return null;
- if(!s.activeProblemId)return {activePath:'',pathLabels:[],current:'',goal:'',exit:'',next:'',explicit:false};
- const path=pathOf(s,s.activeProblemId),leaf=path.at(-1),section=problem(s,s.sectionProblemId||leaf.id);
+ if(!s.activeProblemId&&!s.sectionProblemId)return {activePath:'',pathLabels:[],current:'',goal:'',exit:'',next:'',explicit:false};
+ const path=pathOf(s,s.activeProblemId||s.sectionProblemId),leaf=path.at(-1),section=problem(s,s.sectionProblemId||leaf.id);
  return {activePath:path.map(p=>p.id).join(' > '),pathLabels:path.map(p=>p.title),current:leaf.title,goal:section.goal,exit:section.criteria.map(c=>c.text).join(' / '),next:leaf.nextAction||'',explicit:true,problemOrigin:section.origin,problemStatus:leaf.status,sectionProblemId:section.id};
 }
 function makeProblem(input){
@@ -56,7 +57,7 @@ async function get(input){
 }
 async function addProblem(input){return mutate(input,async(s,ref,tx)=>{
  const p=makeProblem(input.problem||{});if(s.problems.some(x=>x.id===p.id))throw Error('Problem already exists');
- if(p.parentId&&pathOf(s,p.parentId).some(x=>x.status==='resolved'))throw Error('Reopen resolved parent before adding child');
+ if(p.parentId&&pathOf(s,p.parentId).some(x=>['resolved','superseded'].includes(x.status)))throw Error('Reopen resolved parent before adding child');
  s.problems.push(p);const seq=++s.sequence;tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_added',problemId:p.id,problem:p,createdAt:now()});return {problem:p};
 });}
 async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
@@ -64,9 +65,11 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
  const before={status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null};
  if(input.status!==undefined){
   if(!statuses.includes(input.status))throw Error('Invalid status');
+  if(input.status==='superseded'||p.status==='superseded')throw Error('Superseded problems are historical; use restructure and replacement lineage');
   if(p.status==='resolved'&&input.status!=='reopened')throw Error('Resolved problem must be explicitly reopened');
   if(input.status==='reopened'&&p.status!=='resolved')throw Error('Only resolved problem can reopen');
   if(input.status==='resolved'){
+   if(require('./improvementGraph').unmetDependencies(s,p.id).length)throw Error('Unresolved prerequisite');
    if(!p.criteria.length)throw Error('Resolution criteria are not defined');
    if(!Array.isArray(input.evidence)||input.evidence.length!==p.criteria.length)throw Error('Every criterion requires evidence');
    const evidence=[];
@@ -107,7 +110,8 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
   if(!problem(s,sectionId).criteria.length)throw Error('Section resolution criteria are not defined');
   s.activeProblemId=p.id;s.sectionProblemId=sectionId;
  }
- if(input.focus===false&&s.activeProblemId===p.id){s.activeProblemId=null;s.sectionProblemId=null;}
+ if(input.focus===false&&s.activeProblemId===p.id){s.activeProblemId=null;if(s.sectionProblemId===p.id&&['resolved','parked','blocked','superseded'].includes(p.status))s.sectionProblemId=null;}
+ if(s.sectionProblemId===p.id&&['resolved','parked','blocked','superseded'].includes(p.status)&&!s.activeProblemId)s.sectionProblemId=null;
  p.updatedAt=now();
  const seq=++s.sequence;
  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_change',problemId:p.id,before,after:{status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null},reason,createdAt:now()});
@@ -117,6 +121,7 @@ async function activate(input){return mutate(input,async(s,ref,tx)=>{
  if(s.mode==='active')throw Error('Already active');
  if(s.migration){const snap=await tx.get(ref);if(s.migration.contentDigest!==legacyDigest(snap.data()))throw Error('Legacy state changed since migration; reconcile before activation');}
  if(!s.activeProblemId)throw Error('Select an active problem before activation');
+ if(s.migration&&problem(s,s.sectionProblemId).criteria.some(c=>c.reviewRequired))throw Error('Ambiguous legacy evaluation contract; review before activation');
  const migrationEvidence=refs(input.migrationEvidence);if(!migrationEvidence.length)throw Error('Migration verification references required');
  const seq=++s.sequence;
  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'activation',problemId:s.activeProblemId,migrationEvidence,reason:str(input.reason,2000),createdAt:now()});
@@ -125,7 +130,8 @@ async function activate(input){return mutate(input,async(s,ref,tx)=>{
 function checkRelevance(s,input){
  const p=problem(s,input.problemId);
  const path=pathOf(s,p.id);
- if(path.some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ if(require('./improvementGraph').unmetDependencies(s,p.id).length)throw Error('Unresolved prerequisite; work on prerequisite instead');
+ if(path.some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
  const sectionProblemId=s.mode==='active'?s.sectionProblemId:(input.sectionProblemId||p.id);
  if(!sectionProblemId||!path.some(x=>x.id===sectionProblemId))throw Error('Operation is outside the active research section; explicitly review and move the section first');
  const section=problem(s,sectionProblemId);
@@ -145,7 +151,7 @@ async function checkAction(input){
  return {contextId,revision:snap.data().revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
 }
 async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
- const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
  const link=checkRelevance(s,input);
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
@@ -157,7 +163,7 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
  }
  const hypothesisRef=await verifyHypothesis(s,p,ref,tx,input.hypothesisRef);
- const a={id:attemptId,problemId:p.id,...link,hypothesisRef,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
+ const a={id:attemptId,problemId:p.id,originalPath:pathOf(s,p.id).map(n=>n.id),...link,hypothesisRef,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
  tx.set(attempt,a);tx.set(pointer,{attemptId,open:true,fingerprint:a.fingerprint});return {attempt:a};
 });}
 async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
@@ -334,13 +340,13 @@ async function resume(input){
  if(!snap.exists)throw Error('Context not found');
  const d=snap.data(),s=stateOf(d);
  if(s.mode!=='active')return {contextId:snap.id,revision:d.revision,mode:s.mode,note:'Legacy Context is still canonical; shadow data is migration-only.'};
- if(!s.activeProblemId)return {contextId:snap.id,revision:d.revision,mode:s.mode,activeProblemId:null,openProblems:s.problems.filter(p=>p.status!=='resolved').map(p=>({id:p.id,title:p.title,status:p.status})),note:'No current focus; explicitly select an unresolved section.'};
- const path=pathOf(s,s.activeProblemId),section=problem(s,s.sectionProblemId),leaf=path.at(-1);
+ if(!s.activeProblemId&&!s.sectionProblemId)return {contextId:snap.id,revision:d.revision,mode:s.mode,activeProblemId:null,openProblems:s.problems.filter(p=>p.status!=='resolved').map(p=>({id:p.id,title:p.title,status:p.status})),note:'No current focus; explicitly select an unresolved section.'};
+ const path=pathOf(s,s.activeProblemId||s.sectionProblemId),section=problem(s,s.sectionProblemId),leaf=path.at(-1);
  const descendants=s.problems.filter(p=>pathOf(s,p.id).some(n=>n.id===section.id));
  const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const rows=(await ref.collection('improvementAttempts').where('sectionProblemId','==',section.id).orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
- const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:a.result||a.expectedEffect||'',previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
+ const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
  const openCriteria=section.criteria.map(c=>({...c,resolved:section.status==='resolved'&&Boolean(section.resolution?.evidence?.some(e=>e.criterionId===c.id))}));
- return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
+ return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',problemRelations:(s.problemRelations||[]).filter(e=>descendants.some(p=>p.id===e.sourceId||p.id===e.targetId)),subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
 }
-module.exports={resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
+module.exports={mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
