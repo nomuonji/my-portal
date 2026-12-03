@@ -248,6 +248,15 @@ function directoryView(result) {
     boundaries: safeArray(settings.boundaries, 40),
   };
 }
+// Workspace landing only consumes projects and packs. Dojos are loaded separately by the caller.
+async function getWorkspaceIndex() {
+  const [projects,packs]=await Promise.allSettled([listCollection('projects'),skillPacks.list()]);
+  return {
+    projects: projects.status==='fulfilled'?projects.value.map(summarizeProject).sort((a,b)=>a.name.localeCompare(b.name)):[],
+    skillPacks: packs.status==='fulfilled'?(packs.value.items||[]):[],
+    warnings:[...(projects.status==='rejected'?['projects: unavailable']:[]),...(packs.status==='rejected'?['skillPacks: unavailable']:[])],
+  };
+}
 async function get() {
   const results = await Promise.allSettled([
     ensureAgentGuide(),
@@ -382,4 +391,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };

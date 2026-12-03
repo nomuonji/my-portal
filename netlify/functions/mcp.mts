@@ -582,14 +582,18 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
-  await ensureAgentData();
-  if (name === "world_map_get") return structured(args?.detail === "overview" ? await worldMap.getOverview({limitPerGroup:4}) : args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
+  if (name === "context_list") return structured(await contextRegistry.list(args));
+  if (name === "context_get") return structured(await contextRegistry.get(args));
+  if (name === "context_history") return structured(await contextRegistry.listEvents(args));
+  if (name === "world_map_get" && args?.detail === "overview") return structured(await worldMap.getOverview({limitPerGroup:4}));
+  if (name !== "portal_workspace_open") await ensureAgentData();
+  if (name === "world_map_get") return structured(args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
   if (name === "portal_workspace_open") {
     // Reuse the existing globally registered MCP tool for the Skill Dojo UI.
     // ChatGPT may cache tools/list across a plugin connection, even as the
     // HTML resource and deployed server are refreshed. Avoid a new tool name.
     const [world, activeBases] = await Promise.all([
-      worldMap.get(),
+      worldMap.getWorkspaceIndex(),
       explorationBaseStore.list({ status: "active" }),
     ]);
     const projects = (world.projects || []).filter((p: any) => p && p.id).map((p: any) => ({
@@ -629,7 +633,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     }));
     return {
       content: [{ type: "text", text: "Opened My Portal Workspace. Select a Skill Dojo or Project/Context." }],
-      structuredContent: { projects, dojos, skillPacks:world.skillPacks || [] },
+      structuredContent: { projects, dojos, skillPacks:world.skillPacks || [], warnings:world.warnings || [] },
     };
   }
   if (name === "portal_workspace_contexts") {
@@ -831,16 +835,12 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
       structuredContent: { projectId: args.projectId, contexts },
     };
   }
-  if (name === "context_list") return structured(await contextRegistry.list(args));
-  if (name === "context_get") return structured(await contextRegistry.get(args));
   if (name === "context_save") {
     // The full event history is read with context_get; echoing it after every save cost tens of thousands of tokens.
     const saved: any = await contextRegistry.save(args);
     return structured({ context: saved.context, linkedProjects: saved.linkedProjects, historyCount: (saved.history || []).length });
   }
-  if (name === "context_history") return structured(await contextRegistry.listEvents(args));
   if (name === "context_event_create") return structured(await contextRegistry.addEvent(args));
-  if (name === "learning_inbox_list") return structured(await learningInbox.list(args));
   if (name === "learning_material_list") return structured(await learningInbox.materials(args));
   if (name === "learning_material_get") return structured(await learningInbox.getMaterial(args));
   if (name === "agent_memory_list") return structured(await agentMemory.list(args));
