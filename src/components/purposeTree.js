@@ -142,4 +142,4 @@ function treeText(tree,generatedAt,meta={}){
   [...tree.roots,...(tree.additional||[])].forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
-module.exports={buildPurposeTree,treeText,recordedPosition,dojoCaption};
+export {buildPurposeTree,treeText,recordedPosition,dojoCaption};
