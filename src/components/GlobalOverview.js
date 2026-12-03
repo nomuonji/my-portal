@@ -3,7 +3,7 @@ import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogCont
 import { Refresh, ContentCopy, Search } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { auth } from '../firebase';
-import { treeText } from './purposeTree';
+import { treeText, recordFreshnessCaption } from './purposeTree';
 
 async function get(path) {
   const user=auth.currentUser;
@@ -34,7 +34,7 @@ function TreeLines({nodes,open,prefix=''}) {
         <Box sx={{display:'flex',alignItems:'baseline',gap:0,minWidth:0}}>
           <Box component="span" aria-hidden sx={{whiteSpace:'pre',fontFamily:'monospace',color:'text.disabled',flexShrink:0,fontSize:13}}>{prefix+(last?'└─ ':'├─ ')}</Box>
           <Box component={n.record?'button':'span'} type={n.record?'button':undefined} onClick={n.record?()=>open(n.record,n.related):undefined} sx={{minWidth:0,border:0,p:0,background:'transparent',textAlign:'left',font:'inherit',fontSize:{xs:13,md:14},lineHeight:1.7,cursor:n.record?'pointer':'default',color:n.current?'warning.main':'text.primary',fontWeight:n.current?750:500,overflowWrap:'anywhere','&:hover':n.record?{textDecoration:'underline'}:{}}}>
-            {n.title}{n.current&&' ← イマココ'}{n.current&&n.basis&&<Box component="span" sx={{fontWeight:400,fontSize:11,color:'text.secondary'}}>（{n.basis}）</Box>}{n.note&&<Box component="span" sx={{color:'text.secondary',fontSize:11,fontWeight:400}}> — {n.note}</Box>}
+            {n.title}{n.current&&' ← イマココ'}{n.current&&n.basis&&<Box component="span" sx={{fontWeight:400,fontSize:11,color:'text.secondary'}}>（{n.basis}）</Box>}{n.note&&<Box component="span" sx={{color:'text.secondary',fontSize:11,fontWeight:400}}> — {n.note}</Box>}{!n.children?.length&&recordFreshnessCaption(n.record)&&<Box component="span" sx={{color:n.record?.freshness?.state==='review'?'warning.main':'text.secondary',fontSize:10,fontWeight:400}}> [{recordFreshnessCaption(n.record)}]</Box>}
           </Box>
         </Box>
         {!!n.children?.length&&<TreeLines nodes={n.children} open={open} prefix={prefix+(last?'   ':'│  ')}/>}
@@ -70,14 +70,14 @@ export default function GlobalOverview() {
     }catch(e){setDetailError(e.message);}
   };
   const copy=async(full=false)=>{
-    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):mode==='all'?data.treeText:treeText({...tree,roots,additional},data.generatedAt,{warnings:data.warnings}));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
+    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):mode==='all'?data.treeText:treeText({...tree,roots,additional},data.generatedAt,{warnings:data.warnings,hierarchy:data.hierarchy}));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
     catch(e){setCopyMessage('コピーできませんでした。ブラウザのクリップボード権限を確認してください。');}
   };
   const raw=detail&&selected&&detail.key===key(selected)?detail.raw:null;
   const c=raw?.context;
   return <Box sx={{maxWidth:1240,mx:'auto',pb:3}}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{mb:1.5,flexWrap:'wrap'}}>
-      <Box><Typography variant="h5" fontWeight={850}>全体イマココ</Typography><Typography variant="caption" color="text.secondary">{data?formatDate(data.generatedAt)+' ｜ 主要な活動の現在地':''}</Typography></Box>
+      <Box><Typography variant="h5" fontWeight={850}>全体イマココ</Typography><Typography variant="caption" color="text.secondary">{data?formatDate(data.generatedAt)+' ｜ 主要な活動の現在地'+(data.hierarchy?.source==='context'?' ｜ 目的階層 rev.'+data.hierarchy.revision:''):''}</Typography></Box>
       <Stack direction="row" alignItems="center" gap={.4}>
         <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_,v)=>v&&setMode(v)} aria-label="俯瞰範囲" sx={{'& .MuiToggleButton-root':{px:1,py:.4,fontSize:12}}}>
           <ToggleButton value="all">全体</ToggleButton><ToggleButton value="human">人生</ToggleButton><ToggleButton value="agent">自己改善</ToggleButton>
@@ -108,7 +108,7 @@ export default function GlobalOverview() {
         </Box>
         <Divider sx={{mt:.5,mb:.75}}/>
         <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-          <Typography variant="caption" color="text.secondary">← イマココ：正式な現在地／記録上の次の課題。実行中を意味しない。</Typography>
+          <Typography variant="caption" color="text.secondary">← イマココ：記録上の現在地・次の課題。更新日・要照合は実行中や検証済みを意味しない。</Typography>
           <Button size="small" onClick={()=>copy(true)} disabled={loading} sx={{fontSize:11,color:'text.secondary'}}>ブリーフ</Button>
           <Button size="small" onClick={()=>setShowRecords(v=>!v)} sx={{flexShrink:0,fontSize:11,color:'text.secondary'}}>{showRecords?'関連Contextを折り畳む':'関連Contextを表示'}</Button>
         </Stack>
