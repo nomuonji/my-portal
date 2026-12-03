@@ -37,6 +37,19 @@ function makeProblem(input){
  if(new Set(normalized.map(c=>c.id)).size!==normalized.length)throw Error('Duplicate criteria');
  return {id:id(input.id),parentId:input.parentId?id(input.parentId):null,title:str(input.title,220),origin:str(input.origin,3000),goal:str(input.goal,2000),criteria:normalized,status:'open',nextAction:input.nextAction?str(input.nextAction,2000):'',sourceRefs:refs(input.sourceRefs),constraints:refs(input.constraints),resolution:null,createdAt:now(),updatedAt:now()};
 }
+// Return the parent contract at the operation boundary, not another ledger or a stop gate.
+function continuation(s,sectionId){
+ if(s.mode!=='active'||!sectionId)return null;
+ const section=problem(s,sectionId),path=pathOf(s,sectionId);
+ const inactive=path.find(p=>['parked','blocked','superseded','resolved'].includes(p.status));
+ const focus=s.sectionProblemId===sectionId&&s.activeProblemId?problem(s,s.activeProblemId):null;
+ const resolved=section.status==='resolved';
+ return {sectionId,sectionStatus:section.status,sectionGoal:section.goal,
+  unresolvedCriteria:resolved?[]:section.criteria.map(c=>({id:c.id,text:c.text,requiresHuman:c.requiresHuman===true})),
+  currentProblemId:focus?.id||null,recordedNextAction:focus?.nextAction||null,
+  decision:resolved?'section_resolved_check_requested_scope':inactive?'section_inactive_check_actual_constraints':'parent_unresolved_choose_next_operation',
+  note:resolved?'Only this section is resolved; check the requested scope before ending.':inactive?'Respect the recorded state and actual constraints; do not reopen or change scope without evidence.':'This operation ended, not the request. Use the recorded parent criteria and observed result to select and execute the next useful authorized action if available. The recorded next action is a hint, not proof of feasibility or novelty. No extra read or status write is required.'};
+}
 async function mutate(input,action){
  if(input.confirm!==true)throw Error('confirm=true required');
  if(!Number.isInteger(input.expectedRevision)||input.expectedRevision<1)throw Error('expectedRevision required');
@@ -48,7 +61,7 @@ async function mutate(input,action){
   const cross=require('./improvementCrossGraph'),snapshot=await cross.load(tx,contextId);
   const s=JSON.parse(JSON.stringify(stateOf(d))),result=await action(s,ref,tx,snapshot);
   validate(s);const next={...d,improvement:s,revision:d.revision+1,updatedAt:now()};cross.validateMutation(snapshot,contextId,next);tx.set(ref,next);
-  return {contextId,revision:d.revision+1,improvement:s,...result};
+  return {contextId,revision:d.revision+1,...result,improvement:s};
  });
 }
 async function get(input){
@@ -116,7 +129,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
  p.updatedAt=now();
  const seq=++s.sequence;
  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_change',problemId:p.id,before,after:{status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null},reason,createdAt:now()});
- return {problem:p};
+ return {...(input.status==='resolved'&&before.sectionProblemId?{continuation:continuation(s,before.sectionProblemId)}:{}),problem:p};
 });}
 async function activate(input){return mutate(input,async(s,ref,tx)=>{
  if(s.mode==='active')throw Error('Already active');
@@ -180,7 +193,7 @@ async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
  if(!old.exists||old.data().attemptId!==a.id||!old.data().open)throw Error('Attempt pointer conflict');
  const researchObservation=require('./improvementResearch').observe(a.researchDesign,input.researchObservation,evidenceRefs,input.outcome);
  const result={...a,status:'finished',outcome:input.outcome,result:str(input.result,4000),evidenceRefs,...(researchObservation?{researchObservation}:{}),finishedAt:now()};
- const seq=++s.sequence;tx.set(attempt,result);tx.set(pointer,{attemptId:a.id,open:false,fingerprint:a.fingerprint});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'attempt_finished',problemId:a.problemId,attemptId:a.id,outcome:result.outcome,createdAt:now()});return {attempt:result};
+ const seq=++s.sequence;tx.set(attempt,result);tx.set(pointer,{attemptId:a.id,open:false,fingerprint:a.fingerprint});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'attempt_finished',problemId:a.problemId,attemptId:a.id,outcome:result.outcome,createdAt:now()});return {continuation:continuation(s,a.sectionProblemId),attempt:result};
 });}
 async function attempts(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId);
@@ -410,6 +423,6 @@ async function assessNative(input){return mutate(input,async(s,ref,tx)=>{
  }
  const assessment={outcome:input.outcome,result:str(input.result,4000),evidenceRefs,assessedAt:now()};
  const seq=++s.sequence;tx.set(target,{...a,assessment});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'native_criterion_assessment',problemId:a.problemId,attemptId:a.id,assessment,createdAt:now()});
- return {attempt:{...actual,...assessment,assessment},note:'Criterion interpretation only; canonical dojo run, verdicts and ratings unchanged.'};
+ return {continuation:continuation(s,a.sectionProblemId),attempt:{...actual,...assessment,assessment},note:'Criterion interpretation only; canonical dojo run, verdicts and ratings unchanged.'};
 });}
 module.exports={bindNativeRun,projectAttempt,assessNative,mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
