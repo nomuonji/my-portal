@@ -10,7 +10,7 @@ const refs=(v=[])=>{if(!Array.isArray(v)||v.length>50)throw Error('Invalid refer
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const norm=v=>str(v,1000).normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const now=()=>new Date().toISOString();
-const stateOf=d=>d.improvement||{schemaVersion:1,mode:'shadow',activeProblemId:null,problems:[],sequence:0};
+const stateOf=d=>d.improvement||{schemaVersion:1,mode:'shadow',activeProblemId:null,sectionProblemId:null,problems:[],sequence:0};
 const problem=(s,k)=>{const p=s.problems.find(x=>x.id===id(k));if(!p)throw Error('Problem not found');return p;};
 function pathOf(s,k){const result=[],seen=new Set();while(k){if(seen.has(k))throw Error('Problem cycle');seen.add(k);const p=problem(s,k);result.unshift(p);k=p.parentId;}return result;}
 function validate(s){
@@ -18,14 +18,15 @@ function validate(s){
  if(new Set(s.problems.map(p=>p.id)).size!==s.problems.length)throw Error('Duplicate problem ID');
  for(const p of s.problems){pathOf(s,p.id);if(!statuses.includes(p.status))throw Error('Invalid status');if(p.status==='resolved'&&s.problems.some(x=>x.parentId===p.id&&x.status!=='resolved'))throw Error('Unresolved child');}
  if(s.activeProblemId&&pathOf(s,s.activeProblemId).some(p=>['resolved','parked','blocked'].includes(p.status)))throw Error('Active path cannot be resolved, parked or blocked');
+ if(s.activeProblemId&&(!s.sectionProblemId||!pathOf(s,s.activeProblemId).some(p=>p.id===s.sectionProblemId)))throw Error('Focus must be inside the research section');
  if(s.mode==='active'&&!s.problems.length)throw Error('No problems to activate');
  if(Buffer.byteLength(JSON.stringify(s))>250000)throw Error('Problem state capacity exceeded; split Context deliberately');
  return s;
 }
 function position(s){if(!s||s.mode!=='active')return null;
  if(!s.activeProblemId)return {activePath:'',pathLabels:[],current:'',goal:'',exit:'',next:'',explicit:false};
- const path=pathOf(s,s.activeProblemId),leaf=path.at(-1);
- return {activePath:path.map(p=>p.id).join(' > '),pathLabels:path.map(p=>p.title),current:leaf.title,goal:leaf.goal,exit:leaf.criteria.map(c=>c.text).join(' / '),next:leaf.nextAction||'',explicit:true,problemOrigin:leaf.origin,problemStatus:leaf.status};
+ const path=pathOf(s,s.activeProblemId),leaf=path.at(-1),section=problem(s,s.sectionProblemId||leaf.id);
+ return {activePath:path.map(p=>p.id).join(' > '),pathLabels:path.map(p=>p.title),current:leaf.title,goal:section.goal,exit:section.criteria.map(c=>c.text).join(' / '),next:leaf.nextAction||'',explicit:true,problemOrigin:section.origin,problemStatus:leaf.status,sectionProblemId:section.id};
 }
 function makeProblem(input){
  const criteria=input.criteria;
@@ -59,30 +60,42 @@ async function addProblem(input){return mutate(input,async s=>{
 });}
 async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
  const p=problem(s,input.problemId),reason=str(input.reason,2000);
- const before={status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId};
+ const before={status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null};
  if(input.status!==undefined){
   if(!statuses.includes(input.status))throw Error('Invalid status');
   if(p.status==='resolved'&&input.status!=='reopened')throw Error('Resolved problem must be explicitly reopened');
   if(input.status==='reopened'&&p.status!=='resolved')throw Error('Only resolved problem can reopen');
   if(input.status==='resolved'){
+   if(!p.criteria.length)throw Error('Resolution criteria are not defined');
    if(!Array.isArray(input.evidence)||input.evidence.length!==p.criteria.length)throw Error('Every criterion requires evidence');
-   const evidence=p.criteria.map(c=>{
+   const evidence=[];
+   for(const c of p.criteria){
     const e=input.evidence.find(x=>x.criterionId===c.id);
     if(!e||!refs(e.refs).length)throw Error('Missing criterion evidence: '+c.id);
     // Human-required criteria may not be auto-resolved by an agent assertion.
     if(c.requiresHuman)throw Error('Human-confirmed criterion requires an authorized evaluator integration; cannot auto-resolve');
-    return {criterionId:c.id,refs:refs(e.refs),finding:str(e.finding,2000)};
-   });
+    const attemptRef=ref.collection('improvementAttempts').doc(id(e.attemptId));
+    const attempt=await tx.get(attemptRef);
+    const a=attempt.exists?attempt.data():null;
+    if(!a||a.status!=='finished'||a.outcome!=='effective'||!pathOf(s,a.problemId).some(x=>x.id===p.id))throw Error('Criterion needs a finished effective attempt for this problem: '+c.id);
+    if(!a.targetCriterionIds?.includes(c.id)||a.sectionProblemId!==p.id)throw Error('Attempt was not linked to this criterion before execution: '+c.id);
+    evidence.push({criterionId:c.id,attemptId:a.id,refs:refs(e.refs),finding:str(e.finding,2000)});
+   }
    p.resolution={evidence,reason,resolvedAt:now()};
   }else if(input.status==='reopened'){p.resolution=null;}
   p.status=input.status;
  }
  if(input.nextAction!==undefined)p.nextAction=input.nextAction?str(input.nextAction,2000):'';
- if(input.focus===true)s.activeProblemId=p.id;
- if(input.focus===false&&s.activeProblemId===p.id)s.activeProblemId=null;
+ if(input.focus===true){
+  const path=pathOf(s,p.id),sectionId=input.sectionProblemId||s.sectionProblemId||p.id;
+  if(!path.some(x=>x.id===sectionId))throw Error('Explicit sectionProblemId required for a different section');
+  if(!problem(s,sectionId).criteria.length)throw Error('Section resolution criteria are not defined');
+  s.activeProblemId=p.id;s.sectionProblemId=sectionId;
+ }
+ if(input.focus===false&&s.activeProblemId===p.id){s.activeProblemId=null;s.sectionProblemId=null;}
  p.updatedAt=now();
  const seq=++s.sequence;
- tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_change',problemId:p.id,before,after:{status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId},reason,createdAt:now()});
+ tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_change',problemId:p.id,before,after:{status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null},reason,createdAt:now()});
  return {problem:p};
 });}
 async function activate(input){return mutate(input,async(s,ref,tx)=>{
@@ -91,11 +104,33 @@ async function activate(input){return mutate(input,async(s,ref,tx)=>{
  const migrationEvidence=refs(input.migrationEvidence);if(!migrationEvidence.length)throw Error('Migration verification references required');
  const seq=++s.sequence;
  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'activation',problemId:s.activeProblemId,migrationEvidence,reason:str(input.reason,2000),createdAt:now()});
- s.mode='active';return {};
+ s.mode='active';s.activationSequence=seq;return {};
 });}
+function checkRelevance(s,input){
+ const p=problem(s,input.problemId);
+ const path=pathOf(s,p.id);
+ if(path.some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ const sectionProblemId=s.mode==='active'?s.sectionProblemId:(input.sectionProblemId||p.id);
+ if(!sectionProblemId||!path.some(x=>x.id===sectionProblemId))throw Error('Operation is outside the active research section; explicitly review and move the section first');
+ const section=problem(s,sectionProblemId);
+ const targetCriterionIds=refs(input.targetCriterionIds);
+ if(!targetCriterionIds.length||targetCriterionIds.some(k=>!section.criteria.some(c=>c.id===k)))throw Error('Name the section resolution criteria this action tests');
+ const relevance=str(input.relevance,2000);
+ return {sectionProblemId,targetCriterionIds,relevance};
+}
+async function checkAction(input){
+ const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId),snap=await ref.get();
+ if(!snap.exists)throw Error('Context not found');
+ const state=stateOf(snap.data()),link=checkRelevance(state,input);
+ const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
+ const pointer=await ref.collection('improvementAttemptKeys').doc(operationHash).get();
+ const prior=pointer.exists?(await ref.collection('improvementAttempts').doc(pointer.data().attemptId).get()).data():null;
+ return {contextId,revision:snap.data().revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
+}
 async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
- const p=problem(s,input.problemId);if(['resolved','parked','blocked'].includes(p.status))throw Error('Problem is not actionable');
- const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(p.id+'|'+operation);
+ const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ const link=checkRelevance(s,input);
+ const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
  const attemptId=id(input.attemptId),attempt=ref.collection('improvementAttempts').doc(attemptId),existing=await tx.get(attempt);
  if(existing.exists)throw Error('Attempt ID already exists; read existing attempt');
@@ -104,7 +139,7 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
   if(prior.open)throw Error('Same operation already running: '+prior.attemptId);
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
  }
- const a={id:attemptId,problemId:p.id,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),hypothesis:input.hypothesis?str(input.hypothesis,2000):'',expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
+ const a={id:attemptId,problemId:p.id,...link,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),hypothesis:input.hypothesis?str(input.hypothesis,2000):'',expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
  tx.set(attempt,a);tx.set(pointer,{attemptId,open:true,fingerprint:a.fingerprint});return {attempt:a};
 });}
 async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
@@ -128,4 +163,61 @@ async function attempts(input){
  const rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
  return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
 }
-module.exports={get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes};
+async function defineCriteria(input){return mutate(input,async(s,ref,tx)=>{
+ const p=problem(s,input.problemId);
+ if(p.criteria.length)throw Error('Existing criteria cannot be silently replaced');
+ const updated=makeProblem({...p,criteria:input.criteria});
+ p.criteria=updated.criteria;p.updatedAt=now();
+ const seq=++s.sequence;
+ tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'criteria_defined',problemId:p.id,criteria:p.criteria,reason:str(input.reason,2000),createdAt:now()});
+ return {problem:p};
+});}
+async function previewLegacy(input){
+ const snap=await db().collection('contexts').doc(id(input.contextId)).get();
+ if(!snap.exists)throw Error('Context not found');
+ return require('./improvementMigration').preview(snap.data());
+}
+async function importLegacy(input){return mutate(input,async(s,ref,tx)=>{
+ if(s.problems.length||s.mode!=='shadow')throw Error('Import requires an empty shadow state');
+ const snap=await tx.get(ref),old=snap.data(),plan=require('./improvementMigration').preview(old);
+ if(plan.digest!==input.digest)throw Error('Legacy source changed; preview again');
+ const selected=plan.problems.find(x=>x.id===plan.activeProblemId);
+ selected.nextAction=str(input.nextAction,2000);
+ s.problems=plan.problems.map(p=>({...p,createdAt:now(),updatedAt:now()}));
+ s.activeProblemId=plan.activeProblemId;s.sectionProblemId=plan.sectionProblemId;
+ s.migration={sourceRevision:old.revision,digest:plan.digest,source:'legacy Context text preserved',importedAt:now()};
+ const section=problem(s,s.sectionProblemId);
+ // Historical summaries are imported with explicit provenance, never represented as preregistered runs.
+ const historical=input.historicalAttempts||[];
+ if(!Array.isArray(historical)||historical.length>30)throw Error('Invalid historical attempts');
+ const keys=new Set(),ids=new Set();
+ for(const raw of historical){
+  const p=problem(s,raw.problemId||selected.id);
+  if(!pathOf(s,p.id).some(x=>x.id===section.id))throw Error('Historical attempt outside section');
+  const operation=norm(raw.operationKey),conditions=norm(raw.conditions),operationHash=hash(section.id+'|'+operation);
+  const attemptId=id(raw.attemptId),evidenceRefs=refs(raw.evidenceRefs);
+  if(ids.has(attemptId)||keys.has(operationHash)||!evidenceRefs.length||!outcomes.includes(raw.outcome))throw Error('Duplicate or invalid historical attempt');
+  ids.add(attemptId);keys.add(operationHash);
+  const a={id:attemptId,problemId:p.id,sectionProblemId:section.id,targetCriterionIds:[],operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(raw.action,3000),result:str(raw.result,4000),outcome:raw.outcome,evidenceRefs,sourceRefs:evidenceRefs,status:'finished',historical:true,sequence:++s.sequence,createdAt:now(),finishedAt:now()};
+  tx.set(ref.collection('improvementAttempts').doc(attemptId),a);
+  tx.set(ref.collection('improvementAttemptKeys').doc(operationHash),{attemptId,open:false,fingerprint:a.fingerprint});
+ }
+ const seq=++s.sequence;tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'legacy_import',problemId:section.id,migration:s.migration,reason:str(input.reason,2000),createdAt:now()});
+ return {importedProblems:s.problems.length,importedAttempts:historical.length};
+});}
+async function rollbackActivation(input){return mutate(input,async(s,ref,tx)=>{
+ if(s.mode!=='active'||s.sequence!==s.activationSequence)throw Error('Rollback requires reconciliation after subsequent structured writes');
+ s.mode='shadow';const seq=++s.sequence;
+ tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'activation_rollback',problemId:s.activeProblemId,reason:str(input.reason,2000),createdAt:now()});
+ return {};
+});}
+async function history(input){
+ const ref=db().collection('contexts').doc(id(input.contextId)),snap=await ref.get();
+ if(!snap.exists)throw Error('Context not found');
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),100);
+ let q=ref.collection('improvementHistory');
+ if(input.beforeSequence!==undefined){if(!Number.isInteger(input.beforeSequence)||input.beforeSequence<1)throw Error('Invalid cursor');q=q.where('sequence','<',input.beforeSequence);}
+ const rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
+ return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
+}
+module.exports={get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};

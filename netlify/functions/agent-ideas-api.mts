@@ -239,6 +239,8 @@ export default async (request: Request) => {
       if (resource === "chat_skill") return json(await chatContext.getSkill({ id:url.searchParams.get("id")||"" }));
       if (resource === "chat_skill_versions") return json(await chatContext.skillVersions({ id:url.searchParams.get("id")||"" }));
       if (resource === "chat_skill_relation_policy") return json(await skillRelationPolicies.get({id:url.searchParams.get("id")||""}));
+      if (resource === "improvement_legacy_preview") return json(await improvementTools.handlers.improvement_legacy_preview({contextId:url.searchParams.get("id")||""}));
+      if (resource === "improvement_history") return json(await improvementTools.handlers.improvement_history_list({contextId:url.searchParams.get("id")||"",beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
       if (resource === "improvement") return json(await improvementTools.handlers.improvement_get({contextId:url.searchParams.get("id")||""}));
       if (resource === "improvement_attempts") return json(await improvementTools.handlers.improvement_attempt_list({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||undefined,beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
       if (resource === "contexts") return json(await contextRegistry.list({projectId:url.searchParams.get("projectId")||undefined,domain:url.searchParams.get("domain")||undefined,includeArchived:url.searchParams.get("includeArchived")==="true"}));
@@ -500,7 +502,7 @@ export default async (request: Request) => {
       if (action === "cleanup_routine_job") return json(await routineStore.remove({id:body.id,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
       if (action === "chat_skill_relation_policy_publish") return json(await skillRelationPolicies.publish({policy:body.policy,expectedRevision:body.expectedRevision,changeReason:body.changeReason,benchmark:body.benchmark,confirm:body.confirm===true}));
-      if (Object.hasOwn(improvementTools.handlers,action)&&!["improvement_get","improvement_attempt_list"].includes(action)) return json(await improvementTools.handlers[action](body));
+      if (Object.hasOwn(improvementTools.handlers,action)&&!["improvement_get","improvement_attempt_list","improvement_history_list","improvement_legacy_preview"].includes(action)) return json(await improvementTools.handlers[action](body));
       if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       // Legacy learning handoff write action retired.
       // Legacy learning handoff write action retired.

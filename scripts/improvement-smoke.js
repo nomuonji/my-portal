@@ -15,7 +15,7 @@ test('problem lifecycle, repeated attempts, revision conflicts and projection',a
  assert.equal((await s.get({contextId:'c'})).position,null,'shadow never displaces old projection');
  await s.activate({...base(),reason:'verified pilot',migrationEvidence:['migration-test']});
  const p=(await s.get({contextId:'c'})).position;assert.equal(p.current,'voice');assert.match(p.problemOrigin,/Standalone/);
- const start={problemId:'voice',attemptId:'A1',operationKey:' Remove Consumer Model ',conditions:'v5 two topics',action:'remove model input',expectedEffect:'style improves'};
+ const start={problemId:'voice',attemptId:'A1',operationKey:' Remove Consumer Model ',conditions:'v5 two topics',action:'remove model input',expectedEffect:'style improves',targetCriterionIds:['quality'],relevance:'Compare same style target with and without model input'};
  await s.startAttempt({...base(),...start});
  await assert.rejects(s.startAttempt({...base(),...start,attemptId:'A2'}),/already running/);
  await s.finishAttempt({...base(),attemptId:'A1',outcome:'ineffective',result:'0/2',evidenceRefs:['actual comparison']});
@@ -23,13 +23,34 @@ test('problem lifecycle, repeated attempts, revision conflicts and projection',a
  await assert.rejects(s.startAttempt({...base(),...start,attemptId:'A2',operationKey:'remove consumer model'}),/Repeated operation/);
  await s.startAttempt({...base(),...start,attemptId:'A2',retryReason:'new version tests regression',conditions:'v6'});
  assert.equal((await s.attempts({contextId:'c',problemId:'voice',limit:1})).items[0].previousAttemptId,'A1');
+ assert.equal((await s.checkAction({contextId:'c',...start})).previousAttempt.id,'A2');
+ await assert.rejects(s.checkAction({contextId:'c',...start,problemId:'root'}),/outside the active research section/);
  const page=await s.attempts({contextId:'c',limit:1});assert.equal((await s.attempts({contextId:'c',beforeSequence:page.nextBeforeSequence})).items[0].id,'A1');
  assert.equal((await s.get({contextId:'c'})).improvement.problems.find(x=>x.id==='voice').status,'investigating','attempt finish cannot resolve problem');
- await assert.rejects(s.changeProblem({...base(),problemId:'root',status:'resolved',reason:'child incomplete',evidence:[{criterionId:'quality',refs:['x'],finding:'x'}]}),/Unresolved child/);
+ await assert.rejects(s.changeProblem({...base(),problemId:'root',status:'resolved',reason:'child incomplete',evidence:[{criterionId:'quality',attemptId:'A1',refs:['x'],finding:'x'}]}),/finished effective attempt|Unresolved child/);
  await assert.rejects(s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'no proof'}),/requires evidence/);
  await s.finishAttempt({...base(),attemptId:'A2',outcome:'effective',result:'actual matched comparison',evidenceRefs:['test']});
- await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',refs:['A2'],finding:'verified'}]});
+ await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',attemptId:'A2',refs:['A2'],finding:'verified'}]});
  await s.changeProblem({...base(),problemId:'voice',status:'reopened',focus:true,reason:'new regression'});
  assert.equal(records.get('contexts/c').currentState,'legacy origin');assert.equal(records.get('contexts/c').nextActions,'legacy next');
  assert.equal((await s.get({contextId:'c'})).position.problemStatus,'reopened');
+});
+
+test('migration preserves exact source, does not fabricate closure or pre-registration',async()=>{
+ const legacy='## 目的階層と目次\n0. Creative goal\n1. Pack quality [未達]\n  1.1 Voice transfer [研究中]\n    (a) Input interference [研究中]\n  1.2 Topic selection [現在は保留]\n## 現在地カード\nactivePath = 0 > 1 > 1.1 > (a)\nsectionGoal：Standalone works, Pack loses control\nexitEvidence：Matched comparison after edit\nnext：Compare prior inputs\nboundary：Do not change gates';
+ records.set('contexts/pilot',{revision:1,currentState:legacy,nextActions:'Latest action'});
+ const pbase=()=>({contextId:'pilot',expectedRevision:records.get('contexts/pilot').revision,confirm:true});
+ const p=await s.previewLegacy({contextId:'pilot'});
+ assert.equal(p.sectionProblemId,'1.1');assert.equal(p.activeProblemId,'1.1.(a)');assert.equal(p.legacyNext,'Latest action');
+ await assert.rejects(s.importLegacy({...pbase(),digest:'bad',nextAction:'x',reason:'migration'}),/source changed/);
+ await s.importLegacy({...pbase(),digest:p.digest,nextAction:'Compare input only',reason:'verified outline',historicalAttempts:[{attemptId:'old1',operationKey:'remove input',conditions:'v5',action:'remove model',result:'0/2',outcome:'ineffective',evidenceRefs:['memory:old']}]});
+ assert.equal((await s.attempts({contextId:'pilot'})).items[0].historical,true);
+ await s.activate({...pbase(),reason:'verified',migrationEvidence:['proof']});
+ const q=await s.get({contextId:'pilot'});assert.equal(q.position.problemOrigin,'Standalone works, Pack loses control');assert.equal(q.position.exit,'Matched comparison after edit');
+ const check=await s.checkAction({contextId:'pilot',problemId:'1.1.(a)',operationKey:'remove input',conditions:'v5',targetCriterionIds:['legacy-exit'],relevance:'isolate input'});
+ assert.equal(check.repeated,true);assert.equal(check.sameConditions,true);
+ await assert.rejects(s.checkAction({contextId:'pilot',problemId:'1.2',operationKey:'topic',conditions:'v5',targetCriterionIds:['legacy-exit'],relevance:'different topic'}),/not actionable/);
+ await s.rollbackActivation({...pbase(),reason:'test rollback'});
+ assert.equal((await s.get({contextId:'pilot'})).position,null);assert.equal(records.get('contexts/pilot').currentState,legacy);
+ assert.equal((await s.history({contextId:'pilot'})).items[0].kind,'activation_rollback');
 });

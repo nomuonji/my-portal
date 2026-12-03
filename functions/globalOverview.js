@@ -109,7 +109,7 @@ function position(c) {
 }
 function contextRow(c) {
   return {kind:'context',id:c.id,title:c.title,group:classifyContext(c),status:c.status||'active',
-    updatedAt:date(c.updatedAt),revision:c.revision??null,summary:text(c.summary,170),stateBrief:text(c.currentState,180),decisionBrief:text(c.decisions,180),...position(c)};
+    updatedAt:date(c.updatedAt),revision:c.revision??null,summary:text(c.summary,170),stateBrief:c.improvement?.mode==='active'?'':text(c.currentState,180),decisionBrief:text(c.decisions,180),...position(c)};
 }
 function dojoRow(c) {
   const loop=c.loop||{};
