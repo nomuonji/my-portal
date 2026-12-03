@@ -133,7 +133,7 @@ test('paused activePath never appears as a live marker, unresolved path is not r
 });
 test('MCP and web routes share the server-built projection; UI does not rebuild the tree',()=>{
   const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "tree"\) return structured\(await worldMap\.getTree\(\)\)/);
+  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "tree"\) \{\s*const tree = await worldMap.getTree\(\);\s*return \{ content: \[\{ type: "text", text: tree.treeText \}\], structuredContent: tree \}/);
   assert.match(read('netlify/functions/agent-ideas-api.mts'),/detail === "tree" \? await worldMap.getTree\(\)/);
   const ui=read('src/components/GlobalOverview.js');
   assert.doesNotMatch(ui,/buildPurposeTree\(/);
