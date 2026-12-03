@@ -1,5 +1,5 @@
-// Curated purpose hierarchy. The labels describe durable goals, not live progress.
-// Current-position text comes exclusively from the canonical projection.
+// Migration/availability fallback only. The live hierarchy is read from the dedicated Context.
+// Current-position text comes exclusively from the corresponding source records.
 const ROOTS=[
   {id:'purpose',layer:'human',title:'Ⅰ. 人生で何をなすべきか',branches:[
     {title:'社会芸術・思想の実践',children:[{title:'具体的な活動への転換',note:'探索テーマ・現在地未記録'}]},
@@ -42,17 +42,17 @@ const ROOTS=[
       {title:'自己研鑽',goal:'改善効果の実証・自律実行の改善',ids:['W1Ezf9gmcFe7nwYePmd0']},
       {title:'仮説形成・分析',ids:['hypothesis-formation-analysis']},
     ]},
-    {title:'My Portal・各種実行基盤',ids:['WrSHihC8S4Lq7cqHJTqU','agent-agenda','personal-edge-inventory']},
+    {title:'My Portal・各種実行基盤',ids:['agent-agenda','personal-edge-inventory']},
   ]},
 ];
 const clean=(v,n=60)=>{const s=String(v||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n-1)+'…':s;};
 const ref=r=>r.kind+':'+r.id;
 function currentChain(r,fullPath){
   const labels=r.pathLabels||[];
-  // The first two nodes are represented by the atlas root and primary branch.
-  // Show the real descendants, not a separately maintained progress summary.
+  // Only a configured mount may omit the two ancestor nodes already represented
+  // by the atlas. Otherwise keep the entire source path, including new branches.
   const unresolved=Boolean(r.activePath&&!labels.length);
-  const path=fullPath&&labels.length>2?labels.slice(2):[unresolved?r.activePath:r.current||r.activePath];
+  const path=labels.length?(fullPath&&labels.length>2?labels.slice(2):labels):[unresolved?r.activePath:r.current||r.activePath||'現在地のラベルなし'];
   let nodes=[];
   for(let i=path.length-1;i>=0;i--){
     nodes=[{title:clean(path[i],90),current:i===path.length-1,record:r,note:unresolved?'経路ラベル未解決':undefined,children:nodes}];
@@ -109,9 +109,9 @@ function buildPurposeTree(data){
     }
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
   }
-  const roots=ROOTS.map(r=>({...r,children:r.branches.map(node)}));
+  const roots=(data?.hierarchy?.roots||ROOTS).map(r=>({...r,children:r.branches.map(node)}));
   for(const r of all.filter(r=>!used.has(ref(r))&&(r.explicit||r.kind==='dojo'))){
-    const root=roots.find(x=>x.id===r.group)||roots[3];
+    const root=roots.find(x=>x.id===r.group)||roots.find(x=>x.id==='agent');
     root.children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});
     used.add(ref(r));shown.add(ref(r));
   }
@@ -127,19 +127,27 @@ function dojoCaption(r){
   const m=r.metrics||{};
   return 'v'+(r.version??'不明')+' / 本人合格 '+(m.rated>0&&m.pass!=null?m.pass+'/'+m.rated:'未評価')+' / 直近 '+(m.recentRated>0&&m.recentPassRate!=null?Math.round(m.recentPassRate*100)+'%（'+m.recentRated+'件）':'未評価');
 }
+function recordFreshnessCaption(r){
+  const f=r?.freshness;
+  if(!f)return '';
+  if(f.state==='unknown')return '記録日不明・要照合';
+  if(f.state==='future')return '記録日が取得時点より未来・要照合';
+  return '記録 '+f.date+(f.state==='review'?'・'+f.ageDays+'日経過・要照合':'');
+}
 function treeText(tree,generatedAt,meta={}){
-  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'矢印マーカーは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.warnings||[]).map(w=>'警告: '+w)];
+  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'矢印マーカーは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.hierarchy?['目的階層: '+(meta.hierarchy.source==='context'?'正本 rev.'+meta.hierarchy.revision:'予備定義（正本要確認）')]:[]),...(meta.freshness?['記録鮮度: '+meta.freshness.reviewAgeDays+'日以上 '+meta.freshness.review+'件／日付不明・異常 '+meta.freshness.unknown+'件（更新日は実行・検証日時ではない）','実行中・停止・完了の確認は担当正本／control_plane_overview。']:[]),...(meta.warnings||[]).map(w=>'警告: '+w)];
   const seenDojos=new Set();
   function walk(children,prefix){
     children.forEach((n,i)=>{
       const last=i===children.length-1;
       const dojo=n.record?.kind==='dojo'&&!seenDojos.has(n.record.id)?dojoCaption(n.record):'';
       if(dojo)seenDojos.add(n.record.id);
-      lines.push(prefix+(last?'└─ ':'├─ ')+n.title+(n.current?' ← イマココ'+(n.basis?'（'+n.basis+'）':''):'')+(n.note?' — '+n.note:'')+(dojo?' ['+dojo+']':''));
+      const freshness=!(n.children||[]).length?recordFreshnessCaption(n.record):'';
+      lines.push(prefix+(last?'└─ ':'├─ ')+n.title+(n.current?' ← イマココ'+(n.basis?'（'+n.basis+'）':''):'')+(n.note?' — '+n.note:'')+(dojo?' ['+dojo+']':'')+(freshness?' ['+freshness+']':''));
       walk(n.children||[],prefix+(last?'   ':'│  '));
     });
   }
   [...tree.roots,...(tree.additional||[])].forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
-export {buildPurposeTree,treeText,recordedPosition,dojoCaption};
+export {ROOTS,buildPurposeTree,treeText,recordedPosition,dojoCaption,recordFreshnessCaption};
