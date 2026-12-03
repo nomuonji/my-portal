@@ -20,7 +20,7 @@ const TOOLS = [
   {
     name: 'world_map_get',
     description: 'FIRST ENTRYPOINT for user-specific project conversations. Read world_map_get once first, then FOLLOW its agentGuide.instructions (the canonical, editable bootstrap protocol stored in My Portal, not ChatGPT custom instructions). Use detail=bootstrap for new chats: full canonical Agent Guide, routing boundaries and layers without enumerating the domain registries. Read specialized indexes only when needed. Omit detail for the existing compact index compatibility path. This is not a Space and does not change scheduled Managers or Workers.',
-    inputSchema: { type: 'object', properties: { detail: { type: 'string', enum: ['bootstrap', 'compact', 'full', 'overview'], description: 'bootstrap: complete Guide and routes, no specialized registry reads. compact (default): existing all-registry index. full: detailed index. overview: grouped current-location and compact Context/Dojo briefs from canonical records, on demand.' } }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { detail: { type: 'string', enum: ['bootstrap', 'compact', 'full', 'overview', 'tree'], description: 'bootstrap: complete Guide and routes, no specialized registry reads. compact (default): existing all-registry index. full: detailed index. overview: compact Context/Dojo briefs plus complete canonical treeText (legacy-client compatibility). tree: full ready-to-display plain-text treeText and coverage/counts only; preferred for ChatGPT/Dot global progress queries, no reconstruction.' } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {

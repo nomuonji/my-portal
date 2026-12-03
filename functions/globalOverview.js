@@ -85,7 +85,12 @@ function projectOverview(contexts,dojos,{coverage={},warnings=[],generatedAt=new
     groups:GROUPS.map(g=>({...g,items:rows.filter(r=>r.group===g.id)})),
     counts:{contexts:rows.filter(r=>r.kind==='context').length,dojos:rows.filter(r=>r.kind==='dojo').length,explicit:rows.filter(r=>r.explicit).length}};
 }
-async function getOverview({limitPerGroup=null}={}) {
+const {buildPurposeTree,treeText}=require('../src/components/purposeTree');
+function projectTree(overview){
+  const tree=buildPurposeTree(overview);
+  return {tree,treeText:treeText(tree,overview.generatedAt,overview)};
+}
+async function getOverview({limitPerGroup=null,includeTree=false,includeTreeText=false}={}) {
   const [c,d]=await Promise.allSettled([require('./contextRegistry').list(),require('./explorationBaseStore').list({})]);
   const names=['contexts','dojos'];
   const results=[c,d];
@@ -93,9 +98,19 @@ async function getOverview({limitPerGroup=null}={}) {
     coverage:Object.fromEntries(results.map((r,i)=>[names[i],r.status==='fulfilled'?'loaded':'unavailable'])),
     warnings:results.flatMap((r,i)=>r.status==='rejected'?[names[i]+' の正本を取得できませんでした']:[]),
   });
-  return limitPerGroup ? compactOverview(overview,limitPerGroup) : overview;
+  const result=limitPerGroup ? compactOverview(overview,limitPerGroup) : overview;
+  if(includeTree||includeTreeText){
+    const projection=projectTree(overview); // always use all records, not the compact sample
+    return {...result,treeText:projection.treeText,...(includeTree?{purposeTree:projection.tree}:{})};
+  }
+  return result;
 }
 function compactOverview(overview,limit=4) {
   return {...overview, note:overview.note+' 各領域は明示現在地と最新記録を優先。残りはContext/道場索引から取得。', groups:overview.groups.map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<limit||r.explicit)}))};
 }
-module.exports={projectOverview,getOverview,position,compactOverview};
+async function getTree(){
+  const full=await getOverview({includeTreeText:true});
+  const {generatedAt,coverage,warnings,counts,treeText}=full;
+  return {schemaVersion:1,view:'tree',generatedAt,coverage,warnings,counts,treeText};
+}
+module.exports={projectOverview,getOverview,getTree,projectTree,position,compactOverview};
