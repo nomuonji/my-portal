@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {projectOverview,position,compactOverview,projectTree}=require('../functions/globalOverview');
+const {projectOverview,position,compactOverview,projectTree,validateHierarchy,resolveHierarchy,recordFreshness}=require('../functions/globalOverview');
 const fs=require('node:fs');
 const path=require('node:path');
 const context=(id,patch={})=>({id,title:id,summary:'summary',status:'active',updatedAt:'2026-12-02T12:00:00Z',revision:4,...patch});
@@ -139,4 +139,55 @@ test('MCP and web routes share the server-built projection; UI does not rebuild 
   assert.doesNotMatch(ui,/buildPurposeTree\(/);
   assert.match(ui,/data\?\.purposeTree/);
   assert.match(ui,/mode==='all'\?data\.treeText/);
+});
+
+const configRoots=()=>[
+  {id:'purpose',layer:'human',title:'人生の目的',branches:[]},
+  {id:'income',layer:'human',title:'収益の目的',branches:[{title:'変更後の配置',ids:['dynamic-context']}]},
+  {id:'life',layer:'human',title:'生活の目的',branches:[]},
+  {id:'agent',layer:'agent',title:'能力の目的',branches:[]}
+];
+const hierarchyContext=(patch={})=>context('global-purpose-hierarchy',{revision:8,currentState:JSON.stringify({schemaVersion:1,reviewAgeDays:14,roots:configRoots()}),...patch});
+test('live hierarchy changes placement without changing source progress, and retains the whole unmapped path',()=>{
+  const src=context('dynamic-context',{currentState:'0. 根本\n1. 子目的\n1.1 先端\nactivePath = 0 > 1 > 1.1'});
+  const options={coverage:{contexts:'loaded',dojos:'loaded'},requireCanonical:true,generatedAt:'2026-12-03T10:00:00Z'};
+  const p=projectOverview([hierarchyContext(),src],[],options);
+  assert.equal(p.coverage.hierarchy,'loaded');
+  assert.equal(p.hierarchy.revision,8);
+  assert.equal(p.counts.contexts,1);
+  const out=projectTree(p).treeText;
+  assert.match(out,/変更後の配置/);
+  assert.match(out,/根本\n[^\n]*子目的\n[^\n]*先端 ← イマココ/);
+  const roots=configRoots();roots[1].branches[0].title='再配置';
+  const q=projectOverview([hierarchyContext({revision:9,currentState:JSON.stringify({schemaVersion:1,reviewAgeDays:14,roots})}),src],[],options);
+  assert.match(projectTree(q).treeText,/再配置/);
+  assert.equal(rows(q)[0].activePath,rows(p)[0].activePath);
+});
+test('private Dot/agent context and hierarchy configuration never leak into projected groups or full text',()=>{
+  const p=projectOverview([hierarchyContext(),context('dot-chige-secretary',{title:'秘密の秘書記憶',currentState:'0. 私的目標\nactivePath = 0'}),context('private-other',{title:'私的な指示',domains:['private-agent-context']}),context('dynamic-context',{title:'公開された活動'})],[]);
+  assert.equal(p.counts.contexts,1);
+  assert.equal(p.counts.explicit,0);
+  assert.deepEqual(rows(p).map(r=>r.id),['dynamic-context']);
+  assert.doesNotMatch(projectTree(p).treeText,/秘密の秘書記憶|私的な指示|私的目標|global-purpose-hierarchy/);
+});
+test('invalid or missing hierarchy visibly falls back; no silent empty map or duplicate mount',()=>{
+  const roots=configRoots();roots[2].branches=[{title:'重複',ids:['dynamic-context']}];
+  assert.throws(()=>validateHierarchy({schemaVersion:1,reviewAgeDays:14,roots}),/duplicate/);
+  const p=projectOverview([hierarchyContext({currentState:'malformed'}),context('dynamic-context',{nextActions:'実作業'})],[],{requireCanonical:true,coverage:{contexts:'loaded',dojos:'loaded'}});
+  assert.equal(p.hierarchy.source,'fallback');
+  assert.equal(p.coverage.hierarchy,'fallback');
+  assert.match(projectTree(p).treeText,/警告: 目的階層の正本を使用できない/);
+  assert.match(projectTree(p).treeText,/実作業/);
+  assert.equal(resolveHierarchy([]).source,'fallback');
+});
+test('record age uses source timestamp, not retrieval time; old records are review hints not execution status',()=>{
+  const now='2026-12-03T12:00:00Z';
+  const p=projectOverview([hierarchyContext(),context('dynamic-context',{updatedAt:'2026-11-01T12:00:00Z',nextActions:'未達の作業'}),context('unknown-date',{updatedAt:null,nextActions:'未確認の作業'})],[],{generatedAt:now});
+  assert.equal(p.freshness.review,1);
+  assert.equal(p.freshness.unknown,1);
+  const out=projectTree(p).treeText;
+  assert.match(out,/未達の作業 ← イマココ（次の課題） \[記録 2026-11-01・32日経過・要照合\]/);
+  assert.match(out,/記録日不明・要照合/);
+  assert.equal(recordFreshness('2026-12-04T00:00:00Z',now,14).state,'future');
+  assert.equal(recordFreshness('2026-12-03T00:00:00Z',now,14).state,'recorded');
 });
