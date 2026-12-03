@@ -89,3 +89,19 @@ test('generic hypotheses and canonical human evidence are separate from problem 
  await s.changeProblem({...hb(),problemId:'voice',status:'reopened',focus:true,reason:'corrected rating'});
  assert.equal((await s.get({contextId:'h'})).position.problemStatus,'reopened');
 });
+
+test('subproblem evidence closes leaf without abandoning parent contract, and post-activation writes block rollback',async()=>{
+ records.set('contexts/leaf',{revision:1,currentState:'legacy',nextActions:''});
+ const b=()=>({contextId:'leaf',expectedRevision:records.get('contexts/leaf').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('parent')});
+ await s.addProblem({...b(),problem:{...node('child','parent'),criteria:[{id:'input',text:'Verify input transfer'}]}});
+ await s.changeProblem({...b(),problemId:'child',focus:true,sectionProblemId:'parent',reason:'Keep parent contract'});
+ await s.activate({...b(),reason:'reviewed',migrationEvidence:['test']});
+ await s.addProblem({...b(),problem:node('sibling','parent')});
+ await assert.rejects(s.rollbackActivation({...b(),reason:'would hide new problem'}),/subsequent structured writes/);
+ await s.startAttempt({...b(),problemId:'child',attemptId:'leaf1',operationKey:'trace input',conditions:'same data',action:'check transfer',expectedEffect:'input transferred',targetCriterionIds:['quality'],localCriterionIds:['input'],relevance:'input transfer is prerequisite'});
+ await s.finishAttempt({...b(),attemptId:'leaf1',outcome:'effective',result:'transfer verified',evidenceRefs:['trace']});
+ await s.changeProblem({...b(),problemId:'child',status:'resolved',focus:false,reason:'input evidence',evidence:[{criterionId:'input',attemptId:'leaf1',refs:['trace'],finding:'transfer verified'}]});
+ await s.changeProblem({...b(),problemId:'sibling',focus:true,sectionProblemId:'parent',reason:'next part of same problem'});
+ const r=await s.resume({contextId:'leaf'});assert.equal(r.section.id,'parent');assert.equal(r.section.status,'open');assert.equal(r.recentAttempts[0].id,'leaf1');
+});

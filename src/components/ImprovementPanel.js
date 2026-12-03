@@ -7,21 +7,23 @@ const blank={id:'',parentId:'',title:'',origin:'',goal:'',criteria:'',nextAction
 export default function ImprovementPanel({context,api,onChange,disabled=false}){
  const data=context?.improvement,problems=useMemo(()=>data?.problems||[],[data]);
  const [selected,setSelected]=useState(data?.activeProblemId||''),[attempts,setAttempts]=useState([]),[cursor,setCursor]=useState(null),[history,setHistory]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[adding,setAdding]=useState(false),[draft,setDraft]=useState(blank),[reason,setReason]=useState(''),[status,setStatus]=useState(''),[nextAction,setNextAction]=useState(''),[section,setSection]=useState(''),[criteria,setCriteria]=useState('');
+ const [scope,setScope]=useState('section');
  const p=problems.find(x=>x.id===selected),active=problems.find(x=>x.id===data?.activeProblemId),anchor=problems.find(x=>x.id===data?.sectionProblemId);
  useEffect(()=>{setSelected(data?.activeProblemId||problems[0]?.id||'');},[context?.id,data?.activeProblemId,problems]);
  useEffect(()=>{setStatus(p?.status||'');setNextAction(p?.nextAction||'');setSection(data?.sectionProblemId||p?.id||'');setReason('');setCriteria('');},[p,data?.sectionProblemId]);
+ const historyFilter=scope==='section'&&anchor?'&sectionProblemId='+encodeURIComponent(anchor.id):'&problemId='+encodeURIComponent(selected);
  useEffect(()=>{
   let alive=true;setAttempts([]);setCursor(null);setHistory(null);
   if(!context?.id||!selected)return ()=>{alive=false;};
-  api('?resource=improvement_attempts&id='+encodeURIComponent(context.id)+'&problemId='+encodeURIComponent(selected)).then(r=>{if(alive){setAttempts(r.items||[]);setCursor(r.nextBeforeSequence);}}).catch(e=>{if(alive)setError(e.message);});
+  api('?resource=improvement_attempts&id='+encodeURIComponent(context.id)+historyFilter).then(r=>{if(alive){setAttempts(r.items||[]);setCursor(r.nextBeforeSequence);}}).catch(e=>{if(alive)setError(e.message);});
   return ()=>{alive=false;};
- },[context?.id,context?.revision,selected,api]);
+ },[context?.id,context?.revision,selected,historyFilter,api]);
  const mutate=async(action,fields)=>{
   setBusy(true);setError('');
   try{await api('',{method:'POST',body:JSON.stringify({action,contextId:context.id,expectedRevision:context.revision,confirm:true,...fields})});await onChange();return true;}
   catch(e){setError(e.message);return false;}finally{setBusy(false);}
  };
- const readMore=async()=>{setBusy(true);try{const r=await api('?resource=improvement_attempts&id='+encodeURIComponent(context.id)+'&problemId='+encodeURIComponent(selected)+'&beforeSequence='+cursor);setAttempts(old=>[...old,...(r.items||[])]);setCursor(r.nextBeforeSequence);}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const readMore=async()=>{setBusy(true);try{const r=await api('?resource=improvement_attempts&id='+encodeURIComponent(context.id)+historyFilter+'&beforeSequence='+cursor);setAttempts(old=>[...old,...(r.items||[])]);setCursor(r.nextBeforeSequence);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const readHistory=async()=>{setBusy(true);try{const r=await api('?resource=improvement_history&id='+encodeURIComponent(context.id));setHistory(r.items||[]);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const toCriteria=v=>v.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((text,i)=>({id:'criterion-'+(i+1),text}));
  const parents=[];for(let n=p;n;n=problems.find(x=>x.id===n.parentId))parents.unshift(n);
@@ -56,7 +58,7 @@ export default function ImprovementPanel({context,api,onChange,disabled=false}){
     <TextField size="small" multiline label="変更・判断の理由" value={reason} onChange={e=>setReason(e.target.value)}/>
     <Stack direction="row" flexWrap="wrap" gap={1}><Button disabled={busy||disabled||!reason.trim()} onClick={()=>mutate('improvement_problem_change',{problemId:p.id,...(status!==p.status?{status}:{}),nextAction,reason,...(['parked','blocked'].includes(status)&&data?.activeProblemId===p.id?{focus:false}:{})})}>状態を保存</Button><Button disabled={busy||disabled||!reason.trim()||!section} variant="outlined" onClick={()=>mutate('improvement_problem_change',{problemId:p.id,focus:true,sectionProblemId:section,reason})}>ここを現在地にする</Button></Stack>
     <Typography variant="caption" color="text.secondary">解決済みへの変更は、終了条件ごとに有効な実験証拠が必要なため、改善APIで行います。</Typography>
-    <Divider/><Typography variant="subtitle2" fontWeight={800}>施策履歴</Typography>
+    <Divider/><Typography variant="subtitle2" fontWeight={800}>施策履歴</Typography><TextField select size="small" label="履歴範囲" value={scope} onChange={e=>setScope(e.target.value)}><MenuItem value="section">現在の親セクション全体</MenuItem><MenuItem value="problem">選択課題のみ</MenuItem></TextField>
     {attempts.map(a=><Paper key={a.id} variant="outlined" sx={{p:1}}><Typography variant="subtitle2">{a.action}</Typography><Typography variant="caption">{a.id} · {a.historical?'移行記録 · ':''}{a.status==='running'?'実行中':outcomes[a.outcome]||a.outcome}</Typography><Typography variant="body2" sx={prose}>{a.result||a.expectedEffect}</Typography><Typography variant="caption" sx={prose}>{a.conditions}{a.previousAttemptId?' / 前回 '+a.previousAttemptId:''}</Typography>{a.evidenceRefs?.map(r=><Typography key={r} variant="caption" display="block" sx={prose}>{r}</Typography>)}</Paper>)}
     {!attempts.length&&<Typography variant="body2" color="text.secondary">選択した課題の施策記録なし</Typography>}{cursor&&<Button size="small" disabled={busy} onClick={readMore}>過去の施策を追加表示</Button>}
     <Button size="small" disabled={busy} onClick={readHistory}>状態変更・移行履歴を表示</Button>{history?.map(h=><Typography key={h.sequence} variant="caption" sx={prose}>{h.sequence} · {h.kind} · {h.problemId} · {h.reason||h.link?.reason}</Typography>)}

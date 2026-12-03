@@ -54,10 +54,10 @@ async function get(input){
  if(!snap.exists)throw Error('Context not found');
  const d=snap.data();return {contextId:snap.id,revision:d.revision,improvement:stateOf(d),position:position(d.improvement)};
 }
-async function addProblem(input){return mutate(input,async s=>{
+async function addProblem(input){return mutate(input,async(s,ref,tx)=>{
  const p=makeProblem(input.problem||{});if(s.problems.some(x=>x.id===p.id))throw Error('Problem already exists');
  if(p.parentId&&pathOf(s,p.parentId).some(x=>x.status==='resolved'))throw Error('Reopen resolved parent before adding child');
- s.problems.push(p);return {problem:p};
+ s.problems.push(p);const seq=++s.sequence;tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_added',problemId:p.id,problem:p,createdAt:now()});return {problem:p};
 });}
 async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
  const p=problem(s,input.problemId),reason=str(input.reason,2000);
@@ -78,7 +78,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
     const attempt=await tx.get(attemptRef);
     const a=attempt.exists?attempt.data():null;
     if(!a||a.status!=='finished'||a.outcome!=='effective'||!pathOf(s,a.problemId).some(x=>x.id===p.id))throw Error('Criterion needs a finished effective attempt for this problem: '+c.id);
-    if(!a.targetCriterionIds?.includes(c.id)||a.sectionProblemId!==p.id)throw Error('Attempt was not linked to this criterion before execution: '+c.id);
+    if(!(a.sectionProblemId===p.id&&a.targetCriterionIds?.includes(c.id))&&!(a.problemId===p.id&&a.localCriterionIds?.includes(c.id)))throw Error('Attempt was not linked to this criterion before execution: '+c.id);
     if(refs(e.refs).some(r=>!a.evidenceRefs.includes(r)))throw Error('Resolution evidence must be part of the finished attempt');
     const humanRatings=[];
     if(c.requiresHuman){
@@ -132,7 +132,8 @@ function checkRelevance(s,input){
  const targetCriterionIds=refs(input.targetCriterionIds);
  if(!targetCriterionIds.length||targetCriterionIds.some(k=>!section.criteria.some(c=>c.id===k)))throw Error('Name the section resolution criteria this action tests');
  const relevance=str(input.relevance,2000);
- return {sectionProblemId,targetCriterionIds,relevance};
+ const localCriterionIds=refs(input.localCriterionIds);if(localCriterionIds.some(k=>!p.criteria.some(c=>c.id===k)))throw Error('Unknown local resolution criterion');
+ return {sectionProblemId,targetCriterionIds,localCriterionIds,relevance};
 }
 async function checkAction(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId),snap=await ref.get();
@@ -168,7 +169,7 @@ async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
  const pointer=ref.collection('improvementAttemptKeys').doc(a.operationHash),old=await tx.get(pointer);
  if(!old.exists||old.data().attemptId!==a.id||!old.data().open)throw Error('Attempt pointer conflict');
  const result={...a,status:'finished',outcome:input.outcome,result:str(input.result,4000),evidenceRefs,finishedAt:now()};
- tx.set(attempt,result);tx.set(pointer,{attemptId:a.id,open:false,fingerprint:a.fingerprint});return {attempt:result};
+ const seq=++s.sequence;tx.set(attempt,result);tx.set(pointer,{attemptId:a.id,open:false,fingerprint:a.fingerprint});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'attempt_finished',problemId:a.problemId,attemptId:a.id,outcome:result.outcome,createdAt:now()});return {attempt:result};
 });}
 async function attempts(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId);
