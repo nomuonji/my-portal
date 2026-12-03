@@ -108,7 +108,8 @@ try {
     assert.equal(compactView.agentGuide.instructions,before.agentGuide.instructions);
     assert.equal(compactView.contexts.length,before.contexts.length);
     assert.ok(compactView.contexts.every(c=>!('decisions' in c)&&!('currentState' in c)));
-    assert.ok(compactView.layers.some(l=>l.layer.includes('Exploration Base')));
+    assert.equal(compactView.layers.filter(l=>l.layer==='改善システム').length,1);
+    assert.ok(!compactView.layers.some(l=>/道場|Exploration Base/.test(l.layer)));
     assert.equal(compactView.routes.length,before.routes.length);
     documentReads.length=0;collectionReads.length=0;
     const warmBoot=await world.getBootstrap();

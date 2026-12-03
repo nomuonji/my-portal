@@ -124,7 +124,9 @@ function dojoRow(c) {
 }
 function projectOverview(contexts,dojos,{coverage={},warnings=[],generatedAt=new Date().toISOString(),requireCanonical=false}={}) {
   const hierarchy=resolveHierarchy(contexts);
-  const rows=[...contexts.filter(c=>c.status!=='archived'&&!excludedContext(c)).map(contextRow),...dojos.filter(c=>c.status!=='closed').map(dojoRow)].map(r=>({...r,freshness:recordFreshness(r.updatedAt,generatedAt,hierarchy.reviewAgeDays)}));
+  const mounts=new Map();
+  for(const c of contexts.filter(c=>c.status!=='archived'&&c.improvement?.mode==='active'))for(const p of c.improvement.problems||[])for(const l of p.links||[])if(l.kind==='dojo'&&!p.parentId){if(!mounts.has(l.id))mounts.set(l.id,[]);mounts.get(l.id).push({contextId:c.id,problemId:p.id,title:p.title});}
+  const rows=[...contexts.filter(c=>c.status!=='archived'&&!excludedContext(c)).map(contextRow),...dojos.filter(c=>c.status!=='closed').map(d=>({...dojoRow(d),primaryMounts:mounts.get(d.id)||[]}))].map(r=>({...r,freshness:recordFreshness(r.updatedAt,generatedAt,hierarchy.reviewAgeDays)}));
   const freshness={reviewAgeDays:hierarchy.reviewAgeDays,review:rows.filter(r=>r.freshness.state==='review').length,unknown:rows.filter(r=>['unknown','future'].includes(r.freshness.state)).length};
   // Keep missing mounts visible as a diagnostic rather than silently discarding the source.
   if(requireCanonical){

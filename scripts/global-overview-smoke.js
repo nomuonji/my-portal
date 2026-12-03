@@ -191,3 +191,10 @@ test('record age uses source timestamp, not retrieval time; old records are revi
   assert.equal(recordFreshness('2026-12-04T00:00:00Z',now,14).state,'future');
   assert.equal(recordFreshness('2026-12-03T00:00:00Z',now,14).state,'recorded');
 });
+
+test('primary research mount does not show a second current position for same activity',()=>{
+ const c={id:'ZDwVrySLVx0PjlqdyxDK',kind:'context',title:'バズ投稿',group:'creative',explicit:true,pathLabels:['最終目的','品質向上','文体干渉'],status:'active'};
+ const d={id:'viral-post-method-discovery',kind:'dojo',title:'バズ研究',group:'creative',next:'旧runの次操作',primaryMounts:[{contextId:c.id,problemId:'0'}]};
+ const t=buildPurposeTree({groups:[{id:'creative',items:[c,d]}]});const out=treeText(t);
+ assert.match(out,/文体干渉 ← イマココ/);assert.match(out,/実験・評価・承認版/);assert.doesNotMatch(out,/旧runの次操作/);
+});

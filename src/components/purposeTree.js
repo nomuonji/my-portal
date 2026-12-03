@@ -105,7 +105,9 @@ function buildPurposeTree(data){
     // Keep each distinct dojo's current/next question visible even when grouped
     // with a Context. A context-only duplicate stays accessible as a related record.
     for(const r of records.slice(1).filter(r=>!r.explicit&&r.kind==='dojo')){
-      children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
+      const sameActivity=r.primaryMounts?.some(m=>explicit.some(c=>c.id===m.contextId));
+      // Keep the canonical evaluation record accessible, but do not assert a second current position for the same activity.
+      children.push(sameActivity?{title:'実験・評価・承認版',record:r,children:[]}:{title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
     }
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
   }
