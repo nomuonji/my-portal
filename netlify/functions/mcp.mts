@@ -585,7 +585,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));
-  if (name === "world_map_get" && args?.detail === "tree") return structured(await worldMap.getTree());
+  if (name === "world_map_get" && args?.detail === "tree") {
+    const tree = await worldMap.getTree();
+    return { content: [{ type: "text", text: tree.treeText }], structuredContent: tree };
+  }
   if (name === "world_map_get" && args?.detail === "overview") return structured(await worldMap.getOverview({limitPerGroup:4,includeTreeText:true}));
   if (name !== "portal_workspace_open") await ensureAgentData();
   if (name === "world_map_get") return structured(args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
