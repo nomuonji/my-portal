@@ -128,7 +128,7 @@ function dojoCaption(r){
   return 'v'+(r.version??'不明')+' / 本人合格 '+(m.rated>0&&m.pass!=null?m.pass+'/'+m.rated:'未評価')+' / 直近 '+(m.recentRated>0&&m.recentPassRate!=null?Math.round(m.recentPassRate*100)+'%（'+m.recentRated+'件）':'未評価');
 }
 function treeText(tree,generatedAt,meta={}){
-  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'← イマココは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.warnings||[]).map(w=>'警告: '+w)];
+  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'矢印マーカーは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.warnings||[]).map(w=>'警告: '+w)];
   const seenDojos=new Set();
   function walk(children,prefix){
     children.forEach((n,i)=>{
