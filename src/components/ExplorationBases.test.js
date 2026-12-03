@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ExplorationBases from './ExplorationBases';
 
 // CRA's Jest cannot resolve react-router v7's package exports; stub the one hook the page uses.
@@ -74,16 +74,18 @@ beforeEach(() => {
 
 test('lists bases with a one-line status and progress', async () => {
   renderAt('');
-  expect(await screen.findByText('仕事DB探索')).toBeInTheDocument();
-  expect(screen.getByText('お宝KW探索')).toBeInTheDocument();
+  const job = await screen.findByRole('button', { name: /仕事DB探索.*discover-curation/ });
+  const kw = screen.getByRole('button', { name: /お宝KW探索.*書く語を2〜3本/ });
+  expect(job).toBeInTheDocument();
+  expect(kw).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '改善システム｜スキル錬成道場' })).toBeInTheDocument();
-  expect(screen.getByText(/discover-curation/)).toHaveTextContent('v1');
-  expect(screen.getByText('3 回続けて進展がありません。進め方の見直しが必要です')).toBeInTheDocument();
-  expect(screen.getByText(/最後の実行は/)).toBeInTheDocument();
+  expect(within(job).getByText(/discover-curation/)).toHaveTextContent('v1');
+  expect(within(kw).getByText('3 回続けて進展がありません。進め方の見直しが必要です')).toBeInTheDocument();
+  expect(within(job).getByText(/最後の実行は/)).toBeInTheDocument();
   // The measure is the pass rate of the version in use, not a count against a target.
-  expect(screen.getByText('50%')).toBeInTheDocument();
-  expect(screen.getByText('現行版の本人合格率（4件）')).toBeInTheDocument();
-  expect(screen.getByText('現行版はまだ評価なし（0件）')).toBeInTheDocument();
+  expect(within(job).getByText('50%')).toBeInTheDocument();
+  expect(within(job).getByText('現行版の本人合格率（4件）')).toBeInTheDocument();
+  expect(within(kw).getByText('現行版はまだ評価なし（0件）')).toBeInTheDocument();
   expect(screen.queryByText('確定した成果')).not.toBeInTheDocument();
 });
 
@@ -187,7 +189,7 @@ test('the 道場 shows the pass rate by version, what waits for the user and the
   expect(screen.getByText('25%')).toBeInTheDocument();
   expect(screen.getByText('60%')).toBeInTheDocument();
   expect(screen.getByText('惜しい 1')).toBeInTheDocument();
-  expect(screen.getByText(/AI予測の的中率 50%/)).toBeInTheDocument();
+  expect(screen.getByText(/本人評価 4件。的中率 50%/)).toBeInTheDocument();
   expect(screen.getByText('母親の推薦で口説く男')).toBeInTheDocument();
   expect(screen.getByText(/合格。いいね/)).toBeInTheDocument();
   expect(screen.getByText(/前の版 v44 の 60% を下回っている/)).toBeInTheDocument();
