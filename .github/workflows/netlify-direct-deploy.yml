@@ -48,12 +48,8 @@ jobs:
           set -euo pipefail
           if [ "$DEPLOY_MODE" = production ]; then
             export CONTEXT=production
-            netlify build --context production
-            test -f build/index.html
-            netlify deploy --no-build --context production --prod --dir build --functions netlify/functions --message "Direct production ${GITHUB_SHA}"
+            netlify deploy --build --context production --prod --dir build --functions netlify/functions --message "Direct production ${GITHUB_SHA}"
           else
             export CONTEXT=deploy-preview MY_PORTAL_DIRECT_DRAFT=1
-            netlify build --context deploy-preview
-            test -f build/index.html
-            netlify deploy --no-build --context deploy-preview --dir build --functions netlify/functions --message "Direct draft ${GITHUB_SHA}"
+            netlify deploy --build --context deploy-preview --dir build --functions netlify/functions --message "Direct draft ${GITHUB_SHA}"
           fi
