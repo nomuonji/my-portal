@@ -43,14 +43,20 @@ function observe(d,input,evidenceRefs,outcome){
 }
 function guidance(attempts=[],hypotheses=[],relations=[],incomplete=false){
  const finished=attempts.filter(a=>a.status==='finished'&&a.outcome&&a.outcome!=='abandoned');
- let nonEffective=0;
- for(const a of finished){if(a.outcome==='effective')break;if(['ineffective','partial','inconclusive'].includes(a.outcome))nonEffective++;}
+ let nonEffective=0,diagnosticSuccess=0;
+ const failureRefs=[];
+ for(const a of finished){
+  if(a.researchDesign?.objective==='discrimination'&&a.outcome==='effective'){diagnosticSuccess++;continue;}
+  if(a.outcome==='effective')break;
+  if(['ineffective','partial','inconclusive'].includes(a.outcome))nonEffective++;
+  if(a.outcome==='ineffective'&&failureRefs.length<5)failureRefs.push(a.id);
+ }
+ const unassessed=attempts.filter(a=>a.status==='unavailable'||(a.status==='finished'&&!a.outcome)).length;
  const competing=relations.some(e=>e.relation==='contradicts'&&hypotheses.some(h=>h.id===e.sourceId&&['proposed','supported','inconclusive'].includes(h.status))&&hypotheses.some(h=>h.id===e.targetId&&['proposed','supported','inconclusive'].includes(h.status)));
- const repeatedFailures=finished.filter(a=>a.outcome==='ineffective').slice(0,5);
- const level=nonEffective>=3?'diagnostic':competing||repeatedFailures.length>=2?'compare':'direct';
+ const level=nonEffective>=3?'diagnostic':competing||failureRefs.length>=2?'compare':'direct';
  return {level,recentNonEffective:nonEffective,historyIncomplete:!!incomplete,competingHypotheses:competing,
-  failureRefs:repeatedFailures.map(a=>a.id),
-  next:level==='diagnostic'?'Re-examine the source, problem decomposition, measurement and method; read actual positive/negative artifacts and test distinct explanations before another similar intervention.':level==='compare'?'Preregister a discriminating comparison, fixed conditions, measurement and falsifier; use independent cases when generalization matters.':'Use the simplest reversible action and actual verification; no mandatory experiment forms for routine work.',
+  failureRefs,recentDiagnosticSuccess:diagnosticSuccess,unassessedAttempts:unassessed,
+  next:unassessed?'Read the unavailable or unassessed original experiment before drawing a conclusion or retrying it. '+(level==='diagnostic'?'Then re-evaluate the method.':'Do not infer success from completion.'):level==='diagnostic'?'Re-examine the source, problem decomposition, measurement and method; read actual positive/negative artifacts and test distinct explanations before another similar intervention.':level==='compare'?'Preregister a discriminating comparison, fixed conditions, measurement and falsifier; use independent cases when generalization matters.':'Use the simplest reversible action and actual verification; no mandatory experiment forms for routine work.',
   caveat:'Advisory only; history outcomes are reported findings, not independent proof. Use stronger methods for high-cost, uncertain or irreversible decisions. Existing specialist preregistration, human evaluation and release gates always prevail. No blanket trial quotas or extra human ratings.'};
 }
 module.exports={design,observe,guidance,modes,verdicts};

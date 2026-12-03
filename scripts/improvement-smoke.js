@@ -262,3 +262,25 @@ test('preregistered comparison cannot manufacture success from missing or reused
  assert.throws(()=>r.observe(diagnostic,{...negative,verdict:'inconclusive'},finish.evidenceRefs,'effective'),/Inconclusive/);
  assert.throws(()=>r.observe(a.researchDesign,negative,finish.evidenceRefs,'effective'),/Non-improving/);
 });
+
+test('inline purpose outline preserves the real legacy contract, paused branch and next action',async()=>{
+ const legacy='## 最新の目的階層（本人訂正・2026-12-02）\n0. 経済的自由・実利益（未達）\n1. 半オート錬金（未達）\n1.1 アフィリエイト収益（未達）\n1.1.1 売れる商材と集客コンテンツの発見・実証（進行中）\n(a) 市場で実際に売れた商材と購買動機の探索 ← いまここ\n(b) 同一購買市場の集客原典\n1.1.2 成果承認・入金・純利益（未達）\n1.2 その他の利確経路（保留）\n\nactivePath = 0 > 1 > 1.1 > 1.1.1 > (a)\nsectionGoal：外部の事実から学び、自分の実際の成果で検証する。\nexitEvidence：自分の成果、独立した再現。商品承認と自分の成約を混同しない。\nevidence：A8 1037クリック0成果\nnext：購入者・購買契機を照合\nparked：旧CSV分析を前提条件にしない。\n既存履歴：実績ゼロ';
+ records.set('contexts/inline',{revision:9,currentState:legacy,nextActions:'独立編集審査・正規リンク条件を確認'});
+ const b=()=>({contextId:'inline',expectedRevision:records.get('contexts/inline').revision,confirm:true});
+ const p=await s.previewLegacy({contextId:'inline'});assert.equal(p.activeProblemId,'1.1.1.(a)');assert.equal(p.sectionProblemId,'1.1.1');assert.equal(p.problems.find(p=>p.id==='1.2').status,'parked');assert.equal(p.problems.find(p=>p.id===p.activeProblemId).title,'市場で実際に売れた商材と購買動機の探索');
+ assert.equal(p.problems.find(p=>p.id===p.sectionProblemId).criteria[0].text,'自分の成果、独立した再現。商品承認と自分の成約を混同しない。');
+ await s.importLegacy({...b(),digest:p.digest,nextAction:p.legacyNext,reason:'preserve real contract',historicalAttempts:[{attemptId:'old-a8',operationKey:'old traffic approach',conditions:'A8',action:'acquire clicks',result:'1037 clicks, no conversions',outcome:'ineffective',evidenceRefs:['legacy-context-revision:9']}]});
+ await s.activate({...b(),reason:'verified',migrationEvidence:['legacy-context-revision:9']});
+ const resume=await s.resume({contextId:'inline'});assert.equal(resume.current.id,'1.1.1.(a)');assert.ok(resume.constraints.includes('旧保留事項：旧CSV分析を前提条件にしない。'));assert.equal(resume.recentAttempts[0].historical,true);assert.equal(records.get('contexts/inline').currentState,legacy);
+ assert.throws(()=>require('../functions/improvementMigration').preview({revision:9,currentState:legacy+'\nactivePath = 0'}),/ambiguous/);
+ assert.throws(()=>require('../functions/improvementMigration').preview({revision:9,currentState:legacy.replace('1.1.1 > (a)','1.1.1 > (b)').replace('(b) 同一購買市場の集客原典','(b) 同一購買市場の集客原典（保留）')}),/parked/);
+});
+test('negative diagnosis does not reset lack of improvement; old failures do not force research forever',()=>{
+ const r=require('../functions/improvementResearch'),a=(id,outcome)=>({id,status:'finished',outcome});
+ const old=[a('a','ineffective'),a('b','partial'),a('c','ineffective')];
+ assert.equal(r.guidance([a('new','effective'),...old]).level,'direct');
+ const g=r.guidance([{...a('diag','effective'),researchDesign:{objective:'discrimination'}},...old]);
+ assert.equal(g.level,'diagnostic');assert.equal(g.recentNonEffective,3);assert.equal(g.recentDiagnosticSuccess,1);
+ assert.deepEqual(g.failureRefs,['a','c']);
+ assert.equal(r.guidance([{id:'native',status:'finished',outcome:null}]).unassessedAttempts,1);
+});
