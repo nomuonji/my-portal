@@ -249,7 +249,8 @@ export default async (request: Request) => {
       if (resource === "skill_packs") return json(await skillPackRegistry.list());
       if (resource === "skill_pack") return json(await skillPackRegistry.get({id:url.searchParams.get("id")||"",resolve:url.searchParams.get("resolve")==="true",intent:url.searchParams.get("intent")||undefined,consumerModelId:url.searchParams.get("consumerModelId")||undefined,consumerModelVersion:url.searchParams.get("consumerModelVersion")||undefined}));
       if (resource === "world_map") {
-        return json(url.searchParams.get("detail") === "overview" ? await worldMap.getOverview() : await worldMap.get());
+        const detail=url.searchParams.get("detail");
+        return json(detail === "tree" ? await worldMap.getTree() : detail === "overview" ? await worldMap.getOverview({includeTree:true}) : await worldMap.get());
       }
       if (resource === "spaces") {
         // Additive, idempotent bootstraps. Loading the Thinking Workspace is
