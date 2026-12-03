@@ -552,3 +552,17 @@ test('completed one-time migrations are absent from the advertised MCP tools', (
   assert.ok(!intelligenceTools.some(tool => tool.name === 'agent_intelligence_bootstrap'));
   assert.ok(!promptTools.some(tool => tool.name === 'prompt_migrate_legacy'));
 });
+
+// Keep exactly one advertised historical read API; existing cached clients
+// retain direct dispatch aliases and immutable historical data.
+test('identical legacy Intelligence aliases are not advertised twice', () => {
+  const packTools=require('../functions/skillPackToolSchemas').TOOLS;
+  const legacyTools=require('../functions/agentIntelligenceToolSchemas').TOOLS;
+  const names=[...packTools,...legacyTools].map(tool=>tool.name);
+  assert.ok(!names.includes('intelligence_list'));
+  assert.ok(!names.includes('intelligence_get'));
+  for(const name of ['skill_pack_list','skill_pack_get','intelligence_pack_list','intelligence_pack_get'])assert.equal(names.filter(x=>x===name).length,1);
+  const mcp=require('node:fs').readFileSync(require('node:path').join(__dirname,'../netlify/functions/mcp.mts'),'utf8');
+  assert.match(mcp,/name === "intelligence_list"\) return structured\(await agentIntelligenceRegistry\.listPacks\(args\)\)/);
+  assert.match(mcp,/name === "intelligence_get"\) return structured\(await agentIntelligenceRegistry\.getPack\(args\)\)/);
+});
