@@ -71,14 +71,25 @@ async function migrateLegacy({knownIds}={}) {
      imported+=1;
    });
  }
- return {eligible:eligible.length,checked:missing.length,imported};
+ return {eligible:eligible.length,checked:missing.length,imported,scanned:snap.docs.length};
 }
 async function list(input={}) {
- let docs=await db().collection(CONTEXTS).limit(250).get();
- const migration=await migrateLegacy({knownIds:new Set(docs.docs.map(d=>d.id))});
- // Refetch even if a concurrent importer won the transaction.
- if(migration.checked>0)docs=await db().collection(CONTEXTS).limit(250).get();
+ // Legacy Spaces are provenance, not a live registry. Persist completion across
+ // serverless cold starts; a failed or potentially truncated migration is retried.
+ const database=db();
+ const marker=database.collection('portalContextAtlas').doc('contextLegacyImport-v1');
+ const migrationState=await marker.get();
+ if(!migrationState.exists){
+   const migration=await migrateLegacy();
+   if(migration.scanned<250)await marker.set({completed:true,completedAt:FieldValue.serverTimestamp()});
+ }
  const projectId=txt(input.projectId,140),domain=txt(input.domain,100);
+ // Use one indexed array filter (Firestore allows one array-contains per query).
+ // Apply the second filter locally to preserve intersection semantics.
+ let query=database.collection(CONTEXTS);
+ if(projectId)query=query.where('projectIds','array-contains',projectId);
+ else if(domain)query=query.where('domains','array-contains',domain);
+ const docs=await query.limit(250).get();
  const items=docs.docs.map(serialize).filter(x=>(!projectId||x.projectIds.includes(projectId)) &&
  (!domain||x.domains.includes(domain)) && (input.includeArchived===true||x.status!=='archived'))
  .sort((a,b)=>a.title.localeCompare(b.title));
