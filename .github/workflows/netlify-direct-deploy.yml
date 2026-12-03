@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
       NETLIFY_FORCE_BUILD: '1'
       DEPLOY_MODE: ${{ inputs.mode || 'production' }}
@@ -43,6 +42,8 @@ jobs:
             echo "eligible=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Baseline and rollback target
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         if: steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production'
         run: node scripts/netlify-release.js snapshot
       - if: steps.latest.outputs.eligible == 'true'
@@ -50,6 +51,8 @@ jobs:
       - if: steps.latest.outputs.eligible == 'true'
         run: npm install --global netlify-cli@27.20.1
       - name: Build and publish locally once
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         if: steps.latest.outputs.eligible == 'true'
         run: |
           set -euo pipefail
@@ -61,8 +64,12 @@ jobs:
             netlify deploy --build --context deploy-preview --dir build --functions netlify/functions --message "Direct draft ${GITHUB_SHA}"
           fi
       - name: Verify published deployment and stop duplicate cloud builds
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         if: steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production'
         run: node scripts/netlify-release.js verify
       - name: Restore previous published deployment on failure
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         if: failure() && env.DEPLOY_MODE == 'production'
         run: node scripts/netlify-release.js rollback
