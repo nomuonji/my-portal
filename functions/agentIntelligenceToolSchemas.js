@@ -177,17 +177,6 @@ const tools = [
     annotations: { readOnlyHint: true },
   },
   {
-    name: 'agent_intelligence_bootstrap',
-    description: 'Idempotently register the initial Marketing & Creative Cognition Composite Intelligence Pack (v1) from the approved specification. Does not create an Agent Profile or modify existing Pack records.',
-    inputSchema: {
-      type: 'object',
-      properties: { confirm },
-      required: ['confirm'],
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false },
-  },
-  {
     name: 'intelligence_pack_version_derive',
     description: 'Append a new immutable Pack version that differs from the current one only in its dependencies. The server copies everything else, so the Pack text is never retyped. Each rewrite matches {resourceType, canonicalRef} (optionally versionNumber) in top-level and component dependencies; to=null removes the dependency; requiredness/when/note are kept unless to overrides them.',
     inputSchema: {

@@ -542,3 +542,13 @@ test('cross-dojo learning fetches real approved/rejected evidence for an explici
   assert.equal(result.sources[0].evidenceStatus, 'source_user_feedback_only_not_receiver_validated');
   assert.equal(result.transferContract.stage, 'hypothesis_only');
 });
+
+// Completed data migrations are maintenance-only, not ordinary agent capabilities.
+test('completed one-time migrations are absent from the advertised MCP tools', () => {
+  const intelligenceTools = require('../functions/agentIntelligenceToolSchemas').TOOLS;
+  const promptTools = require('../functions/promptToolSchemas').TOOLS;
+  assert.ok(intelligenceTools.some(tool => tool.name === 'agent_profile_get'));
+  assert.ok(promptTools.some(tool => tool.name === 'prompt_list'));
+  assert.ok(!intelligenceTools.some(tool => tool.name === 'agent_intelligence_bootstrap'));
+  assert.ok(!promptTools.some(tool => tool.name === 'prompt_migrate_legacy'));
+});

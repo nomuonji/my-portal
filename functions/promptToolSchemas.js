@@ -9,7 +9,7 @@ tool('prompt_list','専用プロンプトDBの一覧。実行指示の正本。�
 tool('prompt_get','プロンプトの現行版と全履歴を取得。',{id:str(180)},['id'],true),
 tool('prompt_create','再利用するプロンプトを専用DBに登録。実行はしない。',{...metadata,content:str(50000),changeSummary:str(2000),confirm},['title','content','confirm']),
 tool('prompt_update','プロンプト基本情報・アーカイブ状態を更新。本文は版追加で変更。',{id:str(180),expectedRevision:revision,...metadata,status:{type:'string',enum:['active','archived']},confirm},['id','expectedRevision','confirm']),
-tool('prompt_version_create','旧版を保持してプロンプト本文を改訂。',{id:str(180),expectedRevision:revision,content:str(50000),changeSummary:str(2000),confirm},['id','expectedRevision','content','changeSummary','confirm']),
-tool('prompt_migrate_legacy','2026-11-30の誤登録3件のみを専用DBに非破壊移行。旧データをアーカイブ。',{confirm},['confirm'])
+tool('prompt_version_create','旧版を保持してプロンプト本文を改訂。',{id:str(180),expectedRevision:revision,content:str(50000),changeSummary:str(2000),confirm},['id','expectedRevision','content','changeSummary','confirm'])
+
 ];
 module.exports={TOOLS};
