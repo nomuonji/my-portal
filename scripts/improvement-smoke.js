@@ -256,4 +256,9 @@ test('preregistered comparison cannot manufacture success from missing or reused
  const r=require('../functions/improvementResearch');
  assert.throws(()=>r.observe(a.researchDesign,{...good,cases:[good.cases[0],{...good.cases[1],difference:'worse'}]},finish.evidenceRefs,'effective'),/regressing/);
  assert.throws(()=>r.observe(null,good,finish.evidenceRefs,'effective'),/preregistered/);
+ const diagnostic=r.design({...start.researchDesign,objective:'discrimination'});
+ const negative={...good,verdict:'contradicted',cases:good.cases.map(c=>({...c,difference:'same'}))};
+ assert.equal(r.observe(diagnostic,negative,finish.evidenceRefs,'effective').verdict,'contradicted');
+ assert.throws(()=>r.observe(diagnostic,{...negative,verdict:'inconclusive'},finish.evidenceRefs,'effective'),/Inconclusive/);
+ assert.throws(()=>r.observe(a.researchDesign,negative,finish.evidenceRefs,'effective'),/Non-improving/);
 });

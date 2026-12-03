@@ -9,9 +9,10 @@ function design(input){
  if(!modes.includes(input.mode))throw Error('Invalid research mode');
  const d={mode:input.mode,measurement:txt(input.measurement),falsifier:txt(input.falsifier),alternatives:unique(input.alternatives||[],5,1000)};
  if(d.mode==='compare'){
+  d.objective=input.objective||'effect';if(!['effect','discrimination'].includes(d.objective))throw Error('Invalid comparison objective');
   d.manipulation=txt(input.manipulation);d.fixedConditions=txt(input.fixedConditions);
   d.caseKeys=unique(input.caseKeys,8,160);if(!d.caseKeys.length||!d.alternatives.length)throw Error('Comparison requires cases and at least one competing explanation');
- }else if(input.caseKeys||input.manipulation||input.fixedConditions)throw Error('Use compare mode for controlled cases');
+ }else if(input.caseKeys||input.manipulation||input.fixedConditions||input.objective)throw Error('Use compare mode for controlled cases');
  return d;
 }
 function observe(d,input,evidenceRefs,outcome){
@@ -32,7 +33,9 @@ function observe(d,input,evidenceRefs,outcome){
   });
   const complete=result.cases.length===d.caseKeys.length&&result.cases.every(c=>c.difference!=='unknown');
   const improved=result.cases.some(c=>c.difference==='better'),regression=result.cases.some(c=>c.difference==='worse');
-  if(outcome==='effective'&&(!complete||!improved||regression))throw Error('Incomplete, non-improving or regressing comparison cannot be recorded as fully effective');
+  if(outcome==='effective'&&!complete)throw Error('Incomplete comparison cannot be recorded as fully effective');
+  if(outcome==='effective'&&d.objective!=='discrimination'&&(!improved||regression))throw Error('Non-improving or regressing comparison cannot establish an effective improvement');
+  if(outcome==='effective'&&d.objective==='discrimination'&&result.verdict==='inconclusive')throw Error('Inconclusive comparison cannot establish a resolved causal distinction');
   if(result.verdict==='supported'&&!complete)throw Error('Incomplete comparison cannot support the preregistered hypothesis');
   result.coverage={planned:d.caseKeys.length,observed:result.cases.length,complete,regression,independentCaseCountUnverified:true};
  }else if(input.cases?.length)throw Error('Observation mode does not establish a controlled comparison');
