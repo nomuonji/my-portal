@@ -391,4 +391,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
