@@ -46,10 +46,11 @@ World Home, Operator/Repo, Context, Exploration Base/Dojo, Agent HQ Method and T
 |---|---|---|---|
 | Where does this work live, and what is canonical? | World Home | routes, projects, Agent Guide | `world_map_get` |
 | What are the numbers and the actual data? | Operator / Repo | measurements, inventory, published state | each Operator |
-| What has been decided in this project, and where are we? | Context | purpose, decisions, corrections, current state, next actions | `context_list`, `context_get` |
+| What has been decided in this project, and where are we? | Context | purpose, decisions, corrections, current state, next actions | `context_list`, `context_get`, `context_history` |
 | Where does this exploration stand? | Exploration Base | outcome contract, method version, hypotheses, constraints, runs | `exploration_base_get` |
-| What ability is needed, atomic or composite? | **Skill (atomic / Pack)** | reusable procedures; Pack stages, member references and dojo link, without copying bodies | `chat_skill_get`, `skill_pack_get` |
-| What domain interpretation is useful? | **Intelligence** | domain world models and evidence reasoning, not task steps | `intelligence_pack_get` (legacy), `cognitive_bundle_resolve` |
+| What individual ability or reusable reasoning is needed? | **Skill** | atomic cognitive or operational capability, including the Intelligence subtype | `chat_skill_get` |
+| How are multiple abilities combined? | **Skill Pack** | stages, member references, handoffs and Dojo release, including Intelligence-type Packs | `skill_pack_get` |
+| Which research findings, experiences and hypotheses support this work? | Agent Memory | source-linked research candidates and evidence; not automatically approved execution instructions | `agent_memory_list`, `agent_memory_get` |
 | What are the agent-wide defaults? | **Agent Profile** | one default identity and stable behavior/authority boundaries | `agent_profile_get` |
 | What is the contract for scheduled or delegated work? | HQ Method | Manager/Worker contracts only | `method_get_context` |
 | What are the person's long-running themes? | Thinking Space | human thinking; no chat logs or agent state | `space_get_context` |
@@ -63,11 +64,11 @@ World Home, Operator/Repo, Context, Exploration Base/Dojo, Agent HQ Method and T
 
 ## Entry point
 
-`world_map_get` returns an index (about a quarter of the former payload). Records are read on demand with the tool of their layer. `world_map_get({detail:"full"})` returns every field and is rarely needed.
+For a new chat, `world_map_get({detail:"bootstrap"})` returns the full canonical Guide and routing boundaries without enumerating specialized registries. Apply the live Guide and Agent Profile. Read records on demand; `detail:"compact"` is the compatibility index, and `detail:"full"` is rarely needed.
 
 ## Editing long stored texts
 
 Routine job instructions, Chat Skill bodies and the Agent Guide accept exact-match partial edits (`instructionEdits`, `bodyEdits`, `agentGuideEdits`): a list of `{find, replace}` where every `find` must occur exactly once. Intelligences (legacy Intelligence Packs) and Profiles have `intelligence_pack_version_derive` (dependency rewrites) and `agent_profile_version_derive` (portfolio changes), which copy the rest of the definition on the server. Use these for small changes; resending a whole text to change one sentence invites silent transcription errors.
 
-Write tools answer with what changed. `context_save` returns the saved Context and an event count, and `world_map_update` returns the compact map; read full histories with `context_get`.
+Write tools answer with what changed. `context_save` returns the saved Context and a recent event count. `context_get` defaults to the current brief plus recent history (not the entire archive). Clients supporting the new schema can use `context_get({id,includeHistory:false})` when only the current brief is needed, and `context_history({contextId,eventId})` to retrieve an exact preserved event even outside the recent-history window. Older clients retain the original call. Keep active decisions, unfinished work, critical counterexamples and necessary references in the current fields; move superseded snapshots to history only after checking their retrieval path. Do not equate fewer characters with better knowledge use.
 
