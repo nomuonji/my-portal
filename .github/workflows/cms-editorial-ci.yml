@@ -37,6 +37,7 @@ jobs:
       - run: node --test scripts/improvement-smoke.js
       - run: node --test scripts/research-outline-smoke.js
       - run: CI=true npm test -- --watchAll=false --runInBand --testPathPattern=ResearchOutlinePanel.test.js
+      - run: CI=true npm test -- --watchAll=false --runInBand --testPathPattern=ExplorationBases.test.js
       - run: node --check functions/explorationBaseStore.js
       - run: node --check functions/explorationBaseToolSchemas.js
       - run: node --check functions/dojoEvidenceGraph.js

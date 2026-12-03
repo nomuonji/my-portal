@@ -1405,10 +1405,10 @@ export default function ExplorationBases() {
     setError('');
     try {
       const [data, waiting] = await Promise.all([
-        api('?resource=exploration_bases'),
+        api('?resource=improvement_catalog'),
         api('?resource=exploration_awaiting_trials').catch(() => ({ items: [] })),
       ]);
-      setItems(Array.isArray(data.items) ? data.items : []);
+      setItems(Array.isArray(data.dojos) ? data.dojos : []);
       setAwaiting(Array.isArray(waiting.items) ? waiting.items : []);
     } catch (err) {
       setError('道場を読み込めません: ' + err.message);
@@ -1511,9 +1511,9 @@ export default function ExplorationBases() {
           <Button startIcon={<ArrowBack />} onClick={() => open('')} sx={{ px: 0, color: V.muted }}>道場の一覧</Button>
         ) : (
           <Box>
-            <Typography component="h1" sx={{ fontSize: { xs: 24, md: 28 }, fontWeight: 900, letterSpacing: '-0.03em' }}>スキル錬成道場</Typography>
+            <Typography component="h1" sx={{ fontSize: { xs: 24, md: 28 }, fontWeight: 900, letterSpacing: '-0.03em' }}>改善システム｜スキル錬成道場</Typography>
             <Typography sx={{ fontSize: 13.5, color: V.muted, mt: 0.4, lineHeight: 1.65 }}>
-              スキルごとの道場です。実行（定期ジョブなど）は、ここで合格させた版のスキルを使います。結果を見て見立てや情報源を検証し、効いたものだけを次の版に入れます。
+              汎用改善システムの研究・専門評価ビューです。すべての道場は既存の仮説・実験・本人評価の正本を使い、構造化された課題とリンクできます。承認版と評価条件は従来通りです。
             </Typography>
           </Box>
         )}
@@ -1543,6 +1543,7 @@ export default function ExplorationBases() {
           <Box sx={{ display: 'grid', placeItems: 'center', py: 7 }}><CircularProgress /></Box>
         ) : detail ? (
           <>
+            {items.find(x=>x.id===selectedId)?.integration?.mounts?.map(m=><Alert key={m.contextId+':'+m.problemId} severity="info" sx={{mb:1}}>課題正本：{m.contextTitle} / {m.problemTitle}（{m.mode}）</Alert>)}
             <BaseDetail detail={detail} busy={busy} onRate={rate} onRateBatch={rateBatch} busyId={ratingKey} onDecide={(item, value) => { setDecision({ item, value }); setNote(''); }} />
             <DojoPeerLearningPanel baseId={selectedId} />
           </>

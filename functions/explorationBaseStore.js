@@ -1490,6 +1490,7 @@ function createStore(options) {
       if (base.status !== 'active') throw new Error('Exploration Base is ' + base.status + '; runs start only on an active base.');
       if (!base.method) throw new Error('This base has no method yet. Set one with exploration_method_version_set first.');
       const openRun = base.openRunId ? value(await tx.get(runRef(id, base.openRunId))) : null;
+      if(input.improvementBinding&&base.openRunId)throw new Error('Finish or explicitly resolve the existing dojo run before binding a new run');
       const targets = Array.isArray(input.targets) ? input.targets.slice(0, 12) : [];
       const cleanTargets = [];
       for (const rawTarget of targets) {
@@ -1603,18 +1604,19 @@ function createStore(options) {
         ...(crossDojoEvidence.length ? { crossDojoEvidence } : {}),
         ...(comparisonPlan ? {comparisonPlan} : {}),
       };
+      if(input.improvementBinding)run.improvementBinding=await require('./improvementStore').bindNativeRun(tx,db(),run,input.improvementBinding);
       put(tx, runRef(id, runId), run);
       base.openRunId = runId;
       receipt = { runId, methodVersion: run.methodVersion, outcomeRevision: run.outcomeRevision,
         cycle:cyclePreflight(base),
         purposeAnchor: purposeAnchor(base, 'start'),
         crossDojoEvidenceCount: crossDojoEvidence.length, negativeTargetCount: negativeTargets.length,
-        negativeTargetOrigin: negativeTargetOrigin || null, ...(comparisonPlan ? {comparisonPlan} : {}) };
+        negativeTargetOrigin: negativeTargetOrigin || null, ...(comparisonPlan ? {comparisonPlan} : {}), ...(run.improvementBinding?{improvementBinding:run.improvementBinding}:{}) };
       pushEvent(tx, base, { type: 'run_started', runId, summary: run.objective, actor: input.actor, detail: { targets: cleanTargets, negativeTargets, methodVersion: run.methodVersion } });
       saveBase(tx, base);
     });
     if (responseMode === 'compact') return receipt;
-    return { runId, brief: await get({ id }) };
+    return { runId, ...(receipt?.improvementBinding?{improvementBinding:receipt.improvementBinding}:{}), brief: await get({ id }) };
   }
 
   // Store actual comparison artifacts before a trial exists. A later trial may

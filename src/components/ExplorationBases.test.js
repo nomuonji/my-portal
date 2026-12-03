@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ExplorationBases from './ExplorationBases';
 
 // CRA's Jest cannot resolve react-router v7's package exports; stub the one hook the page uses.
@@ -22,8 +22,8 @@ jest.mock('../firebase', () => ({
   auth: { currentUser: { getIdToken: () => Promise.resolve('token') } },
 }));
 
-const LIST = { items: [
-  { id: 'job-base', title: '仕事DB探索', status: 'active', target: { kind: 'chat_skill', id: 'discover-curation', versionNumber: 1 }, outcome: { statement: '応募する案件を見つける', target: { min: 1, max: 3 } }, confirmedCount: 0, loop: { rated: 8, pass: 3, passRate: 0.375, currentVersion: 'v1', currentRated: 4, currentPassRate: 0.5, awaiting: 0, failStreak: 0 }, methodVersion: 'jobdb-r4', runCount: 1, stalledRuns: 0, openRunId: null, awaitingCount: 0, lastRun: { finishedAt: '2026-11-12T02:00:00Z', moved: true } },
+const LIST = { dojos: [
+  { id: 'job-base', title: '仕事DB探索', status: 'active', integration: {mode:'linked',mounts:[{contextId:'test-context',contextTitle:'探索能力の改善',problemId:'1',problemTitle:'判断の精度',mode:'active'}]}, target: { kind: 'chat_skill', id: 'discover-curation', versionNumber: 1 }, outcome: { statement: '応募する案件を見つける', target: { min: 1, max: 3 } }, confirmedCount: 0, loop: { rated: 8, pass: 3, passRate: 0.375, currentVersion: 'v1', currentRated: 4, currentPassRate: 0.5, awaiting: 0, failStreak: 0 }, methodVersion: 'jobdb-r4', runCount: 1, stalledRuns: 0, openRunId: null, awaitingCount: 0, lastRun: { finishedAt: '2026-11-12T02:00:00Z', moved: true } },
   { id: 'kw-base', title: 'お宝KW探索', status: 'active', outcome: { statement: '書く語を2〜3本', target: { min: 2, max: 3 } }, confirmedCount: 0, methodVersion: 'tsk-v25', runCount: 0, stalledRuns: 3, openRunId: null },
 ] };
 
@@ -67,29 +67,32 @@ beforeEach(() => {
       return Promise.resolve({ ok: true, json: () => Promise.resolve(DETAIL) });
     }
     if (String(url).includes('resource=exploration_awaiting_trials')) return Promise.resolve({ ok: true, json: () => Promise.resolve(AWAITING) });
-    const body = String(url).includes('resource=exploration_bases') ? LIST : DETAIL;
+    const body = String(url).includes('resource=improvement_catalog') ? LIST : DETAIL;
     return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
   });
 });
 
 test('lists bases with a one-line status and progress', async () => {
   renderAt('');
-  expect(await screen.findByText('仕事DB探索')).toBeInTheDocument();
-  expect(screen.getByText('お宝KW探索')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'スキル錬成道場' })).toBeInTheDocument();
-  expect(screen.getByText(/discover-curation/)).toHaveTextContent('v1');
-  expect(screen.getByText('3 回続けて進展がありません。進め方の見直しが必要です')).toBeInTheDocument();
-  expect(screen.getByText(/最後の実行は/)).toBeInTheDocument();
+  const job = await screen.findByRole('button', { name: /仕事DB探索.*discover-curation/ });
+  const kw = screen.getByRole('button', { name: /お宝KW探索.*書く語を2〜3本/ });
+  expect(job).toBeInTheDocument();
+  expect(kw).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '改善システム｜スキル錬成道場' })).toBeInTheDocument();
+  expect(within(job).getByText(/discover-curation/)).toHaveTextContent('v1');
+  expect(within(kw).getByText('3 回続けて進展がありません。進め方の見直しが必要です')).toBeInTheDocument();
+  expect(within(job).getByText(/最後の実行は/)).toBeInTheDocument();
   // The measure is the pass rate of the version in use, not a count against a target.
-  expect(screen.getByText('50%')).toBeInTheDocument();
-  expect(screen.getByText('現行版の本人合格率（4件）')).toBeInTheDocument();
-  expect(screen.getByText('現行版はまだ評価なし（0件）')).toBeInTheDocument();
+  expect(within(job).getByText('50%')).toBeInTheDocument();
+  expect(within(job).getByText('現行版の本人合格率（4件）')).toBeInTheDocument();
+  expect(within(kw).getByText('現行版はまだ評価なし（0件）')).toBeInTheDocument();
   expect(screen.queryByText('確定した成果')).not.toBeInTheDocument();
 });
 
 test('detail keeps status and decisions on top and puts each part of the base in its own tab', async () => {
   renderAt('id=job-base');
   expect(await screen.findByText('あなたの判断を待っている候補が 1 件あります')).toBeInTheDocument();
+  expect(await screen.findByText('課題正本：探索能力の改善 / 判断の精度（active）')).toBeInTheDocument();
   // Goal tab is open first and holds the pass criteria.
   expect(screen.getByText('応募すると決められる案件を見つける')).toBeInTheDocument();
   expect(screen.getByText('不明点が残っていない')).toBeInTheDocument();
@@ -118,7 +121,7 @@ test('detail keeps status and decisions on top and puts each part of the base in
 test('an inline method body is rendered as text on the page, with raw HTML escaped', async () => {
   const inline = { ...DETAIL, method: { title: '求人探索法', version: 'jobdb-r5', summary: 's', bodyRef: { kind: 'inline', location: '' },
     body: '## 測るもの\n\n| 言葉 | 線 |\n|---|---|\n| 検索されている | 月10以上 |\n\n<img src=x onerror=alert(1)>' } };
-  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('exploration_bases') ? LIST : inline) }));
+  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('improvement_catalog') ? LIST : inline) }));
   renderAt('id=job-base');
   fireEvent.click(await screen.findByRole('tab', { name: 'スキル本文' }));
   expect(screen.getByRole('heading', { name: '測るもの' })).toBeInTheDocument();
@@ -133,7 +136,7 @@ test('sources have their own tab, ordered by how well they are verified', async 
     { id: 'S-002', kind: 'source', stage: 'conjecture', status: 'open', title: 'デイリーポータルZ', locator: 'https://dailyportalz.jp', coverage: '未試行', evidence: [], counterexamples: [] },
     { id: 'S-003', kind: 'source', stage: 'observed', status: 'rejected', title: 'Know Your Meme', locator: 'https://knowyourmeme.com', coverage: 'ミーム史', statusReason: '選んだ17件が全部スキップ', evidence: [], counterexamples: ['全スキップ'] },
   ] } };
-  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('exploration_bases') ? LIST : withSources) }));
+  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('improvement_catalog') ? LIST : withSources) }));
   renderAt('id=job-base');
   fireEvent.click(await screen.findByRole('tab', { name: '情報源 2' }));
   expect(screen.getAllByText('候補を生んだ').length).toBe(2); // group heading and item badge
@@ -149,7 +152,7 @@ test('a skill target shows which version execution uses and flags a newer unrele
     bodyRef: { kind: 'chat_skill', location: 'discover-curation', versionNumber: 1 },
     target: { kind: 'chat_skill', id: 'discover-curation', title: 'Discover 選書', releasedVersion: 1, latestVersion: 3, unreleasedNewer: true },
     body: '## 手順\n\n1. 読む' } };
-  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('exploration_bases') ? LIST : skill) }));
+  global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('improvement_catalog') ? LIST : skill) }));
   renderAt('id=job-base');
   fireEvent.click(await screen.findByRole('tab', { name: 'スキル本文' }));
   expect(screen.getAllByText(/Discover 選書/).length).toBeGreaterThan(0);
@@ -186,7 +189,7 @@ test('the 道場 shows the pass rate by version, what waits for the user and the
   expect(screen.getByText('25%')).toBeInTheDocument();
   expect(screen.getByText('60%')).toBeInTheDocument();
   expect(screen.getByText('惜しい 1')).toBeInTheDocument();
-  expect(screen.getByText(/AI予測の的中率 50%/)).toBeInTheDocument();
+  expect(screen.getByText(/本人評価 4件。的中率 50%/)).toBeInTheDocument();
   expect(screen.getByText('母親の推薦で口説く男')).toBeInTheDocument();
   expect(screen.getByText(/合格。いいね/)).toBeInTheDocument();
   expect(screen.getByText(/前の版 v44 の 60% を下回っている/)).toBeInTheDocument();

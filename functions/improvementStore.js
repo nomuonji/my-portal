@@ -45,8 +45,9 @@ async function mutate(input,action){
   const snap=await tx.get(ref);if(!snap.exists)throw Error('Context not found');
   const d=snap.data();if(d.status==='archived')throw Error('Archived Context');
   if(d.revision!==input.expectedRevision)throw Error('Context revision conflict');
-  const s=JSON.parse(JSON.stringify(stateOf(d))), result=await action(s,ref,tx);
-  validate(s);tx.set(ref,{...d,improvement:s,revision:d.revision+1,updatedAt:now()});
+  const cross=require('./improvementCrossGraph'),snapshot=await cross.load(tx,contextId);
+  const s=JSON.parse(JSON.stringify(stateOf(d))),result=await action(s,ref,tx,snapshot);
+  validate(s);const next={...d,improvement:s,revision:d.revision+1,updatedAt:now()};cross.validateMutation(snapshot,contextId,next);tx.set(ref,next);
   return {contextId,revision:d.revision+1,improvement:s,...result};
  });
 }
@@ -79,7 +80,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
     // Human-required criteria must reference an actual rated artifact, never an agent assertion.
     const attemptRef=ref.collection('improvementAttempts').doc(id(e.attemptId));
     const attempt=await tx.get(attemptRef);
-    const a=attempt.exists?attempt.data():null;
+    const a=attempt.exists?await projectAttempt(attempt.data(),db(),tx):null;
     if(!a||a.status!=='finished'||a.outcome!=='effective'||!pathOf(s,a.problemId).some(x=>x.id===p.id))throw Error('Criterion needs a finished effective attempt for this problem: '+c.id);
     if(!(a.sectionProblemId===p.id&&a.targetCriterionIds?.includes(c.id))&&!(a.problemId===p.id&&a.localCriterionIds?.includes(c.id)))throw Error('Attempt was not linked to this criterion before execution: '+c.id);
     if(refs(e.refs).some(r=>!a.evidenceRefs.includes(r)))throw Error('Resolution evidence must be part of the finished attempt');
@@ -145,21 +146,23 @@ async function checkAction(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId),snap=await ref.get();
  if(!snap.exists)throw Error('Context not found');
  const state=stateOf(snap.data()),link=checkRelevance(state,input);
+ const cross=require('./improvementCrossGraph'),crossSnapshot=await cross.read(contextId);await cross.assertAction(crossSnapshot,contextId,input.problemId);
+ if(crossSnapshot.docs.has(contextId)&&crossSnapshot.docs.get(contextId).revision!==snap.data().revision)throw Error('Context changed during check; retry');
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=await ref.collection('improvementAttemptKeys').doc(operationHash).get();
- const prior=pointer.exists?(await ref.collection('improvementAttempts').doc(pointer.data().attemptId).get()).data():null;
- return {contextId,revision:snap.data().revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
+ const prior=pointer.exists?await priorAttempt(ref,pointer.data(),db()):null;
+ return {contextId,revision:snap.data().revision,crossGraphRevision:crossSnapshot.data.revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status==='finished',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
 }
-async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
+async function startAttempt(input){return mutate(input,async(s,ref,tx,crossSnapshot)=>{
  const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
- const link=checkRelevance(s,input);
+ const link=checkRelevance(s,input);await require('./improvementCrossGraph').assertAction(crossSnapshot,ref.id,p.id);
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
  const attemptId=id(input.attemptId),attempt=ref.collection('improvementAttempts').doc(attemptId),existing=await tx.get(attempt);
  if(existing.exists)throw Error('Attempt ID already exists; read existing attempt');
  if(old.exists){
-  const prior=old.data();
-  if(prior.open)throw Error('Same operation already running: '+prior.attemptId);
+  const prior=old.data(),actual=await priorAttempt(ref,prior,db(),tx);
+  if(actual.status!=='finished')throw Error('Same operation already running or source unavailable: '+prior.attemptId);
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
  }
  const hypothesisRef=await verifyHypothesis(s,p,ref,tx,input.hypothesisRef);
@@ -169,7 +172,7 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
 async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
  const attempt=ref.collection('improvementAttempts').doc(id(input.attemptId)),snap=await tx.get(attempt);
  if(!snap.exists)throw Error('Attempt not found');
- const a=snap.data();if(a.status!=='running')throw Error('Attempt already finished');
+ const a=snap.data();if(a.kind==='dojo_run_ref')throw Error('Finish the canonical dojo run; use native assessment for criterion evidence');if(a.status!=='running')throw Error('Attempt already finished');
  if(!outcomes.includes(input.outcome))throw Error('Invalid attempt outcome');
  const evidenceRefs=refs(input.evidenceRefs);if(!evidenceRefs.length)throw Error('Attempt evidence required');
  const pointer=ref.collection('improvementAttemptKeys').doc(a.operationHash),old=await tx.get(pointer);
@@ -180,13 +183,13 @@ async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
 async function attempts(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId);
  const snap=await ref.get();if(!snap.exists)throw Error('Context not found');
- if(input.attemptId){const a=await ref.collection('improvementAttempts').doc(id(input.attemptId)).get();if(!a.exists)throw Error('Attempt not found');return {item:a.data()};}
+ if(input.attemptId){const a=await ref.collection('improvementAttempts').doc(id(input.attemptId)).get();if(!a.exists)throw Error('Attempt not found');return {item:await projectAttempt(a.data(),db())};}
  const limit=Math.min(Math.max(Number(input.limit)||20,1),100);
  let q=ref.collection('improvementAttempts');if(input.problemId)q=q.where('problemId','==',id(input.problemId));
  if(input.sectionProblemId)q=q.where('sectionProblemId','==',id(input.sectionProblemId));
  if(input.beforeSequence!==undefined){if(!Number.isInteger(input.beforeSequence)||input.beforeSequence<1)throw Error('Invalid cursor');q=q.where('sequence','<',input.beforeSequence);}
  const rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
- return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
+ return {items:await Promise.all(rows.slice(0,limit).map(a=>projectAttempt(a,db()))),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
 }
 async function defineCriteria(input){return mutate(input,async(s,ref,tx)=>{
  const p=problem(s,input.problemId);
@@ -345,8 +348,65 @@ async function resume(input){
  const descendants=s.problems.filter(p=>pathOf(s,p.id).some(n=>n.id===section.id));
  const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const rows=(await ref.collection('improvementAttempts').where('sectionProblemId','==',section.id).orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
- const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
+ const recentAttempts=(await Promise.all(rows.slice(0,limit).map(a=>projectAttempt(a,db())))).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true,kind:a.kind||'local',nativeRef:a.nativeRef||null,nativeVerdicts:a.nativeVerdicts||null}));
  const openCriteria=section.criteria.map(c=>({...c,resolved:section.status==='resolved'&&Boolean(section.resolution?.evidence?.some(e=>e.criterionId===c.id))}));
  return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',problemRelations:(s.problemRelations||[]).filter(e=>descendants.some(p=>p.id===e.sourceId||p.id===e.targetId)),subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
 }
-module.exports={mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
+// The native run owns its own lifecycle, verdicts and artifacts. The generic record is only
+// the precommitted problem/criterion/operation binding and a separate criterion assessment.
+const readDoc=(ref,tx)=>tx?tx.get(ref):ref.get();
+const nativeRunRef=(database,native)=>database.collection('explorationBaseRuns').doc(id(native.baseId)+'__'+id(native.runId));
+async function projectAttempt(a,database=db(),tx=null){
+ if(a.kind!=='dojo_run_ref')return a;
+ const snap=await readDoc(nativeRunRef(database,a.nativeRef),tx),run=snap.exists?snap.data():null;
+ if(!run||run.id!==a.nativeRef.runId||run.baseId!==a.nativeRef.baseId||run.improvementBinding?.attemptId!==a.id)return {...a,status:'unavailable',outcome:null,result:'Canonical dojo run unavailable'};
+ const assessment=a.assessment||null;
+ return {...a,status:run.status==='open'?'running':['finished','abandoned'].includes(run.status)?'finished':'unavailable',outcome:run.status==='abandoned'?'abandoned':run.status==='finished'?assessment?.outcome||null:null,
+  result:assessment?.result||run.summary||run.objective||'',evidenceRefs:assessment?.evidenceRefs||['dojo-run:'+run.baseId+':'+run.id],nativeStatus:run.status,nativeVerdicts:run.verdicts||[],nativeNegativeVerdicts:run.negativeVerdicts||[],finishedAt:run.finishedAt||null};
+}
+async function priorAttempt(ref,pointer,database,tx=null){
+ const snap=await readDoc(ref.collection('improvementAttempts').doc(id(pointer.attemptId)),tx);
+ if(!snap.exists)throw Error('Attempt index points to missing record; reconcile before retry');
+ return projectAttempt(snap.data(),database,tx);
+}
+async function bindNativeRun(tx,database,run,binding){
+ const contextId=id(binding.contextId),ref=database.collection('contexts').doc(contextId),snap=await tx.get(ref);
+ if(!snap.exists)throw Error('Binding Context not found');
+ const d=snap.data();if(d.status==='archived'||d.improvement?.mode!=='active')throw Error('Binding requires active structured Context');
+ if(!Number.isInteger(binding.expectedRevision)||binding.expectedRevision!==d.revision)throw Error('Context revision conflict');
+ const s=JSON.parse(JSON.stringify(d.improvement)),p=problem(s,binding.problemId),link=checkRelevance(s,binding);
+ if(!pathOf(s,p.id).some(n=>(n.links||[]).some(l=>l.kind==='dojo'&&l.id===run.baseId)))throw Error('Native dojo must be linked to selected problem');
+ const cross=require('./improvementCrossGraph'),snapshot=await cross.load(tx,contextId,undefined,database);
+ await cross.assertAction(snapshot,contextId,p.id);
+ const operation=norm(binding.operationKey),conditions=norm(binding.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
+ const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
+ if(old.exists){
+  const prior=await priorAttempt(ref,old.data(),database,tx);
+  if(prior.status!=='finished')throw Error('Same operation already running or source unavailable: '+prior.id);
+  if(!binding.retryReason)throw Error('Repeated operation; inspect '+prior.id+' and supply changed conditions or justified replication');
+ }
+ const attemptId='dojo-'+hash(run.baseId+'|'+run.id).slice(0,32),attempt=ref.collection('improvementAttempts').doc(attemptId);
+ if((await tx.get(attempt)).exists)throw Error('Native run binding already exists');
+ const a={id:attemptId,kind:'dojo_run_ref',nativeRef:{baseId:run.baseId,runId:run.id},problemId:p.id,originalPath:pathOf(s,p.id).map(n=>n.id),...link,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:run.objective,expectedEffect:str(binding.expectedEffect,2000),retryReason:binding.retryReason?str(binding.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(binding.sourceRefs),createdAt:now()};
+ validate(s);const next={...d,improvement:s,revision:d.revision+1,updatedAt:now()};cross.validateMutation(snapshot,contextId,next);
+ tx.set(attempt,a);tx.set(pointer,{attemptId,open:true,kind:'dojo_run_ref',fingerprint:a.fingerprint});tx.set(ref,next);
+ return {contextId,problemId:p.id,sectionProblemId:link.sectionProblemId,attemptId,contextRevision:next.revision,targetCriterionIds:link.targetCriterionIds};
+}
+async function assessNative(input){return mutate(input,async(s,ref,tx)=>{
+ const target=ref.collection('improvementAttempts').doc(id(input.attemptId)),snap=await tx.get(target);
+ if(!snap.exists||snap.data().kind!=='dojo_run_ref')throw Error('Native attempt reference not found');
+ const a=snap.data();if(a.assessment)throw Error('Native criterion assessment already recorded');
+ const actual=await projectAttempt(a,db(),tx);if(actual.nativeStatus!=='finished')throw Error('Canonical dojo run must finish before assessment');
+ if(!outcomes.includes(input.outcome)||input.outcome==='abandoned')throw Error('Invalid criterion assessment');
+ const evidenceRefs=refs(input.evidenceRefs),runRef='dojo-run:'+a.nativeRef.baseId+':'+a.nativeRef.runId;
+ if(!evidenceRefs.includes(runRef))throw Error('Canonical run evidence reference required');
+ for(const r of evidenceRefs.filter(r=>r.startsWith('dojo-trial:'))){
+  const [,baseId,trialId]=r.split(':');if(baseId!==a.nativeRef.baseId||!/^T-\d+$/.test(trialId))throw Error('Trial must belong to the bound run');
+  const trial=await tx.get(db().collection('explorationBaseTrials').doc(id(baseId)+'__'+id(trialId)));
+  if(!trial.exists||trial.data().runId!==a.nativeRef.runId||trial.data().baseId!==baseId)throw Error('Trial must belong to the bound run');
+ }
+ const assessment={outcome:input.outcome,result:str(input.result,4000),evidenceRefs,assessedAt:now()};
+ const seq=++s.sequence;tx.set(target,{...a,assessment});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'native_criterion_assessment',problemId:a.problemId,attemptId:a.id,assessment,createdAt:now()});
+ return {attempt:{...actual,...assessment,assessment},note:'Criterion interpretation only; canonical dojo run, verdicts and ratings unchanged.'};
+});}
+module.exports={bindNativeRun,projectAttempt,assessNative,mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
