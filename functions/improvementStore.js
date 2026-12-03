@@ -8,6 +8,7 @@ const id=(v)=>{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.()-]{0,159}$/.t
 const str=(v,n=2000)=>{if(typeof v!=='string'||!v.trim()||v.length>n)throw Error('Required text or length invalid');return v.trim();};
 const refs=(v=[])=>{if(!Array.isArray(v)||v.length>50)throw Error('Invalid references');return [...new Set(v.map(x=>str(x,500)))];};
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
+const legacyDigest=d=>hash(JSON.stringify([d.currentState||'',d.nextActions||'']));
 const norm=v=>str(v,1000).normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const now=()=>new Date().toISOString();
 const stateOf=d=>d.improvement||{schemaVersion:1,mode:'shadow',activeProblemId:null,sectionProblemId:null,problems:[],sequence:0};
@@ -72,14 +73,27 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
    for(const c of p.criteria){
     const e=input.evidence.find(x=>x.criterionId===c.id);
     if(!e||!refs(e.refs).length)throw Error('Missing criterion evidence: '+c.id);
-    // Human-required criteria may not be auto-resolved by an agent assertion.
-    if(c.requiresHuman)throw Error('Human-confirmed criterion requires an authorized evaluator integration; cannot auto-resolve');
+    // Human-required criteria must reference an actual rated artifact, never an agent assertion.
     const attemptRef=ref.collection('improvementAttempts').doc(id(e.attemptId));
     const attempt=await tx.get(attemptRef);
     const a=attempt.exists?attempt.data():null;
     if(!a||a.status!=='finished'||a.outcome!=='effective'||!pathOf(s,a.problemId).some(x=>x.id===p.id))throw Error('Criterion needs a finished effective attempt for this problem: '+c.id);
     if(!a.targetCriterionIds?.includes(c.id)||a.sectionProblemId!==p.id)throw Error('Attempt was not linked to this criterion before execution: '+c.id);
-    evidence.push({criterionId:c.id,attemptId:a.id,refs:refs(e.refs),finding:str(e.finding,2000)});
+    const humanRatings=[];
+    if(c.requiresHuman){
+     const linked=new Set(pathOf(s,p.id).flatMap(n=>(n.links||[]).filter(l=>l.kind==='dojo').map(l=>l.id)));
+     const trialRefs=refs(e.refs).filter(r=>r.startsWith('dojo-trial:'));
+     if(!trialRefs.length)throw Error('Human criterion requires a canonical rated dojo trial');
+     for(const r of trialRefs){
+      if(!a.evidenceRefs.includes(r))throw Error('Rated trial must be linked to the finished attempt');
+      const parts=r.split(':');if(parts.length!==3||!linked.has(parts[1])||!/^T-\d+$/.test(parts[2]))throw Error('Trial is not from a linked dojo');
+      const snap=await tx.get(db().collection('explorationBaseTrials').doc(id(parts[1])+'__'+parts[2]));
+      const trial=snap.exists?snap.data():null;
+      if(!trial||trial.baseId!==parts[1]||trial.id!==parts[2]||trial.status!=='rated'||trial.verdict!=='pass'||!trial.userWords||!trial.ratedAt)throw Error('No actual passing user rating: '+r);
+      humanRatings.push({ref:r,ratedAt:trial.ratedAt,version:trial.version??null});
+     }
+    }
+    evidence.push({criterionId:c.id,attemptId:a.id,refs:refs(e.refs),finding:str(e.finding,2000),humanRatings});
    }
    p.resolution={evidence,reason,resolvedAt:now()};
   }else if(input.status==='reopened'){p.resolution=null;}
@@ -100,6 +114,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
 });}
 async function activate(input){return mutate(input,async(s,ref,tx)=>{
  if(s.mode==='active')throw Error('Already active');
+ if(s.migration){const snap=await tx.get(ref);if(s.migration.contentDigest!==legacyDigest(snap.data()))throw Error('Legacy state changed since migration; reconcile before activation');}
  if(!s.activeProblemId)throw Error('Select an active problem before activation');
  const migrationEvidence=refs(input.migrationEvidence);if(!migrationEvidence.length)throw Error('Migration verification references required');
  const seq=++s.sequence;
@@ -185,7 +200,7 @@ async function importLegacy(input){return mutate(input,async(s,ref,tx)=>{
  selected.nextAction=str(input.nextAction,2000);
  s.problems=plan.problems.map(p=>({...p,createdAt:now(),updatedAt:now()}));
  s.activeProblemId=plan.activeProblemId;s.sectionProblemId=plan.sectionProblemId;
- s.migration={sourceRevision:old.revision,digest:plan.digest,source:'legacy Context text preserved',importedAt:now()};
+ s.migration={sourceRevision:old.revision,digest:plan.digest,contentDigest:legacyDigest(old),source:'legacy Context text preserved',importedAt:now()};
  const section=problem(s,s.sectionProblemId);
  // Historical summaries are imported with explicit provenance, never represented as preregistered runs.
  const historical=input.historicalAttempts||[];
@@ -220,4 +235,44 @@ async function history(input){
  const rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
  return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
 }
-module.exports={get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
+async function link(input){return mutate(input,async(s,ref,tx)=>{
+ const p=problem(s,input.problemId);
+ const collections={dojo:'explorationBases',memory:'agentMemories',workItem:'memos/agent-control/workItems'};
+ const kind=input.kind,linkedId=id(input.linkId);
+ if(!Object.hasOwn(collections,kind))throw Error('Invalid link kind');
+ const target=await tx.get(db().collection(collections[kind]).doc(linkedId));
+ if(!target.exists)throw Error('Canonical target not found');
+ if((p.links||[]).some(l=>l.kind===kind&&l.id===linkedId))throw Error('Link already exists');
+ if((p.links||[]).length>=50)throw Error('Link capacity exceeded');
+ const link={kind,id:linkedId,reason:str(input.reason,2000),linkedAt:now()};
+ p.links=[...(p.links||[]),link];p.updatedAt=now();
+ const seq=++s.sequence;tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'link_added',problemId:p.id,link,createdAt:now()});
+ return {link};
+});}
+async function linkedRecords(input){
+ const ctx=await get(input),p=problem(ctx.improvement,input.problemId),links=pathOf(ctx.improvement,p.id).flatMap(n=>n.links||[]);
+ const items=[];
+ for(const l of links){
+  const collections={dojo:'explorationBases',memory:'agentMemories',workItem:'memos/agent-control/workItems'};
+  const snap=await db().collection(collections[l.kind]).doc(l.id).get();
+  if(!snap.exists){items.push({...l,available:false});continue;}
+  const d=snap.data();
+  if(l.kind==='dojo')items.push({...l,available:true,title:d.title,status:d.status,revision:d.revision,method:d.method?.bodyRef||null,outcomeRevision:d.outcome?.revision||null,openRunId:d.openRunId||null,loop:d.loop||null,readTool:'exploration_base_get'});
+  else items.push({...l,available:true,title:d.title,status:d.status,readTool:l.kind==='memory'?'agent_memory_get':'work_item_get'});
+ }
+ return {contextId:ctx.contextId,problemId:p.id,items,note:'References only; existing dojo hypotheses, trials, ratings, release gates, and Work Item state remain canonical.'};
+}
+async function resolutionCheck(input){
+ const ctx=await get(input),p=problem(ctx.improvement,input.problemId),issues=[];
+ if(p.status!=='resolved')return {status:p.status,issues,verified:false};
+ for(const evidence of p.resolution?.evidence||[]){
+  for(const rating of evidence.humanRatings||[]){
+   const [,baseId,trialId]=rating.ref.split(':');
+   const snap=await db().collection('explorationBaseTrials').doc(id(baseId)+'__'+id(trialId)).get();
+   const trial=snap.exists?snap.data():null;
+   if(!trial||trial.verdict!=='pass'||trial.status!=='rated'||trial.ratedAt!==rating.ratedAt)issues.push({ref:rating.ref,reason:'Canonical rating changed or unavailable; review and reopen if needed'});
+  }
+ }
+ return {status:p.status,issues,verified:issues.length===0,note:'Reference freshness check, not a new quality evaluation.'};
+}
+module.exports={link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};

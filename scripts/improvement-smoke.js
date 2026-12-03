@@ -54,3 +54,14 @@ test('migration preserves exact source, does not fabricate closure or pre-regist
  assert.equal((await s.get({contextId:'pilot'})).position,null);assert.equal(records.get('contexts/pilot').currentState,legacy);
  assert.equal((await s.history({contextId:'pilot'})).items[0].kind,'activation_rollback');
 });
+
+test('canonical dojo link is read-only; stale source blocks migration activation',async()=>{
+ const record=records.get('contexts/pilot');
+ const pbase=()=>({contextId:'pilot',expectedRevision:records.get('contexts/pilot').revision,confirm:true});
+ records.set('explorationBases/dojo',{id:'dojo',title:'Dojo',status:'active',revision:7,method:{bodyRef:{versionNumber:4}}});
+ await s.link({...pbase(),problemId:'1.1',kind:'dojo',linkId:'dojo',reason:'reference existing release'});
+ assert.equal((await s.linkedRecords({contextId:'pilot',problemId:'1.1.(a)'})).items[0].method.versionNumber,4);
+ await assert.rejects(s.link({...pbase(),problemId:'1.1',kind:'dojo',linkId:'missing',reason:'bad'}),/not found/);
+ records.set('contexts/pilot',{...records.get('contexts/pilot'),currentState:record.currentState+'\nConcurrent change'});
+ await assert.rejects(s.activate({...pbase(),reason:'stale',migrationEvidence:['x']}),/Legacy state changed/);
+});
