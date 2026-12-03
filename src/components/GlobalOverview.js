@@ -3,7 +3,7 @@ import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogCont
 import { Refresh, ContentCopy, Search } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { auth } from '../firebase';
-import { buildPurposeTree, treeText } from './purposeTree';
+import { treeText } from './purposeTree';
 
 async function get(path) {
   const user=auth.currentUser;
@@ -50,12 +50,12 @@ export default function GlobalOverview() {
   const [related,setRelated]=useState([]);
   const reload=useCallback(async()=>{
     setLoading(true);setError('');setCopyMessage('');
-    try{setData(await get('?resource=world_map&detail=overview'));}
+    try{const next=await get('?resource=world_map&detail=overview');if(!next.purposeTree||typeof next.treeText!=='string')throw Error('サーバーのツリー応答が未対応です');setData(next);}
     catch(e){setError(e.message);}
     finally{setLoading(false);}
   },[]);
   useEffect(()=>{reload();},[reload]);
-  const tree=useMemo(()=>buildPurposeTree(data),[data]);
+  const tree=data?.purposeTree||{roots:[],additional:[]};
   const roots=tree.roots.filter(r=>mode==='all'||r.layer===mode);
   const additional=tree.additional.filter(r=>mode==='all'||r.layer===mode);
   const searchResults=useMemo(()=>{
@@ -70,7 +70,7 @@ export default function GlobalOverview() {
     }catch(e){setDetailError(e.message);}
   };
   const copy=async(full=false)=>{
-    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):treeText({...tree,roots,additional},data.generatedAt));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
+    try{const groups=(data.groups||[]).filter(g=>mode==='all'||g.layer===mode).map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<4||r.explicit)}));await navigator.clipboard.writeText(full?brief(groups,data):mode==='all'?data.treeText:treeText({...tree,roots,additional},data.generatedAt,{warnings:data.warnings}));setCopyMessage(full?'Contextブリーフをコピーしました。':'ツリーをコピーしました。');}
     catch(e){setCopyMessage('コピーできませんでした。ブラウザのクリップボード権限を確認してください。');}
   };
   const raw=detail&&selected&&detail.key===key(selected)?detail.raw:null;
