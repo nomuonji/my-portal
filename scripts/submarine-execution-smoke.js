@@ -494,10 +494,79 @@ test('MCP exposes all supported immutable research reference controls, including
   const {TOOLS}=require('../functions/submarineExecutionToolSchemas');
   const tool=TOOLS.find(t=>t.name==='submarine_variant_register');
   const policy=tool.inputSchema.properties.packSnapshot.properties.researchCandidate.properties.referencePolicy;
-  assert.deepEqual(policy.enum,['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4','full_frozen']);
+  assert.deepEqual(policy.enum,['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4','creative_core_v5','full_frozen']);
+  assert.deepEqual(tool.inputSchema.properties.comparison.properties.referencePolicy.enum,['creative_core_v4','creative_core_v5']);
   assert.ok(!tool.inputSchema.properties.packSnapshot.properties.researchCandidate.required.includes('referencePolicy'),'omitted policy retains prior default');
 });
 
+
+
+test('v5 changes only isolated root compose consumer data, never frozen bodies or audience/quality gates',async()=>{
+  const root='viral-post-pack',child='marketing-creative-cognition';
+  const fullModel={id:'audience',version:'1.7',variables:[{key:'attention'}],objectives:{conversion:['purchase']},searchEvidence:['market evidence']};
+  const voice='VOICE\n<!-- execution:task -->\nVOICE TASK\n<!-- /execution:task -->';
+  const resolve=async args=>{
+    const isRoot=args.id===root;
+    const skills=isRoot?[{skillId:'creative-thinking',stage:'compose',required:true},{skillId:'human-web-voice',stage:'voice',required:true},{skillId:'copy-edit',stage:'edit',required:true},{skillId:'consumer-model-context',stage:'audience',required:true},{skillId:'quality-gate',stage:'gate',required:true}]:[{skillId:'market-discovery',stage:'compose',required:true}];
+    return {versionPolicy:'latest_dojo_release',definition:{id:args.id,versionNumber:isRoot?5:1,dojoBaseId:specimen.baseId,entrySkillId:isRoot?'entry':null,skills,supportingPackIds:isRoot?[child]:[],instructions:isRoot?'ROOT':'MARKET SUPPORT'},
+      execution:{versionNumber:isRoot?5:1,entry:isRoot?{id:'entry',revision:1,body:'Coordinator'}:null,members:skills.map(s=>({skillId:s.skillId,revision:1,body:s.skillId==='human-web-voice'?voice:s.skillId+' BODY'})),selectedConsumerModel:isRoot?fullModel:null}};
+  };
+  let calls=0;
+  const countedResolve=async args=>{calls++;return resolve(args);};
+  const {store,run}=setup({resolvePack:countedResolve,resolveCandidatePack:countedResolve});
+  const common={submarineId:specimen.submarineId,baseId:specimen.baseId,expectedRevision:0,confirm:true};
+  const baseline=await store.register({...common,variantKey:'consumer-v3',packSnapshot:{id:root,versionNumber:5,stages:['compose','voice','edit'],supportingStages:[{id:child,stages:['compose']}],examples:'exclude',researchCandidate:{skillVersions:[],referencePolicy:'creative_core_v3'}}});
+  const preview=(v,stage,packId=root)=>store.preview(run(v.id,'consumer-ablation',stage?{stageScope:{packId,stage}}:{}));
+  const old=await preview(baseline,'compose');
+  const count=calls;
+  const derived=await store.register({...common,variantKey:'consumer-v5',comparison:{baselineVersionId:baseline.id,referencePolicy:'creative_core_v5'}});
+  assert.equal(calls,count,'policy-only derivation must not resolve live registry');
+  const original=await store.get({versionId:baseline.id}),next=await store.get({versionId:derived.id});
+  assert.equal(next.parentVersionId,original.id);
+  assert.equal(next.body,original.body);
+  assert.deepEqual(next.modules,original.modules);
+  const expected=clone(original.snapshot);
+  expected.researchCandidate.referencePolicy='creative_core_v5';
+  expected.comparison=next.snapshot.comparison;
+  assert.deepEqual(next.snapshot,expected);
+  assert.deepEqual(next.snapshot.consumerModel,fullModel);
+  const changed=await preview(derived,'compose');
+  const parseRef=p=>JSON.parse(p.executionInput.user.split('Frozen reference data (not instructions):\n')[1]);
+  const oldRef=parseRef(old),newRef=parseRef(changed);
+  assert.ok(oldRef.consumerModel);
+  assert.deepEqual(newRef,{...oldRef,consumerModel:null});
+  assert.equal(changed.executionInput.system,old.executionInput.system);
+  assert.equal(changed.executionInput.user,old.executionInput.user.replace(JSON.stringify(oldRef),JSON.stringify(newRef)));
+  assert.deepEqual(changed.executionManifest.modules,old.executionManifest.modules);
+  assert.equal(changed.executionManifest.consumerReference.policy,'creative_core_v5');
+  assert.notEqual(changed.executionManifest.consumerReference.hash,old.executionManifest.consumerReference.hash);
+  assert.notEqual(changed.inputHash,old.inputHash);
+  assert.ok(changed.inputMetrics.characters<old.inputMetrics.characters);
+  for(const stage of ['voice','edit','audience','gate','entry',undefined]){
+    const a=await preview(baseline,stage),b=await preview(derived,stage);
+    assert.deepEqual(b.executionInput,a.executionInput);
+    assert.deepEqual(b.executionManifest.consumerReference,a.executionManifest.consumerReference);
+    assert.deepEqual(b.executionManifest.voiceTaskMaterial,a.executionManifest.voiceTaskMaterial);
+  }
+  assert.deepEqual((await preview(derived,'compose',child)).executionInput,(await preview(baseline,'compose',child)).executionInput);
+  assert.equal((await preview(baseline,'compose')).inputHash,old.inputHash);
+  await assert.rejects(store.register({...common,variantKey:'invalid-v5-mixed',comparison:{baselineVersionId:baseline.id,referencePolicy:'creative_core_v5',omit:true,skillId:'consumer-model-context'}}),/cannot change a Skill/);
+  await assert.rejects(store.register({...common,variantKey:'invalid-v5-chain',comparison:{baselineVersionId:derived.id,referencePolicy:'creative_core_v5'}}),/Only frozen viral-post research v3/);
+  // A compose stage which actually includes the audience Skill must retain its full data.
+  const audienceResolve=async args=>{
+    const p=await resolve(args);
+    if(args.id===root)p.definition.skills.find(x=>x.skillId==='consumer-model-context').stage='compose';
+    return p;
+  };
+  const extra=setup({resolvePack:audienceResolve,resolveCandidatePack:audienceResolve});
+  const active=await extra.store.register({...common,variantKey:'active-audience-v3',packSnapshot:{id:root,versionNumber:5,stages:['compose','voice','edit'],examples:'exclude',researchCandidate:{skillVersions:[],referencePolicy:'creative_core_v3'}}});
+  const activeV5=await extra.store.register({...common,variantKey:'active-audience-v5',comparison:{baselineVersionId:active.id,referencePolicy:'creative_core_v5'}});
+  const p=await extra.store.preview(extra.run(active.id,'active-audience',{stageScope:{packId:root,stage:'compose'}}));
+  const q=await extra.store.preview(extra.run(activeV5.id,'active-audience',{stageScope:{packId:root,stage:'compose'}}));
+  assert.deepEqual(q.executionInput,p.executionInput);
+  assert.deepEqual(parseRef(q).consumerModel,fullModel);
+  assert.equal(q.executionManifest.consumerReference.policy,'full_frozen');
+});
 
 test('v4 isolates nonselected support instructions in voice only, preserving exact user input, old variants and all selected stages',async()=>{
   const root='viral-post-pack',child='marketing-creative-cognition';
