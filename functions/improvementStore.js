@@ -327,7 +327,7 @@ async function changeHypothesis(input){return mutate(input,async(s,ref,tx)=>{
  for(const a of evidenceIds){
   const snap=await tx.get(ref.collection('improvementAttempts').doc(id(a)));
   if(!snap.exists||snap.data().status!=='finished'||snap.data().hypothesisRef!=='local:'+h.id)throw Error('Attempt did not test this hypothesis');
-  const a=snap.data();if(a.researchObservation&&input.status==='supported'&&a.researchObservation.verdict!=='supported')throw Error('Research observation does not support this hypothesis');
+  const tested=snap.data();if(tested.researchObservation&&input.status==='supported'&&tested.researchObservation.verdict!=='supported')throw Error('Research observation does not support this hypothesis');
  }
  const reason=str(input.reason,2000),seq=++s.sequence;
  const result={...h,status:input.status,attemptIds:evidenceIds,reason,updatedAt:now()};
