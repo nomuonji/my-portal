@@ -35,7 +35,7 @@ function progressKey(state, contract, attempts) {
   const ids=new Set([contract.sectionId]);
   for(let i=0;i<s.problems.length;i++)for(const p of s.problems)if(ids.has(p.parentId))ids.add(p.id);
   // Focus changes, next-action rewrites, and unrelated revisions are not progress.
-  return JSON.stringify({problems:s.problems.filter(p=>ids.has(p.id)).map(p=>({id:p.id,status:p.status,resolution:p.resolution??null})).sort((a,b)=>a.id.localeCompare(b.id)),attempts:(attempts??[]).filter(a=>a.sectionProblemId===contract.sectionId&&!a.historical&&a.status==="finished"&&a.evidenceRefs?.length).map(a=>({id:a.id,outcome:a.outcome,evidenceRefs:a.evidenceRefs})).sort((a,b)=>a.id.localeCompare(b.id))});
+  return JSON.stringify({problems:s.problems.filter(p=>ids.has(p.id)).filter(p=>p.status==='resolved'&&p.resolution).map(p=>({id:p.id,resolution:p.resolution})).sort((a,b)=>a.id.localeCompare(b.id)),attempts:(attempts??[]).filter(a=>a.sectionProblemId===contract.sectionId&&!a.historical&&a.status==="finished"&&a.evidenceRefs?.length).map(a=>({id:a.id,outcome:a.outcome,evidenceRefs:a.evidenceRefs})).sort((a,b)=>a.id.localeCompare(b.id))});
 }
 
 async function supervise({contextId,sectionId,readState,readAttempts,verifyResolution,runTurn,maxTurns,maxNoProgress=2,signal,onEvent=()=>{}}) {
