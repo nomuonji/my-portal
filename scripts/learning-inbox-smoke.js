@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
+const crypto = require('node:crypto');
 const docs = new Map();
 let failCommit = false;
 const ref = (collection,id) => ({id,path:collection+'/'+id,get:async()=>snapshot(collection+'/'+id),set:async data=>docs.set(collection+'/'+id,data)});
@@ -25,46 +26,31 @@ try {
  store=require('../functions/learningInboxStore');
  memory=require('../functions/agentMemoryStore');
 } finally {Module._load=old;}
-test('submission-only key, input validation, lossless atomic receipt and retry',async()=>{
- assert.equal(await store.authorized('anything'),false);
- await assert.rejects(store.setKey({key:'weak'}));
- await store.setKey({key:'learn-test-only-012345'});
- assert.equal(await store.authorized('learn-test-only-012345'),true);
- assert.equal(await store.authorized('learn-test-only-012346'),false);
+function historical(post, collection='learningMaterials') {
+ const raw=JSON.stringify(post),id=crypto.createHash('sha256').update(raw).digest('hex');
+ docs.set(collection+'/'+id,{id,raw,postKey:post.platform+':'+post.postId,sourceUrl:post.url,truncated:!!post.truncated,space:'agent-memory',learningStatus:'unverified',receivedAt:new Date()});
+ return id;
+}
+test('retired handoff has no write operations and historical material integrity is preserved',async()=>{
+ assert.deepEqual(Object.keys(store).sort(),['getMaterial','list','materials']);
  const post={platform:'x',postId:'123',url:'https://x.com/example/status/123',text:'観測原典🙂'.repeat(1800),author:{handle:'@example'},media:[{type:'image',url:'https://pbs.twimg.com/media/example'}],quoted:{text:'quote'},truncated:true};
- assert.throws(()=>store.normalize({...post,url:'https://example.com/status/123'}));
- assert.throws(()=>store.normalize({...post,text:'x'.repeat(150000)}));
- const first=await store.enqueue(post);
- const again=await store.enqueue(post);
- assert.deepEqual(again,first);
- assert.equal(first.status,'pending');
- const path='learningInbox/'+first.id;
- failCommit=true;
- await assert.rejects(store.receive({id:first.id}),/simulated commit failure/);
- failCommit=false;
- assert.equal(docs.has(path),true);
- assert.equal(docs.has('learningMaterials/'+first.id),false);
- const received=await store.receive({id:first.id});
- assert.equal(received.status,'received');
- assert.equal(docs.has(path),false);
- assert.equal([...docs.keys()].some(k=>k.startsWith('contextEvents/')),false);
- assert.equal(docs.get('learningMaterials/'+first.id).space,'agent-memory');
- const saved=await store.getMaterial({id:first.id});
- assert.equal(saved.post.text,post.text);
- assert.deepEqual(saved.post.media,post.media);
- assert.deepEqual(saved.post.quoted,post.quoted);
+ const id=historical(post);
+ const pending=historical({...post,postId:'pending'},'learningInbox');
+ const before=[...docs.entries()];
+ const saved=await store.getMaterial({id});
+ assert.deepEqual(saved.post,post);
  assert.equal(saved.learningStatus,'unverified');
- assert.deepEqual(await store.receive({id:first.id}),received);
- assert.equal((await store.enqueue(post)).status,'received');
- assert.equal(docs.has(path),false);
- const modified=await store.enqueue({...post,text:'new evidence'});
- assert.notEqual(modified.id,first.id);
- assert.equal(docs.has('learningInbox/'+modified.id),true);
+ assert.deepEqual([...docs.entries()],before);
+ assert.equal(docs.has('learningInbox/'+pending),true);
+ await assert.rejects(store.getMaterial({id:'a'.repeat(64)}),/not found/);
+ const original=docs.get('learningMaterials/'+id);
+ docs.set('learningMaterials/'+id,{...original,raw:'tampered'});
+ await assert.rejects(store.getMaterial({id}),/integrity failure/);
+ docs.set('learningMaterials/'+id,original);
 });
 
 test('research memory retains evidence link and cannot self-promote',async()=>{
- const item=await store.enqueue({platform:'x',postId:'456',url:'https://x.com/example/status/456',text:'source observation'});
- await store.receive({id:item.id});
+ const item={id:historical({platform:'x',postId:'456',url:'https://x.com/example/status/456',text:'source observation'})};
  const entry={kind:'research',title:'Evidence',observation:'Observed',inference:'Hypothesis',domains:['marketing'],materialIds:[item.id],status:'adopted',confirm:true};
  const first=await memory.save(entry);
  assert.equal(first.status,'candidate');
