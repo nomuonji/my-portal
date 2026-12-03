@@ -114,7 +114,8 @@ async function plan(input){
  const hs=(await ref.collection('improvementHypotheses').orderBy('sequence','desc').limit(101).get()).docs.map(d=>d.data());
  const localHypotheses=hs.filter(h=>desc.some(p=>p.id===h.problemId));
  const last=await ref.get();if(last.data().revision!==ctx.revision)throw Error('Context changed during planning; retry');
- return {brief,crossGraphRevision:crossSnapshot.data.revision,candidates:candidates.filter(p=>!p.blockedBy.length),blockedCandidates:candidates.filter(p=>p.blockedBy.length),prerequisites:[...blockers.values()],localHypotheses:localHypotheses.slice(0,100),hypothesisHistoryIncomplete:hs.length>100,hypothesisRelations:s.hypothesisRelations||[],note:'No ranking of creative merit is automated. Select a discriminating test of competing explanations, compare failures and constraints. Do not move the parent contract merely to bypass a blocked action; explicitly review an external prerequisite. Linked dojo hypotheses and trials are read from their canonical tools.'};
+ const researchGuidance=require('./improvementResearch').guidance(brief.recentAttempts,localHypotheses,s.hypothesisRelations||[],brief.historyIncomplete||hs.length>100);
+ return {brief,researchGuidance,crossGraphRevision:crossSnapshot.data.revision,candidates:candidates.filter(p=>!p.blockedBy.length),blockedCandidates:candidates.filter(p=>p.blockedBy.length),prerequisites:[...blockers.values()],localHypotheses:localHypotheses.slice(0,100),hypothesisHistoryIncomplete:hs.length>100,hypothesisRelations:s.hypothesisRelations||[],note:'No ranking of creative merit is automated. Select a discriminating test of competing explanations, compare failures and constraints. Do not move the parent contract merely to bypass a blocked action; explicitly review an external prerequisite. Linked dojo hypotheses and trials are read from their canonical tools.'};
 }
 async function reviewLegacy(input){
  const st=require('./improvementStore');

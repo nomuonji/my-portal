@@ -166,7 +166,8 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx,crossSnaps
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
  }
  const hypothesisRef=await verifyHypothesis(s,p,ref,tx,input.hypothesisRef);
- const a={id:attemptId,problemId:p.id,originalPath:pathOf(s,p.id).map(n=>n.id),...link,hypothesisRef,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
+ const researchDesign=require('./improvementResearch').design(input.researchDesign);
+ const a={id:attemptId,problemId:p.id,originalPath:pathOf(s,p.id).map(n=>n.id),...link,hypothesisRef,...(researchDesign?{researchDesign}:{}),sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
  tx.set(attempt,a);tx.set(pointer,{attemptId,open:true,fingerprint:a.fingerprint});return {attempt:a};
 });}
 async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
@@ -177,7 +178,8 @@ async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
  const evidenceRefs=refs(input.evidenceRefs);if(!evidenceRefs.length)throw Error('Attempt evidence required');
  const pointer=ref.collection('improvementAttemptKeys').doc(a.operationHash),old=await tx.get(pointer);
  if(!old.exists||old.data().attemptId!==a.id||!old.data().open)throw Error('Attempt pointer conflict');
- const result={...a,status:'finished',outcome:input.outcome,result:str(input.result,4000),evidenceRefs,finishedAt:now()};
+ const researchObservation=require('./improvementResearch').observe(a.researchDesign,input.researchObservation,evidenceRefs,input.outcome);
+ const result={...a,status:'finished',outcome:input.outcome,result:str(input.result,4000),evidenceRefs,...(researchObservation?{researchObservation}:{}),finishedAt:now()};
  const seq=++s.sequence;tx.set(attempt,result);tx.set(pointer,{attemptId:a.id,open:false,fingerprint:a.fingerprint});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'attempt_finished',problemId:a.problemId,attemptId:a.id,outcome:result.outcome,createdAt:now()});return {attempt:result};
 });}
 async function attempts(input){
@@ -325,6 +327,7 @@ async function changeHypothesis(input){return mutate(input,async(s,ref,tx)=>{
  for(const a of evidenceIds){
   const snap=await tx.get(ref.collection('improvementAttempts').doc(id(a)));
   if(!snap.exists||snap.data().status!=='finished'||snap.data().hypothesisRef!=='local:'+h.id)throw Error('Attempt did not test this hypothesis');
+  const tested=snap.data();if(tested.researchObservation&&input.status==='supported'&&tested.researchObservation.verdict!=='supported')throw Error('Research observation does not support this hypothesis');
  }
  const reason=str(input.reason,2000),seq=++s.sequence;
  const result={...h,status:input.status,attemptIds:evidenceIds,reason,updatedAt:now()};
@@ -348,7 +351,7 @@ async function resume(input){
  const descendants=s.problems.filter(p=>pathOf(s,p.id).some(n=>n.id===section.id));
  const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const rows=(await ref.collection('improvementAttempts').where('sectionProblemId','==',section.id).orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
- const recentAttempts=(await Promise.all(rows.slice(0,limit).map(a=>projectAttempt(a,db())))).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true,kind:a.kind||'local',nativeRef:a.nativeRef||null,nativeVerdicts:a.nativeVerdicts||null}));
+ const recentAttempts=(await Promise.all(rows.slice(0,limit).map(a=>projectAttempt(a,db())))).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true,kind:a.kind||'local',nativeRef:a.nativeRef||null,nativeVerdicts:a.nativeVerdicts||null,researchDesign:a.researchDesign||null,researchObservation:a.researchObservation||null}));
  const openCriteria=section.criteria.map(c=>({...c,resolved:section.status==='resolved'&&Boolean(section.resolution?.evidence?.some(e=>e.criterionId===c.id))}));
  return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',problemRelations:(s.problemRelations||[]).filter(e=>descendants.some(p=>p.id===e.sourceId||p.id===e.targetId)),subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
 }

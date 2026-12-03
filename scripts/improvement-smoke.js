@@ -223,3 +223,42 @@ test('native attempt assessment is distinct from native run and cannot be forged
  assert.equal(records.get('explorationBaseRuns/dojo__R-100').verdicts[0].result,'inconclusive');
  await assert.rejects(s.assessNative({...b(),...assessment}),/already recorded/);
 });
+
+test('proportional research guidance preserves routine work and challenges stalled research',()=>{
+ const r=require('../functions/improvementResearch');
+ assert.equal(r.guidance([],[],[]).level,'direct');
+ const a=(id,outcome)=>({id,status:'finished',outcome});
+ assert.equal(r.guidance([a('a','effective'),a('b','ineffective')]).level,'direct');
+ assert.equal(r.guidance([a('a','inconclusive'),a('b','partial'),a('c','ineffective')]).level,'diagnostic');
+ assert.equal(r.guidance([], [{id:'h1',status:'proposed'},{id:'h2',status:'proposed'}],[{sourceId:'h1',targetId:'h2',relation:'contradicts'}]).level,'compare');
+ assert.equal(r.guidance([{status:'running'},{status:'finished',outcome:'abandoned'}]).recentNonEffective,0);
+});
+test('preregistered comparison cannot manufacture success from missing or reused arms',async()=>{
+ records.set('contexts/research',{revision:1,currentState:'legacy',nextActions:''});
+ const b=()=>({contextId:'research',expectedRevision:records.get('contexts/research').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('p')});await s.changeProblem({...b(),problemId:'p',focus:true,reason:'actual comparison'});await s.activate({...b(),reason:'verified',migrationEvidence:['test']});
+ await s.addHypothesis({...b(),problemId:'p',hypothesis:{id:'h',claim:'interference',mechanism:'conflict',prediction:'higher quality',falsifier:'no difference'}});
+ const start={problemId:'p',attemptId:'r1',operationKey:'compare two causes',conditions:'fixed model',action:'remove interference',expectedEffect:'higher quality',targetCriterionIds:['quality'],hypothesisRef:'local:h',relevance:'identify cause',researchDesign:{mode:'compare',measurement:'blind quality comparison',falsifier:'same quality',alternatives:['baseline weakness'],manipulation:'one instruction removed',fixedConditions:'model, tasks and evaluator fixed',caseKeys:['a','b']}};
+ await assert.rejects(s.startAttempt({...b(),...start,researchDesign:{...start.researchDesign,caseKeys:['a','a']}}),/duplicates/);
+ await s.startAttempt({...b(),...start});
+ const obs={verdict:'supported',counterevidence:'none observed in these cases',limitations:'only two cases',cases:[{caseKey:'a',controlRef:'a-control',treatmentRef:'a-treatment',difference:'better',observation:'better result'}]};
+ const finish={attemptId:'r1',outcome:'effective',result:'comparison result',evidenceRefs:['a-control','a-treatment','b-control','b-treatment']};
+ await assert.rejects(s.finishAttempt({...b(),...finish}),/observation/);
+ await assert.rejects(s.finishAttempt({...b(),...finish,researchObservation:obs}),/Incomplete/);
+ await assert.rejects(s.finishAttempt({...b(),...finish,researchObservation:{...obs,cases:[...obs.cases,{...obs.cases[0],caseKey:'b'}]}}),/distinct/);
+ const good={...obs,cases:[...obs.cases,{caseKey:'b',controlRef:'b-control',treatmentRef:'b-treatment',difference:'better',observation:'second case better'}]};
+ await s.finishAttempt({...b(),...finish,researchObservation:good});
+ const a=(await s.attempts({contextId:'research',attemptId:'r1'})).item;
+ assert.equal(a.researchObservation.coverage.complete,true);assert.deepEqual(a.researchDesign.caseKeys,['a','b']);
+ assert.equal((await s.resume({contextId:'research'})).recentAttempts[0].researchObservation.verdict,'supported');
+ await s.changeHypothesis({...b(),hypothesisId:'h',status:'supported',attemptIds:['r1'],reason:'observed'});
+ assert.notEqual((await s.get({contextId:'research'})).improvement.problems[0].status,'resolved');
+ const r=require('../functions/improvementResearch');
+ assert.throws(()=>r.observe(a.researchDesign,{...good,cases:[good.cases[0],{...good.cases[1],difference:'worse'}]},finish.evidenceRefs,'effective'),/regressing/);
+ assert.throws(()=>r.observe(null,good,finish.evidenceRefs,'effective'),/preregistered/);
+ const diagnostic=r.design({...start.researchDesign,objective:'discrimination'});
+ const negative={...good,verdict:'contradicted',cases:good.cases.map(c=>({...c,difference:'same'}))};
+ assert.equal(r.observe(diagnostic,negative,finish.evidenceRefs,'effective').verdict,'contradicted');
+ assert.throws(()=>r.observe(diagnostic,{...negative,verdict:'inconclusive'},finish.evidenceRefs,'effective'),/Inconclusive/);
+ assert.throws(()=>r.observe(a.researchDesign,negative,finish.evidenceRefs,'effective'),/Non-improving/);
+});
