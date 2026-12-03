@@ -30,3 +30,5 @@ test('Workspace tree defaults to a selected dojo and never invents user ratings'
   assert.match(UI_HTML, /source\.locator/);
   assert.doesNotMatch(UI_HTML, /innerHTML\s*=/);
 });
+
+test('workspace exposes one improvement concept and preserves review entry points',()=>{assert.doesNotMatch(UI_HTML,/道場|SKILL DOJO WORKBENCH|DOJO COMMAND CENTER/);assert.match(UI_HTML,/改善システム/);assert.match(UI_HTML,/id="command-tab"[^>]*>評価・改善</);assert.match(UI_HTML,/id="dojo-tab"[^>]*>改善課題</);assert.match(UI_HTML,/dojo:__queue/);assert.match(UI_HTML,/dojo:__dispatch/);});

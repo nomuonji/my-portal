@@ -37,7 +37,7 @@ const DISCOVER = {
   submarine: { id: 'discover', hull: 'SS-01', name: 'Discover', summary: '好みの情報を探す', status: 'active', mode: 'standing', routineJobIds: ['personal-discovery-curation'], haulCanonical: { where: 'personal_feed', note: 'ref = personal_feed:<id>' } },
   mission: { statement: '本人が好きを付ける推薦を出す', unit: '好き1件', target: { min: 10 }, acceptance: '① 現物が面白い', confirmedCount: 1, stopConditions: ['10件連続で好きなしなら止める'] },
   loadout: [
-    { kind: 'chat_skill', id: 'discover-curation', role: 'primary', version: 2, versionFrom: 'dojo', dojoId: 'personal-discovery', dojoTitle: 'Discover 道場', title: 'Discover Curation', train: true, body: '# 手順\n1. 読む', latestVersion: 3, unreleasedNewer: true },
+    { kind: 'chat_skill', id: 'discover-curation', role: 'primary', version: 2, versionFrom: 'dojo', dojoId: 'personal-discovery', dojoTitle: 'Discover 改善研究', title: 'Discover Curation', train: true, body: '# 手順\n1. 読む', latestVersion: 3, unreleasedNewer: true },
     { kind: 'chat_skill', id: 'personal-media-recommendations', role: 'support', version: 2, versionFrom: 'pinned', title: 'Media', train: false, body: '' },
   ],
   actions: DISCOVER_ACTIONS,
@@ -116,7 +116,7 @@ test('each fleet card is drawn as a submarine with its hull number, gear and lam
   expect(within(card).getByRole('img', { name: 'SS-01：評価待ち' })).toBeInTheDocument();
   expect(within(card).getByText(/discover-curation v2/)).toBeInTheDocument();
   fireEvent.click(within(card).getByText(/discover-curation v2/));
-  expect(mockNavigate).toHaveBeenCalledWith('/exploration?id=personal-discovery');
+  expect(mockNavigate).toHaveBeenCalledWith('/self-improvement?id=personal-discovery');
   const job = screen.getByRole('button', { name: 'SS-02 仕事DB' });
   expect(within(job).getByRole('img', { name: 'SS-02：潜航中' })).toBeInTheDocument();
 });
@@ -144,7 +144,7 @@ test('the console keeps the mission, gear, logbook and chart', async () => {
   expect(screen.getByText('① 現物が面白い')).toBeInTheDocument();
   expect(screen.getByText(/2件追加/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /装備/ }));
-  expect(screen.getByText(/道場をまだ通っていない/)).toBeInTheDocument();
+  expect(screen.getByText(/まだ検証・承認されていない/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /航海日誌/ }));
   expect(screen.getByText(/personal-discovery R-003/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /海図/ }));

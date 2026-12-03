@@ -24,14 +24,14 @@ async function request(path = '', body = null) {
 
 const GROUPS = [
   {
-    key: 'bases', title: '閉鎖済みの道場', resource: 'exploration_bases',
+    key: 'bases', title: '閉鎖済みの改善研究', resource: 'exploration_bases',
     action: 'cleanup_exploration_base', eligible: item => item.status === 'closed',
-    note: '道場本体・台帳・実行記録・イベントを削除します。',
+    note: '研究本体・台帳・実行記録・イベントを削除します。',
   },
   {
     key: 'skills', title: 'アーカイブ済みChat Skill', resource: 'chat_skills&includeArchived=true',
     action: 'cleanup_chat_skill', eligible: item => item.status === 'archived',
-    note: 'Skill本文と全バージョンを削除します。現役の道場が使用中の場合は削除できません。',
+    note: 'Skill本文と全バージョンを削除します。進行中の改善研究が使用中の場合は削除できません。',
   },
   {
     key: 'contexts', title: 'アーカイブ済みContext', resource: 'contexts&includeArchived=true',
@@ -130,7 +130,7 @@ export default function CleanupCenter() {
           <Typography fontWeight={800}>削除対象は状態で制限されています</Typography>
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: .7, lineHeight: 1.7 }}>
-          開いている道場・利用中のSkill・activeなContext・稼働中の定期ジョブは一覧に出しません。
+          進行中の改善研究・利用中のSkill・activeなContext・稼働中の定期ジョブは一覧に出しません。
           削除ボタンを押した後、確認ダイアログでもう一度対象を確認します。
         </Typography>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.4 }}>

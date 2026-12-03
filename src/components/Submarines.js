@@ -257,7 +257,7 @@ function GearChips({ gear, onDojo, dark = false }) {
       {(gear || []).map((g) => (
         <Box key={g.kind + g.id} component={g.dojoId ? 'button' : 'span'} type={g.dojoId ? 'button' : undefined}
           onClick={g.dojoId ? (event) => { event.stopPropagation(); onDojo(g.dojoId); } : undefined}
-          title={g.dojoId ? '道場 ' + g.dojoId + ' が合格させた版' : '版を固定した装備（道場なし）'}
+          title={g.dojoId ? '研究 ' + g.dojoId + ' の承認版' : '版を固定した装備（承認研究なし）'}
           sx={{
             all: 'unset', cursor: g.dojoId ? 'pointer' : 'default', fontFamily: MONO, fontSize: 11, px: 0.8, py: 0.2, borderRadius: 0.75,
             border: '1px solid ' + (g.error ? V.pink : dark ? SEA.line : V.rule),
@@ -351,11 +351,11 @@ function GearPanel({ gear, onDojo }) {
       <Typography sx={{ fontSize: 12.5, color: V.muted, mt: 0.4, lineHeight: 1.6 }}>
         {['skill_pack','intelligence_pack'].includes(gear.kind) ? 'Pack' : 'スキル'} {gear.id}
         {gear.versionFrom === 'dojo'
-          ? <>　版は道場 <Link component="button" type="button" onClick={() => onDojo(gear.dojoId)} sx={{ fontSize: 12.5, verticalAlign: 'baseline' }}>{gear.dojoTitle || gear.dojoId}</Link> が決めています{gear.train ? '。出航ごとに練習として記録されます' : ''}</>
-          : '　道場なし（版を固定）'}
+          ? <>　承認版は改善研究 <Link component="button" type="button" onClick={() => onDojo(gear.dojoId)} sx={{ fontSize: 12.5, verticalAlign: 'baseline' }}>{gear.dojoTitle || gear.dojoId}</Link> で確定しています{gear.train ? '。出航ごとに実験として記録されます' : ''}</>
+          : '　承認研究なし（版を固定）'}
       </Typography>
       {gear.use && <Typography sx={{ fontSize: 13, mt: 0.5 }}>用途：{gear.use}</Typography>}
-      {gear.unreleasedNewer && <Typography sx={{ fontSize: 12.5, color: V.amber, mt: 0.5 }}>v{gear.latestVersion} は道場をまだ通っていないので、この艦は v{gear.version} を積んだままです。</Typography>}
+      {gear.unreleasedNewer && <Typography sx={{ fontSize: 12.5, color: V.amber, mt: 0.5 }}>v{gear.latestVersion} はまだ検証・承認されていないので、この艦は v{gear.version} を積んだままです。</Typography>}
       {gear.error && <Typography sx={{ fontSize: 12.5, color: V.pink, mt: 0.5 }}>{gear.error}</Typography>}
       {gear.body && (
         <>
@@ -387,7 +387,7 @@ function Sortie({ sortie }) {
           {(sortie.loadout || []).map((g) => gearName(g) + ' v' + g.version).join('、')}
           {sortie.status === 'finished' && '　成果 ' + (sortie.haulIds || []).length + ' 件'}
           {(sortie.chartIds || []).length > 0 && '　海図 ' + sortie.chartIds.length + ' 件'}
-          {(sortie.dojoRuns || []).length > 0 && '　道場の練習 ' + sortie.dojoRuns.map((r) => r.dojoId + ' ' + r.runId).join('、')}
+          {(sortie.dojoRuns || []).length > 0 && '　改善実験 ' + sortie.dojoRuns.map((r) => r.dojoId + ' ' + r.runId).join('、')}
         </Typography>
         {sortie.nextStep && <Typography sx={{ fontSize: 12, color: V.muted, mt: 0.3 }}>次の出航：{sortie.nextStep}</Typography>}
       </Box>
@@ -478,7 +478,7 @@ function NativeExecutionPanel({ submarineId }) {
       <Alert severity={registry?.provider?.configured ? 'info' : 'warning'}>
         {registry?.provider?.configured ? 'AMD: ' + registry.provider.model + (registry.provider.dailyLimitMode === 'unlimited' ? ' / 独自日次上限なし（AMD側の制限あり）' : ' / 日次上限 ' + registry.provider.dailyCallLimit + ' 回') : 'AMD未有効化または未設定。既存の定期ランナーは継続可能です。'}
       </Alert>
-      {!registry?.items?.length && <Typography variant="body2">仮スキルが未登録です。道場からネイティブ登録または既存プールの移行を実行してください。</Typography>}
+      {!registry?.items?.length && <Typography variant="body2">仮スキルが未登録です。改善研究からネイティブ登録または既存プールの移行を実行してください。</Typography>}
       <TextField select size="small" label="仮スキル固定版" value={variant} onChange={change(setVariant)} disabled={busy || !registry?.items?.length}>
         {(registry?.items || []).map(v => <MenuItem key={v.versionId} value={v.versionId}>{executionScopeLabel(v.scope)} / {v.variantKey} · v{v.revision}</MenuItem>)}
       </TextField>
@@ -604,7 +604,7 @@ function Console({ detail, onDojo, onNotice, onError }) {
 
         {tab === 'gear' && (<>
           <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1.5, lineHeight: 1.65 }}>
-            積んでいるスキルとPackです。道場で鍛えている装備は、その道場が合格させた版を積みます。道場で版が上がると、次の出航から新しい版に替わります。
+            積んでいるスキルとPackです。改善対象の装備は、検証を経た承認版を積みます。承認版が上がると、次の出航から新しい版に替わります。
           </Typography>
           {loadout.map((g) => <GearPanel key={g.kind + g.id} gear={g} onDojo={onDojo} />)}
         </>)}
@@ -616,7 +616,7 @@ function Console({ detail, onDojo, onNotice, onError }) {
 
         {tab === 'chart' && (<>
           <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1, lineHeight: 1.65 }}>
-            探している対象について分かったことです。探し方（情報源・手順）についての知見は、装備の道場に記録されます。
+            探している対象について分かったことです。探し方（情報源・手順）についての知見は、装備の改善研究に記録されます。
           </Typography>
           {chart.map((entry) => (
             <Box key={entry.id} sx={{ py: 1.1, borderBottom: '1px solid ' + V.rule }}>
@@ -666,7 +666,7 @@ export default function Submarines() {
   const open = (id) => setParams(id ? { id } : {});
   const setView = (value) => setParams(value === 'fleet' ? { view: 'fleet' } : (subFilter ? { sub: subFilter } : {}));
   const setSubFilter = useCallback((id) => setParams(id ? { sub: id } : {}), [setParams]);
-  const openDojo = (dojoId) => navigate('/exploration?id=' + encodeURIComponent(dojoId));
+  const openDojo = (dojoId) => navigate('/self-improvement?id=' + encodeURIComponent(dojoId));
   const active = useMemo(() => fleet.filter((s) => s.status !== 'decommissioned'), [fleet]);
   const retired = useMemo(() => fleet.filter((s) => s.status === 'decommissioned'), [fleet]);
   const showError = useCallback((message) => setError(message), []);

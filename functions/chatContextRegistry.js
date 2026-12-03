@@ -17,7 +17,7 @@ const SKILL_BODY_BUDGET = 20000;
 const SKILL_GROWTH_NOTICE = 2000;
 function skillSizeNotice(previousLength, nextLength) {
  const notes=[];
- if(nextLength>SKILL_BODY_BUDGET)notes.push('本文は '+nextLength+' 字で、目安の '+SKILL_BODY_BUDGET+' 字を超えている。次の更新では、規則の統合・古い規則の削除で純減させる。経緯・引用・個別の稿は道場の台帳と版履歴に置く。');
+ if(nextLength>SKILL_BODY_BUDGET)notes.push('本文は '+nextLength+' 字で、目安の '+SKILL_BODY_BUDGET+' 字を超えている。次の更新では、規則の統合・古い規則の削除で純減させる。経緯・引用・個別の稿は改善研究の実験記録と版履歴に置く。');
  if(previousLength>0&&nextLength-previousLength>SKILL_GROWTH_NOTICE)notes.push('今回の更新で '+(nextLength-previousLength)+' 字増えた。追記ではなく、既存の規則の書き換え・統合で済ませられないか確認する。');
  return notes.length?{length:nextLength,budget:SKILL_BODY_BUDGET,previousLength,notes}:null;
 }
@@ -110,9 +110,9 @@ async function dojosFor(id){
 function dojoNotice(dojos,id,revision){
  if(!dojos.length)return null;
  return dojos.map(d=>{
-  const head='このスキルは道場「'+d.title+'」（'+d.baseId+'）で鍛えられている。実行で使うのは道場が合格させた v'+d.releasedVersion+'。';
-  if(!(revision&&d.releasedVersion&&revision>d.releasedVersion))return head+'変更したら、道場で合格させるまで実行には使われない。';
-  return head+'v'+revision+' はまだ道場を通っていないので実行には使われない。使うには、根拠（終わったrunか本人の判断）と練習問題の結果を添えて exploration_method_version_set({baseId:"'+d.baseId+'", method:{bodyRef:{kind:"chat_skill", location:"'+id+'", versionNumber:'+revision+'}, ...}}) で合格させる。';
+  const head='このSkillの改善研究は「'+d.title+'」（'+d.baseId+'」。実行で使うのは承認版 v'+d.releasedVersion+'。';
+  if(!(revision&&d.releasedVersion&&revision>d.releasedVersion))return head+'変更したら、検証・承認するまで実行には使われない。';
+  return head+'v'+revision+' はまだ検証・承認されていないので実行には使われない。使うには、根拠（終わったrunか本人の判断）と練習問題の結果を添えて exploration_method_version_set({baseId:"'+d.baseId+'", method:{bodyRef:{kind:"chat_skill", location:"'+id+'", versionNumber:'+revision+'}, ...}}) で合格させる。';
  }).join('\n');
 }
 // Existing records need no collection-wide bootstrap. Preserve seed-on-miss.
