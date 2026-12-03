@@ -121,7 +121,7 @@ test('server tree contains records outside the overview sample, warnings, and re
   assert.match(out,/本人合格 0\/10/);
   assert.match(out,/警告: 一部未取得/);
   assert.equal(tree.covered+tree.supplementalCount,13);
-  assert.match(out,/Context 12件・道場 1件/);
+  assert.match(out,/Context 12件・研究 1件/);
 });
 test('paused activePath never appears as a live marker, unresolved path is not replaced with a goal',()=>{
   const input=[context('paused',{status:'paused',currentState:'0. 停止対象\nactivePath = 0',nextActions:'保留課題'}),context('unresolved',{currentState:'0. 根\nactivePath = 0 > 1.2\nsectionGoal：未解決目標'})];

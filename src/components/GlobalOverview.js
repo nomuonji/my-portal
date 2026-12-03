@@ -16,7 +16,7 @@ async function get(path) {
 const formatDate=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'}):'日付不明';
 const recent=m=>m?.recentRated>0&&m.recentPassRate!=null?Math.round(m.recentPassRate*100)+'% / '+m.recentRated+'件':'未評価';
 const key=r=>r.kind+':'+r.id;
-const label=r=>r.status==='paused'?'保留':r.explicit?'現在地カード':r.kind==='dojo'?'道場・次の研究':'現在地未記録';
+const label=r=>r.status==='paused'?'保留':r.explicit?'現在地カード':r.kind==='dojo'?'次の研究課題':'現在地未記録';
 function brief(groups,data) {
   return ['# 全体イマココ — '+data.generatedAt,'正本からの短縮投影。分類は暫定。…は省略。稼働・完了を保証しない。','coverage: '+JSON.stringify(data.coverage),...(data.warnings||[]),
     ...groups.flatMap(g=>['## '+g.title+'（表示 '+g.items.length+'/'+g.total+'）',
@@ -87,7 +87,7 @@ export default function GlobalOverview() {
         <Tooltip title="更新"><span><IconButton size="small" aria-label="更新" onClick={reload} disabled={loading}><Refresh fontSize="small"/></IconButton></span></Tooltip>
       </Stack>
     </Stack>
-    {searchOpen&&<TextField autoFocus size="small" placeholder="Context・道場を検索" value={query} onChange={e=>setQuery(e.target.value)} fullWidth inputProps={{'aria-label':'全体イマココ検索'}} sx={{mb:1.5}}/>}
+    {searchOpen&&<TextField autoFocus size="small" placeholder="Context・改善課題を検索" value={query} onChange={e=>setQuery(e.target.value)} fullWidth inputProps={{'aria-label':'全体イマココ検索'}} sx={{mb:1.5}}/>}
     {copyMessage&&<Alert severity="info" onClose={()=>setCopyMessage('')} sx={{mb:1}}>{copyMessage}</Alert>}
     {error&&<Alert severity="error" sx={{mb:1}}>更新失敗: {error}{data?' — 前回取得分を表示中':''}</Alert>}
     {loading&&<Box sx={{py:2}}><CircularProgress size={22}/></Box>}
@@ -128,9 +128,9 @@ export default function GlobalOverview() {
         {detailError&&<Alert severity="error">{detailError}</Alert>}
         {!raw&&!detailError&&<CircularProgress size={24}/>}
         {c&&[['概要',c.summary],['目的',c.purpose],['既決事項・境界',c.decisions],['現在地・証拠',c.currentState],['次の操作',c.nextActions]].map(([title,value])=><Box key={title} sx={{mb:2}}><Typography fontWeight={800} variant="subtitle2">{title}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{value||'未記録'}</Typography></Box>)}
-        {raw&&!c&&<><Typography variant="body2" color="text.secondary">道場の最新取得データ。評価の詳細は道場画面へ。</Typography><Box component="pre" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(raw,null,2)}</Box></>}
+        {raw&&!c&&<><Typography variant="body2" color="text.secondary">研究の最新取得データ。実験・評価の詳細は改善システムへ。</Typography><Box component="pre" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(raw,null,2)}</Box></>}
       </DialogContent>
-      <DialogActions>{selected?.kind==='dojo'&&<Button component={RouterLink} to="/exploration">道場へ</Button>}<Button onClick={()=>setSelected(null)}>閉じる</Button></DialogActions>
+      <DialogActions>{selected?.kind==='dojo'&&<Button component={RouterLink} to={'/self-improvement?id='+encodeURIComponent(selected.id)}>改善課題を開く</Button>}<Button onClick={()=>setSelected(null)}>閉じる</Button></DialogActions>
     </Dialog>
   </Box>;
 }

@@ -3,6 +3,7 @@ import {Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, Dialo
 import {ArrowForward, ArticleOutlined, BiotechOutlined, HistoryOutlined, OpenInNew, Refresh, Search, Inventory2Outlined} from '@mui/icons-material';
 import {Link as RouterLink, useSearchParams} from 'react-router-dom';
 import {fetchPortalWorld} from './WorldHome';
+import ExplorationBases from './ExplorationBases';
 import {collection, doc, getDoc, getDocs, query, where} from '../documentDbClient';
 import {db} from '../firebase';
 import {fonts} from '../theme';
@@ -58,7 +59,7 @@ function EventCard({event,byId,onOpen}){
   </Paper>;
 }
 
-export default function SelfImprovement(){
+function EvidencePortfolio(){
   const [params,setParams]=useSearchParams();
   const memoryId=params.get('memory')||'';
   const [tab,setTab]=useState('results'),[rows,setRows]=useState([]),[contexts,setContexts]=useState([]),[outputs,setOutputs]=useState([]);
@@ -125,7 +126,7 @@ export default function SelfImprovement(){
   return <Box sx={{maxWidth:1260,mx:'auto',pb:4}}>
     <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1}>
       <Box><Typography variant="overline" sx={{color:'var(--p-teal)'}}>AGENT CAPABILITY / EVIDENCE PORTFOLIO</Typography>
-      <Typography variant="h4" component="h1">自律自己改善</Typography>
+      <Typography variant="h5" component="h2">研究成果・実証記録</Typography>
       <Typography color="text.secondary" variant="body2" sx={{mt:.65,maxWidth:720}}>何を研究し、何を実作し、何が確かめられたか。能力の向上を、記録件数や自己採点と区別するための成果一覧です。</Typography></Box>
       <Button startIcon={<Refresh/>} variant="outlined" disabled={loading} onClick={()=>setRefresh(v=>v+1)}>更新</Button>
     </Stack>
@@ -157,7 +158,7 @@ export default function SelfImprovement(){
     {tab==='activity'&&<Stack spacing={1.5} sx={{mt:2}}>
       <Paper variant="outlined" sx={sectionSx}><Typography variant="overline" color="text.secondary">AGENT AGENDA</Typography><Typography variant="h6">現在の目標・課題・一時制約</Typography>
       {agenda?<><Typography variant="caption" color="text.secondary">状態更新：{day(agenda.updatedAt)}（活動履歴とは別）</Typography><Box component="details" sx={{mt:1,'& summary':{cursor:'pointer',fontWeight:700}}}><summary>現在地の全文</summary><Typography variant="body2" sx={{...proseSx,mt:1}}>{agenda.currentState||'未記録'}</Typography></Box><Box component="details" sx={{mt:1,'& summary':{cursor:'pointer',fontWeight:700}}}><summary>次の行動・運用方針</summary><Typography variant="body2" sx={{...proseSx,mt:1}}>{agenda.nextActions||'未記録'}</Typography></Box></>:<Typography color="text.secondary">Agendaは未取得です。</Typography>}
-      <Button component={RouterLink} to="/exploration" size="small" endIcon={<ArrowForward/>} sx={{mt:1}}>正式Skillの実行版・本人評価は道場へ</Button></Paper>
+      </Paper>
       <Typography variant="h6" component="h2">活動履歴 <Typography component="span" variant="caption" color="text.secondary">取得されたContextの記録 / 新しい順</Typography></Typography>
       {events.map(e=><EventCard key={e.id} event={e} byId={byId} onOpen={openMemory}/>)}
     </Stack>}
@@ -192,4 +193,17 @@ export default function SelfImprovement(){
       </DialogContent><DialogActions><Button onClick={()=>setOutputDetail(null)}>閉じる</Button></DialogActions>
     </Dialog>
   </Box>;
+}
+
+// A single entry point; heavy evidence queries are mounted only when explicitly requested.
+export default function SelfImprovement(){
+ const [params,setParams]=useSearchParams();
+ const evidence=params.get('view')==='evidence'||!!params.get('memory');
+ const select=(value)=>{const next=new URLSearchParams(params);if(value==='evidence'){next.set('view','evidence');next.delete('id');next.delete('context');}else{next.delete('view');next.delete('memory');}setParams(next);};
+ return <Box sx={{maxWidth:1260,mx:'auto',pb:4}}>
+  <Typography variant="h4" component="h1">改善システム</Typography>
+  <Typography variant="body2" color="text.secondary" sx={{mt:.6}}>課題の解決を起点に、仮説・実験・施策・評価・承認版・知見を一つの流れで管理します。</Typography>
+  <Tabs value={evidence?'evidence':'work'} onChange={(_,v)=>select(v)} sx={{mb:2,borderBottom:1,borderColor:'divider'}}><Tab value="work" label="課題・実験・評価"/><Tab value="evidence" label="研究成果・制作物"/></Tabs>
+  {evidence?<EvidencePortfolio/>:<ExplorationBases embedded/>}
+ </Box>;
 }

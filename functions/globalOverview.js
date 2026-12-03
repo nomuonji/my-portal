@@ -163,7 +163,7 @@ async function getOverview({limitPerGroup=null,includeTree=false,includeTreeText
   return publicResult;
 }
 function compactOverview(overview,limit=4) {
-  return {...overview, note:overview.note+' 各領域は明示現在地と最新記録を優先。残りはContext/道場索引から取得。', groups:overview.groups.map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<limit||r.explicit)}))};
+  return {...overview, note:overview.note+' 各領域は明示現在地と最新記録を優先。残りはContext/改善課題索引から取得。', groups:overview.groups.map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<limit||r.explicit)}))};
 }
 async function getTree(){
   const full=await getOverview({includeTreeText:true});
