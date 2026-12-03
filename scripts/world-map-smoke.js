@@ -42,7 +42,7 @@ function database() {
         collectionReads.push(name);
         return {docs: [...(data[name]||[]).map(value => ({id:value.id,data:()=>value})),
           ...[...documentMap.entries()].filter(([key])=>key.startsWith(name+'/')).map(([key,value])=>({id:key.split('/').pop(),data:()=>value}))]
-          .filter(doc => doc.data()[field] === expected)};
+          .filter(doc => op==='array-contains' ? (doc.data()[field]||[]).includes(expected) : doc.data()[field] === expected)};
       } }) }),
     }),
     runTransaction: async action => action({
@@ -185,8 +185,15 @@ try {
     assert.ok(continuity.history.some(x=>x.kind==='correction'));
     documentReads.length=0;collectionReads.length=0;
     assert.equal((await contexts.list({domain:'seo'})).count,1);
-    assert.deepEqual(documentReads,[],'existing legacy Contexts must not incur transaction reads in list');
-    assert.deepEqual(collectionReads,['contexts','spaces'],'reuse the Context snapshot when no import is needed');
+    assert.deepEqual(documentReads,['portalContextAtlas/contextLegacyImport-v1'],'only the durable migration marker is checked');
+    assert.deepEqual(collectionReads,['contexts'],'warm list must not scan legacy Spaces');
+    // Deliberately create unrelated and archived contexts: scoped lookups must
+    // preserve both filters and visibility, not just match one filter.
+    await contexts.save({id:'other-domain',expectedRevision:0,confirm:true,context:{title:'Other domain',projectIds:['site-operations'],domains:['other']}});
+    await contexts.save({id:'other-project',expectedRevision:0,confirm:true,context:{title:'Other project',projectIds:['other'],domains:['seo']}});
+    await contexts.save({id:'archived-fixture',expectedRevision:0,confirm:true,context:{title:'Archived',projectIds:['site-operations'],domains:['seo'],status:'archived'}});
+    assert.deepEqual((await contexts.list({projectId:'site-operations',domain:'seo'})).items.map(x=>x.id),['legacy-ai-space']);
+    assert.equal((await contexts.list({projectId:'site-operations',domain:'seo',includeArchived:true})).count,2);
     const modern=await contexts.save({id:'modern-fixture',expectedRevision:0,confirm:true,context:{title:'Modern Context',domains:['test'],projectIds:['site-operations']}});
     await contexts.addEvent({contextId:modern.context.id,kind:'finding',summary:'modern evidence',confirm:true,idempotencyKey:'modern-test'});
     documentReads.length=0;collectionReads.length=0;
