@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import ImprovementPanel from './ImprovementPanel';
 import ResearchOutlinePanel from './ResearchOutlinePanel';
 import {parseResearchOutline,updateResearchCard} from './researchOutline';
 import {
@@ -101,6 +102,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
  };
+ const refreshImprovement=async()=>{const fresh=await api('?resource=context&id='+encodeURIComponent(detail.id));setDetail(fresh.context);setDraft(decode(fresh.context));setHistory(fresh.history||[]);await afterSave();};
  const toggleProject=id=>setDraft(d=>({...d,projectIds:d.projectIds.includes(id)?
      d.projectIds.filter(x=>x!==id):[...d.projectIds,id]}));
  return <>
@@ -165,7 +167,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             ['decisions','既決事項・禁止事項',4],['currentState','現状',4],['nextActions','次にやること',2],
           ].map(([k,label,rows])=><TextField key={k} label={label} value={draft[k]||''}
              multiline={rows>1} minRows={rows>1?rows:undefined} size="small"
-             onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))} fullWidth/> )}
+             disabled={detail?.improvement?.mode==='active'&&['currentState','nextActions'].includes(k)} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))} fullWidth/> )}
           <Typography variant="subtitle2">関連Project</Typography>
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.6}>
             {projects.map(p=><Chip key={p.id} clickable onClick={()=>toggleProject(p.id)}
@@ -180,15 +182,16 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             <option value="active">active</option><option value="paused">paused</option><option value="archived">archived</option>
           </TextField>
         </>:<>
-          <ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>
+          <ImprovementPanel key={'improvement-'+detail?.id} context={detail} api={api} onChange={refreshImprovement} disabled={saving||loading}/>
+          {detail?.improvement?.mode!=='active'&&<ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
-            ...(!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
+            ...(detail?.improvement?.mode!=='active'&&!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
           ].map(([k,v])=><Box key={k}>
             <Typography variant="subtitle2" fontWeight={850}>{k}</Typography>
             <Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:.35,lineHeight:1.7}}>{v||'未登録'}</Typography>
           </Box>)}
-          {parseResearchOutline(detail?.currentState)&&<Box component="details" sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.2}}><Typography component="summary" variant="subtitle2" sx={{cursor:'pointer'}}>Context原文・次の行動（全体）</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.currentState}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.nextActions}</Typography></Box>}
+          {parseResearchOutline(detail?.currentState)&&<Box component="details" sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.2}}><Typography component="summary" variant="subtitle2" sx={{cursor:'pointer'}}>{detail?.improvement?.mode==='active'?'旧Context原文（移行履歴）':'Context原文・次の行動（全体）'}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.currentState}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.nextActions}</Typography></Box>}
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.5}>
             {(detail?.projectIds||[]).map(p=><Chip key={p} color="primary" size="small" label={map.get(p)||p}/>)}
             {(detail?.domains||[]).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}

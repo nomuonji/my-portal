@@ -8,6 +8,7 @@ import * as contextStoreImport from "../../functions/contextStore.js";
 import * as worldMapImport from "../../functions/worldMap.js";
 import * as chatContextImport from "../../functions/chatContextRegistry.js";
 import * as skillRelationPoliciesImport from "../../functions/chatSkillRelationsStore.js";
+import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
@@ -33,6 +34,7 @@ const contextStore: any = (contextStoreImport as any).default ?? contextStoreImp
 const worldMap: any = (worldMapImport as any).default ?? worldMapImport;
 const chatContext: any = (chatContextImport as any).default ?? chatContextImport;
 const skillRelationPolicies: any = (skillRelationPoliciesImport as any).default ?? skillRelationPoliciesImport;
+const improvementTools: any = (improvementToolsImport as any).default ?? improvementToolsImport;
 const contextRegistry: any = (contextRegistryImport as any).default ?? contextRegistryImport;
 const learningInbox: any = (learningInboxImport as any).default ?? learningInboxImport;
 const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport;
@@ -237,6 +239,13 @@ export default async (request: Request) => {
       if (resource === "chat_skill") return json(await chatContext.getSkill({ id:url.searchParams.get("id")||"" }));
       if (resource === "chat_skill_versions") return json(await chatContext.skillVersions({ id:url.searchParams.get("id")||"" }));
       if (resource === "chat_skill_relation_policy") return json(await skillRelationPolicies.get({id:url.searchParams.get("id")||""}));
+      if (resource === "improvement_resume") return json(await improvementTools.handlers.improvement_resume({contextId:url.searchParams.get("id")||""}));
+      if (resource === "improvement_hypotheses") return json(await improvementTools.handlers.improvement_hypothesis_list({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||undefined,beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
+      if (resource === "improvement_links") return json(await improvementTools.handlers.improvement_links_get({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||""}));
+      if (resource === "improvement_legacy_preview") return json(await improvementTools.handlers.improvement_legacy_preview({contextId:url.searchParams.get("id")||""}));
+      if (resource === "improvement_history") return json(await improvementTools.handlers.improvement_history_list({contextId:url.searchParams.get("id")||"",beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
+      if (resource === "improvement") return json(await improvementTools.handlers.improvement_get({contextId:url.searchParams.get("id")||""}));
+      if (resource === "improvement_attempts") return json(await improvementTools.handlers.improvement_attempt_list({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||undefined,sectionProblemId:url.searchParams.get("sectionProblemId")||undefined,beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
       if (resource === "contexts") return json(await contextRegistry.list({projectId:url.searchParams.get("projectId")||undefined,domain:url.searchParams.get("domain")||undefined,includeArchived:url.searchParams.get("includeArchived")==="true"}));
       if (resource === "context") return json(await contextRegistry.get({id:url.searchParams.get("id")||""}));
       if (resource === "learning_inbox") return json(await learningInbox.list({limit:30}));
@@ -496,6 +505,7 @@ export default async (request: Request) => {
       if (action === "cleanup_routine_job") return json(await routineStore.remove({id:body.id,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
       if (action === "chat_skill_relation_policy_publish") return json(await skillRelationPolicies.publish({policy:body.policy,expectedRevision:body.expectedRevision,changeReason:body.changeReason,benchmark:body.benchmark,confirm:body.confirm===true}));
+      if (Object.hasOwn(improvementTools.handlers,action)&&!["improvement_get","improvement_attempt_list","improvement_history_list","improvement_legacy_preview","improvement_action_check","improvement_links_get","improvement_resolution_check","improvement_resume","improvement_hypothesis_list"].includes(action)) return json(await improvementTools.handlers[action](body));
       if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       // Legacy learning handoff write action retired.
       // Legacy learning handoff write action retired.

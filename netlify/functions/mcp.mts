@@ -55,6 +55,7 @@ import * as worldMapImport from "../../functions/worldMap.js";
 import * as workspaceAppImport from "../../functions/mcpWorkspaceApp.js";
 import * as chatContextImport from "../../functions/chatContextRegistry.js";
 import * as skillRelationPoliciesImport from "../../functions/chatSkillRelationsStore.js";
+import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
@@ -112,6 +113,7 @@ const worldMap: any = (worldMapImport as any).default ?? worldMapImport;
 const workspaceApp: any = (workspaceAppImport as any).default ?? workspaceAppImport;
 const chatContext: any = (chatContextImport as any).default ?? chatContextImport;
 const skillRelationPolicies: any = (skillRelationPoliciesImport as any).default ?? skillRelationPoliciesImport;
+const improvementTools: any = (improvementToolsImport as any).default ?? improvementToolsImport;
 const contextRegistry: any = (contextRegistryImport as any).default ?? contextRegistryImport;
 const learningInbox: any = (learningInboxImport as any).default ?? learningInboxImport;
 const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport;
@@ -126,7 +128,7 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -582,6 +584,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
+  if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));

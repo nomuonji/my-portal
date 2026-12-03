@@ -1,0 +1,37 @@
+// Conservative legacy preview. A source revision/digest binds the entire import.
+// Legacy status labels are retained in provenance; never infer a solved problem.
+const crypto=require('node:crypto');
+function preview(d){
+ const source=String(d.currentState||''),next=String(d.nextActions||'');
+ const lines=source.split(/\r?\n/),heading=lines.indexOf('## 目的階層と目次'),card=lines.indexOf('## 現在地カード');
+ if(heading<0||card<=heading)throw Error('Legacy research outline missing');
+ const problems=[],byId=new Map();let parent=null;
+ for(const line of lines.slice(heading+1,card)){
+  const num=line.match(/^\s*(\d+(?:\.\d+)*)(?:\.)?\s+(.+?)\s*$/),letter=line.match(/^\s*(\([a-zA-Z0-9]+\))\s+(.+?)\s*$/);
+  if(!num&&!letter)continue;
+  if(letter&&!parent)throw Error('Legacy subproblem missing parent');
+  const id=num?num[1]:parent+'.'+letter[1];
+  const parentId=letter?parent:id==='0'?null:id.includes('.')?id.slice(0,id.lastIndexOf('.')):byId.has('0')?'0':null;
+  if(byId.has(id)||(parentId&&!byId.has(parentId)))throw Error('Invalid legacy hierarchy');
+  const label=(num||letter)[2];
+  const title=label.split(/\s*\[/)[0].trim();
+  const node={id,parentId,title,origin:'旧研究目次：'+label,goal:title,criteria:[],status:/\[[^\]]*(?:現在は保留|保留中)[^\]]*\]/.test(label)?'parked':'open',nextAction:'',sourceRefs:['legacy-context-revision:'+d.revision],resolution:null,legacyLabel:label};
+  problems.push(node);byId.set(id,node);
+  if(num)parent=id;
+ }
+ const fields={};for(const line of lines.slice(card+1)){if(/^#{1,2} /.test(line))break;const m=line.match(/^(activePath|sectionGoal|exitEvidence|evidence|next|parked|boundary)\s*[=:：]\s*(.+)$/);if(m){if(fields[m[1]])throw Error('Duplicate legacy field');fields[m[1]]=m[2];}}
+ if(!fields.activePath||!fields.sectionGoal||!fields.exitEvidence)throw Error('Legacy section contract missing');
+ const parts=fields.activePath.split('>').map(x=>x.trim()),last=parts.at(-1);
+ const activeProblemId=last.startsWith('(')?parts.at(-2)+'.'+last:last;
+ const active=byId.get(activeProblemId);
+ if(!active)throw Error('Unresolved legacy path');
+ const path=[];let n=active;while(n){path.unshift(n.id);n=byId.get(n.parentId);}
+ const expected=parts.map((v,i)=>v.startsWith('(')?parts[i-1]+'.'+v:v);
+ if(path.join('|')!==expected.join('|'))throw Error('Legacy path mismatch');
+ const sectionProblemId=last.startsWith('(')?active.parentId:active.id,section=byId.get(sectionProblemId);
+ section.origin=fields.sectionGoal;section.goal=fields.sectionGoal;
+ section.criteria=[{id:'legacy-exit',text:fields.exitEvidence,requiresHuman:/本人合格|本人採否|本人評価/.test(fields.exitEvidence)}];
+ section.status='investigating';active.status='investigating';
+ return {digest:crypto.createHash('sha256').update(JSON.stringify([d.revision,source,next])).digest('hex'),sourceRevision:d.revision,problems,activeProblemId,sectionProblemId,legacyNext:next||fields.next||'',legacyBoundary:fields.boundary||'',legacyEvidence:fields.evidence||'',note:'All legacy text is retained. Unverified old closure labels stay open; criteria must be defined before resolution.'};
+}
+module.exports={preview};

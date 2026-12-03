@@ -30,7 +30,7 @@ function serialize(doc) {
   decisions:d.decisions||'',currentState:d.currentState||'',nextActions:d.nextActions||'',
   projectIds:d.projectIds||[],domains:d.domains||[],status:d.status||'active',
   legacySpaceId:d.legacySpaceId||null,source:d.source||null,revision:Number(d.revision)||0,
-  createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt)};
+  createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt),...(d.improvement?{improvement:d.improvement}:{})};
 }
 function clean(input={}) {
  const title=txt(input.title,220);if(!title)throw new Error('Context title required');
@@ -157,7 +157,7 @@ async function get(input={}) {
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
  const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
- return {context:serialize(snap),history:history.items,historyIncluded,
+ return {context:serialize(snap),...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {
@@ -172,7 +172,8 @@ async function save(input={}) {
    const snap=await tx.get(ref);
    const old=snap.exists?snap.data():{};
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
-   tx.set(ref,{...data,source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
+   if(old.improvement?.mode==='active'&&(data.currentState!==old.currentState||data.nextActions!==old.nextActions))throw new Error('Structured improvement is canonical; use improvement tools for position changes');
+   tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
  return get({id:ref.id});
@@ -208,6 +209,7 @@ async function remove(input={}) {
  if(!snap.exists)throw new Error('Context not found: '+id);
  const current=snap.data();
  if((Number(current.revision)||0)!==expected)throw new Error('Context revision conflict; reload before deleting');
+ if(current.improvement)throw new Error('Context with structured improvement history cannot be permanently deleted');
  if(current.status!=='archived')throw new Error('Only archived Contexts can be permanently deleted');
  const events=await db().collection(EVENTS).where('contextId','==',id).limit(1001).get();
  if(events.docs.length>1000)throw new Error('More than 1000 Context events found; deletion needs a reviewed batch');
