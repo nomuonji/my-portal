@@ -105,3 +105,30 @@ test('subproblem evidence closes leaf without abandoning parent contract, and po
  await s.changeProblem({...b(),problemId:'sibling',focus:true,sectionProblemId:'parent',reason:'next part of same problem'});
  const r=await s.resume({contextId:'leaf'});assert.equal(r.section.id,'parent');assert.equal(r.section.status,'open');assert.equal(r.recentAttempts[0].id,'leaf1');
 });
+
+test('graph constraints, competing hypotheses, and stable parent contract after focus clear',async()=>{
+ const g=require('../functions/improvementGraph');
+ records.set('contexts/graph',{revision:1,currentState:'legacy',nextActions:''});
+ const b=()=>({contextId:'graph',expectedRevision:records.get('contexts/graph').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('root')});await s.addProblem({...b(),problem:node('a','root')});await s.addProblem({...b(),problem:node('b','root')});
+ await s.addProblem({...b(),problem:node('other')});
+ await s.changeProblem({...b(),problemId:'a',sectionProblemId:'root',focus:true,reason:'test'});
+ await s.activate({...b(),reason:'checked',migrationEvidence:['proof']});
+ await g.relation({...b(),sourceId:'a',targetId:'b',relation:'depends_on',reason:'b before a'});
+ await assert.rejects(g.relation({...b(),sourceId:'b',targetId:'a',relation:'depends_on',reason:'cycle'}),/cycle/);
+ await assert.rejects(s.checkAction({contextId:'graph',problemId:'a',operationKey:'test',conditions:'fixed',targetCriterionIds:['quality'],relevance:'test'}),/prerequisite/);
+ const plan=await g.plan({contextId:'graph'});assert.equal(plan.blockedCandidates[0].id,'a');assert.ok(plan.candidates.some(p=>p.id==='b'));assert.equal(plan.prerequisites[0].id,'b');
+ await s.changeProblem({...b(),problemId:'a',focus:false,reason:'switch operation'});
+ assert.equal((await s.resume({contextId:'graph'})).section.id,'root');
+ await g.restructure({...b(),moves:[{problemId:'other',parentId:'b'}],reason:'split into existing branch'});
+ await assert.rejects(g.restructure({...b(),moves:[{problemId:'b',parentId:'other'}],reason:'cycle'}),/cycle/);
+ for(const id of ['h1','h2','h3'])await s.addHypothesis({...b(),problemId:'b',hypothesis:{id,claim:id,mechanism:'mechanism',prediction:'prediction',falsifier:'falsifier'}});
+ await g.hypothesisRelation({...b(),sourceId:'h1',targetId:'h2',relation:'contradicts',reason:'These predict opposite controlled effects'});
+ await g.hypothesisRelation({...b(),sourceId:'h1',targetId:'h2',relation:'derives_from',reason:'Second hypothesis refines the first claim'});
+ await g.hypothesisRelation({...b(),sourceId:'h2',targetId:'h3',relation:'derives_from',reason:'Third hypothesis refines the second claim'});
+ await assert.rejects(g.hypothesisRelation({...b(),sourceId:'h3',targetId:'h1',relation:'derives_from',reason:'Circular relationship is invalid'}),/cycle/);
+});
+test('legacy review delivery must not be mistaken for owner approval',()=>{
+ const p=require('../functions/improvementMigration').preview({revision:1,currentState:'## 目的階層と目次\n0. root\n1. section\n## 現在地カード\nactivePath = 0 > 1\nsectionGoal：Restore voice\nexitEvidence：本人指示。①対照比較。②独立生成。③編集保持。④改善稿の原文を本人評価に接続。本人採否なしに本人合格を主張しない。'});
+ const q=p.problems.find(x=>x.id==='1');assert.equal(q.criteria.length,4);assert.equal(q.criteria.map(c=>c.text).join(''),q.legacyExitContract);assert.ok(q.criteria.every(c=>!c.requiresHuman));
+});
