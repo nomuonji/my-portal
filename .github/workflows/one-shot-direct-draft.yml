@@ -1,0 +1,43 @@
+name: One-shot Netlify draft verification
+on:
+  push:
+    branches: [maintenance/one-shot-prune-20261203]
+    paths: ['.github/workflows/one-shot-direct-draft.yml']
+permissions:
+  contents: read
+jobs:
+  draft:
+    if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/maintenance/one-shot-prune-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check existing secret (never print value)
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          test -n "$NETLIFY_AUTH_TOKEN" || { echo "::error::NETLIFY_AUTH_TOKEN is not configured"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm install --global netlify-cli@27.20.1
+      - name: Build and deploy draft only
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
+          NETLIFY_FORCE_BUILD: '1'
+          MY_PORTAL_DIRECT_DRAFT: '1'
+          CONTEXT: deploy-preview
+          CI: 'false'
+        run: |
+          set -euo pipefail
+          netlify build --context deploy-preview
+          test -f build/index.html
+          netlify deploy --no-build --context deploy-preview --dir build --functions netlify/functions --message "One-shot direct draft ${GITHUB_SHA}" --json > /tmp/direct-draft.json
+          node -e 'const x=require("/tmp/direct-draft.json"); if(!x.deploy_url)throw Error("No draft URL"); console.log("draft="+x.deploy_url)'
+          url="$(node -p 'require("/tmp/direct-draft.json").deploy_url')"
+          curl --fail --silent --show-error "$url/imakoko" >/dev/null
+          curl --fail --silent --show-error "$url/self-improvement" >/dev/null
+          echo "Draft SPA routes returned success; authenticated checks still required."
