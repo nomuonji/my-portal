@@ -61,7 +61,7 @@ async function bootstrapSkills() {
  const all=await collection.limit(250).get();
  const known=new Set(all.docs.map(d=>d.id));
  const missing=SEEDS.filter(s=>!known.has(s.id));
- if(missing.length===0)return;
+ if(missing.length===0)return all;
  await db().runTransaction(async tx=>{
   const refs=missing.map(s=>({value:cleanSkill(s),ref:collection.doc(s.id)}));
   const snaps=await Promise.all(refs.map(o=>tx.get(o.ref)));
@@ -72,6 +72,7 @@ async function bootstrapSkills() {
    tx.set(vref,{...o.value,versionNumber:1,changeReason:'Initial migration to My Portal Skill DB',createdAt:FieldValue.serverTimestamp()});
   });
  });
+ return collection.limit(250).get();
 }
 async function upgradeNavigationContextRoute() {
  const ref=db().collection(SKILLS).doc('world-home-navigation');
@@ -92,9 +93,12 @@ async function upgradeNavigationContextRoute() {
  });
 }
 async function listSkills(input={}) {
- await bootstrapSkills();
- await upgradeNavigationContextRoute();
- const snap=await db().collection(SKILLS).limit(250).get();
+ let snap=await bootstrapSkills();
+ const navigation=snap.docs.find(d=>d.id==='world-home-navigation')?.data();
+ if(Number(navigation?.revision)===1&&String(navigation?.body||'').includes('aiContexts')){
+  await upgradeNavigationContextRoute();
+  snap=await db().collection(SKILLS).limit(250).get();
+ }
  return {items:snap.docs.map(d=>summary({id:d.id,...d.data()})).filter(s=>input.includeArchived===true||s.status!=='archived').sort((a,b)=>a.title.localeCompare(b.title)),
   sourceOfTruth:'My Portal DB / chatSkills',
   notInstalledWarning:'Saving a skill in My Portal does not install it in ChatGPT. ChatGPT Skill installation is a separate user/product action.'};
