@@ -101,6 +101,30 @@ async function listEvents(input={}) {
  if(!contextId)throw new Error('contextId required');
  const cap=Math.min(Math.max(Number(input.limit)||75,1),100);
  const oldId=contextId.startsWith('legacy-')?contextId.slice(7):null;
+ // Exact event links remain resolvable after the recent-history window rolls over.
+ if(input.eventId!==undefined){
+   const eventId=key(input.eventId);
+   if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(eventId))throw new Error('Invalid event ID');
+   let event;
+   if(eventId.startsWith('legacy-note-')||eventId.startsWith('legacy-decision-')){
+     if(!oldId)throw new Error('Context event not found');
+     const note=eventId.startsWith('legacy-note-');
+     const rawId=eventId.slice(note?'legacy-note-'.length:'legacy-decision-'.length);
+     if(!rawId)throw new Error('Invalid event ID');
+     const doc=await db().collection(note?LEGACY_NOTES:'decisions').doc(rawId).get();
+     if(!doc.exists||doc.data().spaceId!==oldId)throw new Error('Context event not found');
+     const d=doc.data();
+     event=note?{id:eventId,...d,contextId,createdAt:iso(d.createdAt),provenance:'legacy-ai-context-note'}:
+       {id:eventId,contextId,spaceId:d.spaceId,kind:'decision',summary:txt(d.decision+' — '+d.reason,1000),
+        detail:txt(d.reason,5000),source:'My Portal legacy decision',createdAt:iso(d.createdAt),
+        status:d.status||'active',provenance:'legacy-space-decision'};
+   }else{
+     const doc=await db().collection(EVENTS).doc(eventId).get();
+     if(!doc.exists||doc.data().contextId!==contextId)throw new Error('Context event not found');
+     event={id:doc.id,...doc.data(),createdAt:iso(doc.data().createdAt)};
+   }
+   return {items:[event],count:1,contextId,legacyNotesIncluded:Boolean(oldId)};
+ }
  const empty={docs:[]};
  const [newSnap,legacySnap,decisionsSnap]=await Promise.all([
    db().collection(EVENTS).where('contextId','==',contextId).limit(1000).get(),
@@ -131,8 +155,9 @@ async function get(input={}) {
  if(!snap.exists&&id.startsWith('legacy-')){await migrateLegacy();snap=await db().collection(CONTEXTS).doc(id).get();}
  if(!snap.exists)throw new Error('Context not found');
  const projectIds=[...new Set(snap.data().projectIds||[])];
- const [history,projects]=await Promise.all([listEvents({contextId:id}),Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
- return {context:serialize(snap),history:history.items,
+ const historyIncluded=input.includeHistory!==false;
+ const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
+ return {context:serialize(snap),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {

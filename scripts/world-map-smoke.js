@@ -201,6 +201,36 @@ try {
     assert.equal(modernDetail.history.length,1);
     assert.deepEqual(collectionReads,['contextEvents'],'nonlegacy detail never reads legacy collections, spaces or unrelated projects');
     assert.deepEqual(documentReads,['contexts/modern-fixture','projects/site-operations']);
+    assert.equal(modernDetail.historyIncluded,true);
+    documentReads.length=0;collectionReads.length=0;
+    const brief=await contexts.get({id:modern.context.id,includeHistory:false});
+    assert.deepEqual(brief.context,modernDetail.context);
+    assert.deepEqual(brief.linkedProjects,modernDetail.linkedProjects);
+    assert.equal(brief.historyIncluded,false);
+    assert.deepEqual(brief.history,[]);
+    assert.deepEqual(collectionReads,[],'brief must not read event collections');
+    // A saved event link must work even after newer events push it out of the recent window.
+    const oldEvent=modernDetail.history[0];
+    documentMap.set('contextEvents/'+oldEvent.id,{...documentMap.get('contextEvents/'+oldEvent.id),createdAt:'2025-01-01T00:00:00Z'});
+    for(let i=0;i<80;i++)documentMap.set('contextEvents/newer-'+i,{contextId:modern.context.id,kind:'finding',summary:'newer '+i,createdAt:'2026-11-01T00:00:00Z'});
+    assert.ok(!(await contexts.listEvents({contextId:modern.context.id})).items.some(x=>x.id===oldEvent.id));
+    documentReads.length=0;collectionReads.length=0;
+    const exact=await contexts.listEvents({contextId:modern.context.id,eventId:oldEvent.id});
+    assert.equal(exact.items[0].summary,'modern evidence');
+    assert.equal(exact.count,1);
+    assert.deepEqual(collectionReads,[]);
+    assert.deepEqual(documentReads,['contextEvents/'+oldEvent.id]);
+    await assert.rejects(()=>contexts.listEvents({contextId:'other-project',eventId:oldEvent.id}),/Context event not found/);
+    await assert.rejects(()=>contexts.listEvents({contextId:modern.context.id,eventId:'missing-event'}),/Context event not found/);
+    await assert.rejects(()=>contexts.listEvents({contextId:modern.context.id,eventId:'invalid/path'}),/Invalid event ID/);
+    const oldDecision=legacy.history.find(x=>x.provenance==='legacy-space-decision');
+    assert.deepEqual((await contexts.listEvents({contextId:legacy.context.id,eventId:oldDecision.id})).items,[oldDecision]);
+    const oldNote=legacy.history.find(x=>x.provenance==='legacy-ai-context-note');
+    assert.deepEqual((await contexts.listEvents({contextId:legacy.context.id,eventId:oldNote.id})).items,[oldNote]);
+    await assert.rejects(()=>contexts.listEvents({contextId:'legacy-seo-space',eventId:oldDecision.id}),/Context event not found/);
+    const schemas=require('../functions/contextRegistryToolSchemas').TOOLS;
+    assert.equal(schemas.find(x=>x.name==='context_get').inputSchema.properties.includeHistory.type,'boolean');
+    assert.equal(schemas.find(x=>x.name==='context_history').inputSchema.properties.eventId.type,'string');
     assert.equal(before.routes.some(r => r.id === 'site-seo'), true);
 
     await assert.rejects(() => world.update({ expectedRevision:0, routes:[] }), /confirm/);
