@@ -5,6 +5,7 @@ const ROOTS=[
     {title:'社会芸術・思想の実践',children:[{title:'具体的な活動への転換',note:'探索テーマ・現在地未記録'}]},
     {title:'言語自作・界隈形成',goal:'命名センス・認識語彙の獲得',ids:['shared-language-creation','shared-language-dictionary']},
     {title:'The Annotated World',goal:'高品質な英語・思想教材の継続制作',ids:['sYc4YfteomqM7QC1qGNq']},
+    {title:'聖書・英語学習',ids:['L1RNm9BMzjRocKF8YAHk']},
   ]},
   {id:'income',layer:'human',title:'Ⅱ. どう生活し、稼ぐか',branches:[
     {title:'半オート錬金',ids:['alchemy-system'],dynamicPath:true,children:[{title:'その他の利確経路',ids:['j1avs3oRotfqOehIEmVl','privacy-first-job-discovery']}]},
@@ -50,10 +51,11 @@ function currentChain(r,fullPath){
   const labels=r.pathLabels||[];
   // The first two nodes are represented by the atlas root and primary branch.
   // Show the real descendants, not a separately maintained progress summary.
-  const path=fullPath&&labels.length>2?labels.slice(2):[r.current||r.activePath];
+  const unresolved=Boolean(r.activePath&&!labels.length);
+  const path=fullPath&&labels.length>2?labels.slice(2):[unresolved?r.activePath:r.current||r.activePath];
   let nodes=[];
   for(let i=path.length-1;i>=0;i--){
-    nodes=[{title:clean(path[i],90),current:i===path.length-1,record:r,children:nodes}];
+    nodes=[{title:clean(path[i],90),current:i===path.length-1,record:r,note:unresolved?'経路ラベル未解決':undefined,children:nodes}];
   }
   return nodes;
 }
@@ -67,8 +69,8 @@ function taskTitle(value) {
 }
 function recordedPosition(r) {
   if(!r)return {title:'現在地の記録なし',note:'要確認',children:[]};
-  if(r.explicit)return currentChain(r,false)[0];
   if(r.status==='paused')return {title:taskTitle(r.next)||'保留中',record:r,note:'保留・最終記録',children:[]};
+  if(r.explicit)return currentChain(r,false)[0];
   if(r.next)return {title:taskTitle(r.next),record:r,current:true,basis:'次の課題',children:[]};
   if(r.kind==='dojo')return {title:taskTitle(r.goal)||'研究課題の記録なし',record:r,note:'実証課題・進捗未記録',children:[]};
   if(r.stateBrief&&!r.stateBrief.startsWith('{')&&!r.stateBrief.startsWith('['))return {title:taskTitle(r.stateBrief),record:r,note:'最終記録・現在地要確認',children:[]};
@@ -86,7 +88,7 @@ function buildPurposeTree(data){
     const records=(spec.ids||[]).map(id=>byId.get(id)).filter(Boolean);
     records.forEach(r=>used.add(ref(r)));
     const children=(spec.children||[]).map(node);
-    const explicit=records.filter(r=>r.explicit);
+    const explicit=records.filter(r=>r.explicit&&r.status!=='paused');
     const main=records[0];
     // Prefer the actual current path over a less recent run of the same activity.
     if(explicit.length) {
@@ -103,7 +105,6 @@ function buildPurposeTree(data){
     // Keep each distinct dojo's current/next question visible even when grouped
     // with a Context. A context-only duplicate stays accessible as a related record.
     for(const r of records.slice(1).filter(r=>!r.explicit&&r.kind==='dojo')){
-      if(explicit.length&&r.id==='viral-post-method-discovery'){shown.add(ref(r));continue;} // same activity; formal path wins
       children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
     }
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
@@ -111,7 +112,7 @@ function buildPurposeTree(data){
   const roots=ROOTS.map(r=>({...r,children:r.branches.map(node)}));
   for(const r of all.filter(r=>!used.has(ref(r))&&(r.explicit||r.kind==='dojo'))){
     const root=roots.find(x=>x.id===r.group)||roots[3];
-    root.children.push({title:shortRecordTitle(r),record:r,children:r.explicit?currentChain(r,false):[recordedPosition(r)]});
+    root.children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});
     used.add(ref(r));shown.add(ref(r));
   }
   const other=all.filter(r=>!used.has(ref(r)));
@@ -121,16 +122,24 @@ function buildPurposeTree(data){
   const additional=(data?.groups||[]).map(g=>({id:g.id,title:g.title,layer:g.layer,children:supplemental.filter(r=>r.group===g.id).map(r=>({title:clean(r.title,70),record:r,children:[recordedPosition(r)]}))})).filter(g=>g.children.length);
   return {roots,other,additional,covered:shown.size,supplementalCount:supplemental.length};
 }
-function treeText(tree,generatedAt){
-  const lines=['# 全体イマココ',String(generatedAt||'')];
+function dojoCaption(r){
+  if(r?.kind!=='dojo')return '';
+  const m=r.metrics||{};
+  return 'v'+(r.version??'不明')+' / 本人合格 '+(m.rated>0&&m.pass!=null?m.pass+'/'+m.rated:'未評価')+' / 直近 '+(m.recentRated>0&&m.recentPassRate!=null?Math.round(m.recentPassRate*100)+'%（'+m.recentRated+'件）':'未評価');
+}
+function treeText(tree,generatedAt,meta={}){
+  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'← イマココは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.warnings||[]).map(w=>'警告: '+w)];
+  const seenDojos=new Set();
   function walk(children,prefix){
     children.forEach((n,i)=>{
       const last=i===children.length-1;
-      lines.push(prefix+(last?'└ ':'├ ')+n.title+(n.current?' ← イマココ'+(n.basis?'（'+n.basis+'）':''):n.note?' — '+n.note:''));
-      walk(n.children||[],prefix+(last?'　 ':'│ '));
+      const dojo=n.record?.kind==='dojo'&&!seenDojos.has(n.record.id)?dojoCaption(n.record):'';
+      if(dojo)seenDojos.add(n.record.id);
+      lines.push(prefix+(last?'└─ ':'├─ ')+n.title+(n.current?' ← イマココ'+(n.basis?'（'+n.basis+'）':''):'')+(n.note?' — '+n.note:'')+(dojo?' ['+dojo+']':''));
+      walk(n.children||[],prefix+(last?'   ':'│  '));
     });
   }
   [...tree.roots,...(tree.additional||[])].forEach(r=>{lines.push('',r.title);walk(r.children,'');});
   return lines.join('\n');
 }
-export {buildPurposeTree,treeText,recordedPosition};
+module.exports={buildPurposeTree,treeText,recordedPosition,dojoCaption};
