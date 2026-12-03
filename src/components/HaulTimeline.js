@@ -137,7 +137,7 @@ export function Post({ item, actions = [], onFeedback, busy, now }) {
               {version ? '見つけた装備 ' + version : '見つけた装備の版：記録なし'}{item.sortieId ? '　出航 ' + item.sortieId : ''}
             </Typography>
             <TextField fullWidth size="small" multiline minRows={1} value={comment} onChange={(e) => setComment(e.target.value)} sx={{ mt: 1 }}
-              placeholder="ひとこと（次の出航と道場が読みます）" inputProps={{ maxLength: 1000, 'aria-label': 'コメント' }} />
+              placeholder="ひとこと（次の出航と改善研究で参照します）" inputProps={{ maxLength: 1000, 'aria-label': 'コメント' }} />
           </Box>
         </Collapse>
 
