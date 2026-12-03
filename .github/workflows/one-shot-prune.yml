@@ -1,0 +1,51 @@
+name: One-shot verified merged-branch cleanup
+on:
+  push:
+    branches: [maintenance/one-shot-prune-20261203]
+    paths: ['.github/workflows/one-shot-prune.yml']
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  prune:
+    if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/maintenance/one-shot-prune-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prune only unchanged heads of old merged PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, datetime
+          repo='nomuonji/my-portal'
+          def get(path):
+              return [x for page in json.loads(subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/{path}'],text=True)) for x in page]
+          branches=get('branches?per_page=100')
+          open_prs=get('pulls?state=open&per_page=100')
+          closed=get('pulls?state=closed&per_page=100')
+          cutoff=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=7)
+          opened={p['head']['ref'] for p in open_prs if (p['head'].get('repo') or {}).get('full_name')==repo}
+          eligible={(p['head']['ref'],p['head']['sha']) for p in closed if p.get('merged_at') and p['base']['ref']=='main' and (p['head'].get('repo') or {}).get('full_name')==repo and datetime.datetime.fromisoformat(p['merged_at'].replace('Z','+00:00'))<cutoff}
+          reserved=('main','master','develop','dev','production','staging','gh-pages','release','preview','maintenance','submarine','self-improvement','codespace')
+          def allowed(b):
+              n=b['name']
+              return not b['protected'] and n not in opened and not any(n==x or n.startswith(x+'/') for x in reserved) and (n,b['commit']['sha']) in eligible
+          assert not allowed({'name':'main','protected':False,'commit':{'sha':'x'}})
+          candidates=[b for b in branches if allowed(b)]
+          print(f'Before={len(branches)} candidates={len(candidates)}',flush=True)
+          deleted=0
+          for b in candidates:
+              n,sha=b['name'],b['commit']['sha']
+              # Recheck open PRs immediately before deleting; atomic lease protects changed refs.
+              if n in {p['head']['ref'] for p in get('pulls?state=open&per_page=100') if (p['head'].get('repo') or {}).get('full_name')==repo}: continue
+              result=subprocess.run(['git','push',f'--force-with-lease=refs/heads/{n}:{sha}','origin',f':refs/heads/{n}'],capture_output=True,text=True)
+              if result.returncode==0:
+                  deleted+=1
+                  print(f'DELETED {n}',flush=True)
+              else:
+                  print(f'RETAINED {n}: push rejected',flush=True)
+          print(f'Deleted={deleted} After={len(get("branches?per_page=100"))}',flush=True)
+          PY
