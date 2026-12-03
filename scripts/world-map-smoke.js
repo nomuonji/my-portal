@@ -118,6 +118,12 @@ try {
     assert.deepEqual(warmBoot.boundaries,compactView.boundaries);
     assert.deepEqual(documentReads,['portalContextAtlas/home']);
     assert.equal(collectionReads.length,0);
+    documentReads.length=0;collectionReads.length=0;
+    const workspace=await world.getWorkspaceIndex();
+    assert.deepEqual(workspace.projects,before.projects);
+    assert.deepEqual(workspace.skillPacks,before.skillPacks);
+    assert.ok(!collectionReads.some(name=>['spaces','contexts','methods','chatSkills','explorationBases','submarines'].includes(name)),'landing must not load unrelated registries');
+    assert.ok(!documentReads.includes('portalContextAtlas/home'),'landing must not read the Guide');
     directoryUnavailable=true;
     const unavailable=await world.getBootstrap();
     assert.equal(unavailable.agentGuideStorage,'fallback-unavailable');
