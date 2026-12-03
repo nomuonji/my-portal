@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ea0b305a4d97773cde27b19b83eb51fdde054b19
       - name: Check existing secret (never print value)
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -33,9 +35,8 @@ jobs:
           CI: 'false'
         run: |
           set -euo pipefail
-          netlify build --context deploy-preview
+          netlify deploy --build --context deploy-preview --dir build --functions netlify/functions --message "One-shot direct draft $(git rev-parse HEAD)" --json > /tmp/direct-draft.json
           test -f build/index.html
-          netlify deploy --no-build --context deploy-preview --dir build --functions netlify/functions --message "One-shot direct draft ${GITHUB_SHA}" --json > /tmp/direct-draft.json
           node -e 'const x=require("/tmp/direct-draft.json"); if(!x.deploy_url)throw Error("No draft URL"); console.log("draft="+x.deploy_url)'
           url="$(node -p 'require("/tmp/direct-draft.json").deploy_url')"
           curl --fail --silent --show-error "$url/imakoko" >/dev/null
