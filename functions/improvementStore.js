@@ -34,7 +34,7 @@ function makeProblem(input){
  if(!Array.isArray(criteria)||!criteria.length||criteria.length>20)throw Error('At least one explicit resolution criterion required');
  const normalized=criteria.map(c=>({id:id(c.id),text:str(c.text,2000),requiresHuman:c.requiresHuman===true}));
  if(new Set(normalized.map(c=>c.id)).size!==normalized.length)throw Error('Duplicate criteria');
- return {id:id(input.id),parentId:input.parentId?id(input.parentId):null,title:str(input.title,220),origin:str(input.origin,3000),goal:str(input.goal,2000),criteria:normalized,status:'open',nextAction:input.nextAction?str(input.nextAction,2000):'',sourceRefs:refs(input.sourceRefs),resolution:null,createdAt:now(),updatedAt:now()};
+ return {id:id(input.id),parentId:input.parentId?id(input.parentId):null,title:str(input.title,220),origin:str(input.origin,3000),goal:str(input.goal,2000),criteria:normalized,status:'open',nextAction:input.nextAction?str(input.nextAction,2000):'',sourceRefs:refs(input.sourceRefs),constraints:refs(input.constraints),resolution:null,createdAt:now(),updatedAt:now()};
 }
 async function mutate(input,action){
  if(input.confirm!==true)throw Error('confirm=true required');
@@ -79,6 +79,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
     const a=attempt.exists?attempt.data():null;
     if(!a||a.status!=='finished'||a.outcome!=='effective'||!pathOf(s,a.problemId).some(x=>x.id===p.id))throw Error('Criterion needs a finished effective attempt for this problem: '+c.id);
     if(!a.targetCriterionIds?.includes(c.id)||a.sectionProblemId!==p.id)throw Error('Attempt was not linked to this criterion before execution: '+c.id);
+    if(refs(e.refs).some(r=>!a.evidenceRefs.includes(r)))throw Error('Resolution evidence must be part of the finished attempt');
     const humanRatings=[];
     if(c.requiresHuman){
      const linked=new Set(pathOf(s,p.id).flatMap(n=>(n.links||[]).filter(l=>l.kind==='dojo').map(l=>l.id)));
@@ -154,7 +155,8 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
   if(prior.open)throw Error('Same operation already running: '+prior.attemptId);
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
  }
- const a={id:attemptId,problemId:p.id,...link,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),hypothesis:input.hypothesis?str(input.hypothesis,2000):'',expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
+ const hypothesisRef=await verifyHypothesis(s,p,ref,tx,input.hypothesisRef);
+ const a={id:attemptId,problemId:p.id,...link,hypothesisRef,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:str(input.action,3000),expectedEffect:str(input.expectedEffect,2000),retryReason:input.retryReason?str(input.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(input.sourceRefs),status:'running',createdAt:now()};
  tx.set(attempt,a);tx.set(pointer,{attemptId,open:true,fingerprint:a.fingerprint});return {attempt:a};
 });}
 async function finishAttempt(input){return mutate(input,async(s,ref,tx)=>{
@@ -174,6 +176,7 @@ async function attempts(input){
  if(input.attemptId){const a=await ref.collection('improvementAttempts').doc(id(input.attemptId)).get();if(!a.exists)throw Error('Attempt not found');return {item:a.data()};}
  const limit=Math.min(Math.max(Number(input.limit)||20,1),100);
  let q=ref.collection('improvementAttempts');if(input.problemId)q=q.where('problemId','==',id(input.problemId));
+ if(input.sectionProblemId)q=q.where('sectionProblemId','==',id(input.sectionProblemId));
  if(input.beforeSequence!==undefined){if(!Number.isInteger(input.beforeSequence)||input.beforeSequence<1)throw Error('Invalid cursor');q=q.where('sequence','<',input.beforeSequence);}
  const rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
  return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
@@ -200,6 +203,7 @@ async function importLegacy(input){return mutate(input,async(s,ref,tx)=>{
  selected.nextAction=str(input.nextAction,2000);
  s.problems=plan.problems.map(p=>({...p,createdAt:now(),updatedAt:now()}));
  s.activeProblemId=plan.activeProblemId;s.sectionProblemId=plan.sectionProblemId;
+ s.constraints=[...(plan.legacyBoundary?[plan.legacyBoundary]:[]),...refs(input.sectionConstraints)];
  s.migration={sourceRevision:old.revision,digest:plan.digest,contentDigest:legacyDigest(old),source:'legacy Context text preserved',importedAt:now()};
  const section=problem(s,s.sectionProblemId);
  // Historical summaries are imported with explicit provenance, never represented as preregistered runs.
@@ -275,4 +279,67 @@ async function resolutionCheck(input){
  }
  return {status:p.status,issues,verified:issues.length===0,note:'Reference freshness check, not a new quality evaluation.'};
 }
-module.exports={link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
+const hypothesisStatuses=['proposed','testing','supported','contradicted','inconclusive','retired'];
+async function verifyHypothesis(s,p,ref,tx,value){
+ if(!value)return null;
+ const parts=str(value,500).split(':');
+ if(parts[0]==='local'&&parts.length===2){
+  const snap=await tx.get(ref.collection('improvementHypotheses').doc(id(parts[1])));
+  const h=snap.exists?snap.data():null;
+  if(!h||!pathOf(s,p.id).some(n=>n.id===h.problemId)||['retired','contradicted'].includes(h.status))throw Error('No active local hypothesis for this problem');
+  return value;
+ }
+ if(parts[0]==='dojo-hypothesis'&&parts.length===3){
+  const linked=pathOf(s,p.id).some(n=>(n.links||[]).some(l=>l.kind==='dojo'&&l.id===parts[1]));
+  if(!linked||!/^H-\d+$/.test(parts[2]))throw Error('Hypothesis must be from a linked dojo');
+  const snap=await tx.get(db().collection('explorationBaseItems').doc(id(parts[1])+'__'+parts[2]));
+  if(!snap.exists||snap.data().kind!=='hypothesis'||['retired','rejected'].includes(snap.data().status))throw Error('No active canonical dojo hypothesis');
+  return value;
+ }
+ throw Error('Unknown hypothesis reference');
+}
+async function addHypothesis(input){return mutate(input,async(s,ref,tx)=>{
+ const p=problem(s,input.problemId),h=input.hypothesis||{},hypothesisId=id(h.id);
+ const target=ref.collection('improvementHypotheses').doc(hypothesisId),snap=await tx.get(target);
+ if(snap.exists)throw Error('Hypothesis already exists');
+ const record={id:hypothesisId,problemId:p.id,claim:str(h.claim,2000),mechanism:str(h.mechanism,2000),prediction:str(h.prediction,2000),falsifier:str(h.falsifier,2000),sourceRefs:refs(h.sourceRefs),status:'proposed',sequence:++s.sequence,createdAt:now(),updatedAt:now()};
+ tx.set(target,record);return {hypothesis:record};
+});}
+async function changeHypothesis(input){return mutate(input,async(s,ref,tx)=>{
+ const target=ref.collection('improvementHypotheses').doc(id(input.hypothesisId)),snap=await tx.get(target);
+ if(!snap.exists)throw Error('Hypothesis not found');const h=snap.data();
+ if(!hypothesisStatuses.includes(input.status)||input.status==='proposed')throw Error('Invalid hypothesis status');
+ if(h.status==='retired')throw Error('Retired hypothesis is historical; create a new claim with provenance');
+ const evidenceIds=refs(input.attemptIds);
+ if(['supported','contradicted','inconclusive'].includes(input.status)&&!evidenceIds.length)throw Error('Hypothesis verdict requires finished attempts');
+ for(const a of evidenceIds){
+  const snap=await tx.get(ref.collection('improvementAttempts').doc(id(a)));
+  if(!snap.exists||snap.data().status!=='finished'||snap.data().hypothesisRef!=='local:'+h.id)throw Error('Attempt did not test this hypothesis');
+ }
+ const reason=str(input.reason,2000),seq=++s.sequence;
+ const result={...h,status:input.status,attemptIds:evidenceIds,reason,updatedAt:now()};
+ tx.set(target,result);tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'hypothesis_change',problemId:h.problemId,hypothesisId:h.id,before:h.status,after:result.status,attemptIds:evidenceIds,reason,createdAt:now()});
+ return {hypothesis:result};
+});}
+async function hypotheses(input){
+ const ref=db().collection('contexts').doc(id(input.contextId)),snap=await ref.get();if(!snap.exists)throw Error('Context not found');
+ let q=ref.collection('improvementHypotheses');if(input.problemId)q=q.where('problemId','==',id(input.problemId));
+ if(input.beforeSequence!==undefined){if(!Number.isInteger(input.beforeSequence)||input.beforeSequence<1)throw Error('Invalid cursor');q=q.where('sequence','<',input.beforeSequence);}
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),100),rows=(await q.orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
+ return {items:rows.slice(0,limit),nextBeforeSequence:rows.length>limit?rows[limit-1].sequence:null};
+}
+async function resume(input){
+ const ref=db().collection('contexts').doc(id(input.contextId)),snap=await ref.get();
+ if(!snap.exists)throw Error('Context not found');
+ const d=snap.data(),s=stateOf(d);
+ if(s.mode!=='active')return {contextId:snap.id,revision:d.revision,mode:s.mode,note:'Legacy Context is still canonical; shadow data is migration-only.'};
+ if(!s.activeProblemId)return {contextId:snap.id,revision:d.revision,mode:s.mode,activeProblemId:null,openProblems:s.problems.filter(p=>p.status!=='resolved').map(p=>({id:p.id,title:p.title,status:p.status})),note:'No current focus; explicitly select an unresolved section.'};
+ const path=pathOf(s,s.activeProblemId),section=problem(s,s.sectionProblemId),leaf=path.at(-1);
+ const descendants=s.problems.filter(p=>pathOf(s,p.id).some(n=>n.id===section.id));
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
+ const rows=(await ref.collection('improvementAttempts').where('sectionProblemId','==',section.id).orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
+ const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:a.result||a.expectedEffect||'',previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
+ const openCriteria=section.criteria.map(c=>({...c,resolved:section.status==='resolved'&&Boolean(section.resolution?.evidence?.some(e=>e.criterionId===c.id))}));
+ return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
+}
+module.exports={resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};

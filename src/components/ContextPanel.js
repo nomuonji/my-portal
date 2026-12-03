@@ -182,7 +182,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             <option value="active">active</option><option value="paused">paused</option><option value="archived">archived</option>
           </TextField>
         </>:<>
-          <ImprovementPanel key={detail?.id} context={detail} api={api} onChange={refreshImprovement} disabled={saving||loading}/>
+          <ImprovementPanel key={'improvement-'+detail?.id} context={detail} api={api} onChange={refreshImprovement} disabled={saving||loading}/>
           {detail?.improvement?.mode!=='active'&&<ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],

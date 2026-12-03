@@ -157,7 +157,7 @@ async function get(input={}) {
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
  const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
- return {context:serialize(snap),history:history.items,historyIncluded,
+ return {context:serialize(snap),...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {

@@ -30,7 +30,7 @@ test('problem lifecycle, repeated attempts, revision conflicts and projection',a
  await assert.rejects(s.changeProblem({...base(),problemId:'root',status:'resolved',reason:'child incomplete',evidence:[{criterionId:'quality',attemptId:'A1',refs:['x'],finding:'x'}]}),/finished effective attempt|Unresolved child/);
  await assert.rejects(s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'no proof'}),/requires evidence/);
  await s.finishAttempt({...base(),attemptId:'A2',outcome:'effective',result:'actual matched comparison',evidenceRefs:['test']});
- await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',attemptId:'A2',refs:['A2'],finding:'verified'}]});
+ await s.changeProblem({...base(),problemId:'voice',status:'resolved',focus:false,reason:'proof',evidence:[{criterionId:'quality',attemptId:'A2',refs:['test'],finding:'verified'}]});
  await s.changeProblem({...base(),problemId:'voice',status:'reopened',focus:true,reason:'new regression'});
  assert.equal(records.get('contexts/c').currentState,'legacy origin');assert.equal(records.get('contexts/c').nextActions,'legacy next');
  assert.equal((await s.get({contextId:'c'})).position.problemStatus,'reopened');
@@ -49,6 +49,7 @@ test('migration preserves exact source, does not fabricate closure or pre-regist
  const q=await s.get({contextId:'pilot'});assert.equal(q.position.problemOrigin,'Standalone works, Pack loses control');assert.equal(q.position.exit,'Matched comparison after edit');
  const check=await s.checkAction({contextId:'pilot',problemId:'1.1.(a)',operationKey:'remove input',conditions:'v5',targetCriterionIds:['legacy-exit'],relevance:'isolate input'});
  assert.equal(check.repeated,true);assert.equal(check.sameConditions,true);
+ const brief=await s.resume({contextId:'pilot'});assert.equal(brief.section.origin,'Standalone works, Pack loses control');assert.equal(brief.recentAttempts[0].outcome,'ineffective');assert.ok(brief.constraints.includes('Do not change gates'));
  await assert.rejects(s.checkAction({contextId:'pilot',problemId:'1.2',operationKey:'topic',conditions:'v5',targetCriterionIds:['legacy-exit'],relevance:'different topic'}),/not actionable/);
  await s.rollbackActivation({...pbase(),reason:'test rollback'});
  assert.equal((await s.get({contextId:'pilot'})).position,null);assert.equal(records.get('contexts/pilot').currentState,legacy);
@@ -64,4 +65,27 @@ test('canonical dojo link is read-only; stale source blocks migration activation
  await assert.rejects(s.link({...pbase(),problemId:'1.1',kind:'dojo',linkId:'missing',reason:'bad'}),/not found/);
  records.set('contexts/pilot',{...records.get('contexts/pilot'),currentState:record.currentState+'\nConcurrent change'});
  await assert.rejects(s.activate({...pbase(),reason:'stale',migrationEvidence:['x']}),/Legacy state changed/);
+});
+
+test('generic hypotheses and canonical human evidence are separate from problem resolution',async()=>{
+ records.set('contexts/h',{revision:1,currentState:'legacy',nextActions:''});
+ const hb=()=>({contextId:'h',expectedRevision:records.get('contexts/h').revision,confirm:true});
+ await s.addProblem({...hb(),problem:{...node('voice'),criteria:[{id:'quality',text:'Actual owner acceptance',requiresHuman:true}]}});
+ await s.changeProblem({...hb(),problemId:'voice',focus:true,status:'investigating',reason:'test'});
+ await s.link({...hb(),problemId:'voice',kind:'dojo',linkId:'dojo',reason:'canonical ratings'});
+ await s.activate({...hb(),reason:'verified',migrationEvidence:['test']});
+ await s.addHypothesis({...hb(),problemId:'voice',hypothesis:{id:'H1',claim:'Voice is lost at edit',mechanism:'Edit rewrite',prediction:'Edit off preserves voice',falsifier:'Same quality after edit'}});
+ await assert.rejects(s.changeHypothesis({...hb(),hypothesisId:'H1',status:'supported',reason:'guess'}),/requires finished attempts/);
+ const attempt={problemId:'voice',attemptId:'a1',operationKey:'edit contrast',conditions:'same model',action:'compare edit on/off',expectedEffect:'voice retained',targetCriterionIds:['quality'],relevance:'owner evaluates final drafts',hypothesisRef:'local:H1'};
+ await s.startAttempt({...hb(),...attempt});
+ await s.finishAttempt({...hb(),attemptId:'a1',outcome:'effective',result:'comparison successful',evidenceRefs:['dojo-trial:dojo:T-1','comparison']});
+ await s.changeHypothesis({...hb(),hypothesisId:'H1',status:'supported',attemptIds:['a1'],reason:'comparison evidence'});
+ const resolve=()=>s.changeProblem({...hb(),problemId:'voice',status:'resolved',focus:false,reason:'verified',evidence:[{criterionId:'quality',attemptId:'a1',refs:['dojo-trial:dojo:T-1'],finding:'owner accepted'}]});
+ await assert.rejects(resolve(),/No actual passing user rating/);
+ records.set('explorationBaseTrials/dojo__T-1',{baseId:'dojo',id:'T-1',status:'rated',verdict:'pass',userWords:'accepted',ratedAt:'2026-01-01',version:4});
+ await resolve();assert.equal((await s.resolutionCheck({contextId:'h',problemId:'voice'})).verified,true);
+ records.set('explorationBaseTrials/dojo__T-1',{baseId:'dojo',id:'T-1',status:'rated',verdict:'fail',userWords:'correction',ratedAt:'2026-01-02',version:4});
+ assert.equal((await s.resolutionCheck({contextId:'h',problemId:'voice'})).verified,false);
+ await s.changeProblem({...hb(),problemId:'voice',status:'reopened',focus:true,reason:'corrected rating'});
+ assert.equal((await s.get({contextId:'h'})).position.problemStatus,'reopened');
 });
