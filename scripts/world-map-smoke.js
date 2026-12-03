@@ -131,6 +131,11 @@ try {
     directoryUnavailable=false;
     const contexts=require('../functions/contextRegistry');
     const chatContext=require('../functions/chatContextRegistry');
+    documentReads.length=0;collectionReads.length=0;
+    const warmSkills=await chatContext.listSkills();
+    assert.equal(warmSkills.items.length,before.chatSkills.length);
+    assert.deepEqual(collectionReads,['chatSkills'],'warm Skill list reads registry exactly once');
+    assert.deepEqual(documentReads,[],'warm Skill list must not reopen the old migration transaction');
     assert.equal(chatContext.cleanSkill({id:'custom',title:'My Skill',body:'A'.repeat(70)}).id,'custom');
     const skill=await chatContext.getSkill({id:'human-web-voice'});
     assert.ok(skill.body.length>1000);
