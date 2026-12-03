@@ -160,3 +160,45 @@ test('merge/split preserves old criteria and does not falsely satisfy parent',as
  await assert.rejects(s.changeProblem({...b(),problemId:'old',status:'resolved',reason:'fake closure'}),/historical/);
  assert.equal((await g.plan({contextId:'split'})).candidates.some(p=>p.id==='old'),false);
 });
+
+test('federation includes unlinked dojo without a Context or copied H/R/T records',async()=>{
+ const g=require('../functions/improvementGraph'),catalog=require('../functions/improvementCatalog');
+ records.set('explorationBases/other',{id:'other',revision:4,method:{bodyRef:{versionNumber:6}}});
+ const before=records.size,r=await g.inventory({baseId:'other',kind:'hypotheses',limit:2});
+ assert.equal(r.sources[0].items[0].reference,'dojo-hypothesis:other:H-009');
+ await assert.rejects(g.inventory({contextId:'h',problemId:'voice',baseId:'other'}),/not linked/);
+ const c=catalog.project([{id:'h',title:'linked',status:'active',improvement:records.get('contexts/h').improvement}],[{id:'dojo',status:'active',outcome:{statement:'owner criterion'}},{id:'other',status:'active',outcome:{statement:'other criterion'}}]);
+ assert.equal(c.counts.activeDojo,2);assert.equal(c.counts.linkedActive,1);assert.equal(c.counts.adapterActive,1);
+ assert.equal(c.dojos[1].outcome.statement,'other criterion');assert.equal(records.size,before);
+});
+test('cross-context dependency blocks work, rejects inherited cycles, and guards regression atomically',async()=>{
+ const cross=require('../functions/improvementCrossGraph');
+ for(const id of ['cross-a','cross-b']){
+  records.set('contexts/'+id,{revision:1,currentState:'legacy',nextActions:''});
+  const b=()=>({contextId:id,expectedRevision:records.get('contexts/'+id).revision,confirm:true});
+  await s.addProblem({...b(),problem:node('root')});
+  await s.addProblem({...b(),problem:node('leaf','root')});
+  await s.changeProblem({...b(),problemId:'leaf',sectionProblemId:'root',focus:true,reason:'test'});
+  await s.activate({...b(),reason:'test',migrationEvidence:['test']});
+ }
+ const a=()=>({contextId:'cross-a',expectedRevision:records.get('contexts/cross-a').revision,confirm:true});
+ const b=()=>({contextId:'cross-b',expectedRevision:records.get('contexts/cross-b').revision,confirm:true});
+ const e=()=>({sourceContextId:'cross-a',sourceProblemId:'root',targetContextId:'cross-b',targetProblemId:'leaf',relation:'depends_on',reason:'actual prerequisite',confirm:true,expectedGraphRevision:0,expectedSourceRevision:a().expectedRevision,expectedTargetRevision:b().expectedRevision});
+ await cross.relation(e());
+ const plan=await require('../functions/improvementGraph').plan({contextId:'cross-a'});
+ assert.equal(plan.blockedCandidates.length,2);assert.equal(plan.prerequisites[0].contextId,'cross-b');
+ const attempt={problemId:'leaf',attemptId:'a1',operationKey:'measure',conditions:'fixed',action:'verify',expectedEffect:'evidence',targetCriterionIds:['quality'],localCriterionIds:['quality'],relevance:'root evidence'};
+ await assert.rejects(s.startAttempt({...a(),...attempt}),/cross-context prerequisite/);
+ await assert.rejects(cross.relation({...e(),sourceContextId:'cross-b',sourceProblemId:'leaf',targetContextId:'cross-a',targetProblemId:'leaf',expectedGraphRevision:1}),/cycle/);
+ assert.equal((await cross.get({})).revision,1);
+ await s.startAttempt({...b(),...attempt});await s.finishAttempt({...b(),attemptId:'a1',outcome:'effective',result:'verified',evidenceRefs:['proof']});
+ await s.changeProblem({...b(),problemId:'leaf',status:'resolved',focus:false,reason:'verified',evidence:[{criterionId:'quality',attemptId:'a1',refs:['proof'],finding:'verified'}]});
+ await s.startAttempt({...a(),...attempt});await s.finishAttempt({...a(),attemptId:'a1',outcome:'effective',result:'verified',evidenceRefs:['proof']});
+ await s.changeProblem({...a(),problemId:'leaf',status:'resolved',focus:false,reason:'verified',evidence:[{criterionId:'quality',attemptId:'a1',refs:['proof'],finding:'verified'}]});
+ await assert.rejects(s.changeProblem({...b(),problemId:'leaf',status:'reopened',reason:'regression'}),/reopen dependent first/);
+ assert.equal((await s.get({contextId:'cross-b'})).improvement.problems.find(p=>p.id==='leaf').status,'resolved');
+ await s.changeProblem({...a(),problemId:'leaf',status:'reopened',reason:'regression'});
+ await s.changeProblem({...b(),problemId:'leaf',status:'reopened',reason:'regression'});
+ await cross.relation({...e(),expectedGraphRevision:1,remove:true,reason:'prerequisite no longer applicable'});
+ assert.equal((await cross.get({})).edges.length,0);assert.equal((await cross.history({})).items.length,2);
+});

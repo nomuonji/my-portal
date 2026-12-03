@@ -22,7 +22,7 @@ function validateProblems(s){
  const hierarchy=s.problems.filter(p=>p.parentId).map(p=>[p.parentId,p.id]);
  const st=require('./improvementStore');
  for(const e of relations.filter(e=>e.relation==='depends_on'))if(st.pathOf(s,e.targetId).some(n=>n.id===e.sourceId))throw Error('Dependency on own descendant is redundant and would block its own work');
- acyclic([...hierarchy,...relations.filter(e=>e.relation==='depends_on').map(e=>[e.sourceId,e.targetId])],'Prerequisite');
+ acyclic([...hierarchy,...s.problems.flatMap(p=>(p.replacementIds||[]).map(k=>[p.id,k])),...relations.filter(e=>e.relation==='depends_on').flatMap(e=>s.problems.filter(p=>st.pathOf(s,p.id).some(n=>n.id===e.sourceId)).map(p=>[p.id,e.targetId]))],'Prerequisite');
  acyclic([...hierarchy.map(([a,b])=>[b,a]),...relations.filter(e=>e.relation==='contributes_to').map(e=>[e.sourceId,e.targetId])],'Contribution');
  acyclic([...relations.filter(e=>e.relation==='supersedes').map(e=>[e.sourceId,e.targetId]),...s.problems.flatMap(p=>(p.replacementIds||[]).map(k=>[k,p.id]))],'Supersession');
  for(const p of s.problems.filter(p=>p.status==='superseded')){
@@ -102,17 +102,19 @@ async function plan(input){
  if(ctx.revision!==brief.revision)throw Error('Context changed during planning; retry');
  if(s.mode!=='active'||!s.sectionProblemId)return {brief,candidates:[],note:'Select and activate a reviewed section first'};
  const section=st.problem(s,s.sectionProblemId),desc=s.problems.filter(p=>st.pathOf(s,p.id).some(n=>n.id===section.id));
- const blockers=new Map();
+ const blockers=new Map(),cross=require('./improvementCrossGraph'),crossSnapshot=await cross.read(ctx.contextId);
+ if(crossSnapshot.docs.has(ctx.contextId)&&crossSnapshot.docs.get(ctx.contextId).revision!==ctx.revision)throw Error('Context changed during planning; retry');
  const candidates=desc.filter(p=>!['resolved','parked','blocked','superseded'].includes(p.status)&&!st.pathOf(s,p.id).some(n=>['resolved','parked','blocked','superseded'].includes(n.status))).map(p=>{
-  const missing=unmetDependencies(s,p.id);
+  const missing=unmetDependencies(s,p.id),external=cross.missing(crossSnapshot,ctx.contextId,p.id);
   for(const m of missing)blockers.set(m.id,{id:m.id,title:m.title,status:m.status,requiredBy:p.id,insideSection:desc.some(x=>x.id===m.id)});
-  return {id:p.id,title:p.title,criteria:p.criteria,blockedBy:missing.map(n=>n.id),recentAttempts:brief.recentAttempts.filter(a=>a.problemId===p.id).map(a=>({id:a.id,outcome:a.outcome,operationKey:a.operationKey,conditions:a.conditions})),current:p.id===s.activeProblemId,nextAction:p.nextAction};
+  for(const m of external)blockers.set(m.contextId+':'+m.id,{...m,requiredBy:p.id,insideSection:false});
+  return {id:p.id,title:p.title,criteria:p.criteria,blockedBy:[...missing.map(n=>n.id),...external.map(n=>n.contextId+':'+n.id)],recentAttempts:brief.recentAttempts.filter(a=>a.problemId===p.id).map(a=>({id:a.id,outcome:a.outcome,operationKey:a.operationKey,conditions:a.conditions})),current:p.id===s.activeProblemId,nextAction:p.nextAction};
  });
  const ref=st.db().collection('contexts').doc(st.id(input.contextId));
  const hs=(await ref.collection('improvementHypotheses').orderBy('sequence','desc').limit(101).get()).docs.map(d=>d.data());
  const localHypotheses=hs.filter(h=>desc.some(p=>p.id===h.problemId));
  const last=await ref.get();if(last.data().revision!==ctx.revision)throw Error('Context changed during planning; retry');
- return {brief,candidates:candidates.filter(p=>!p.blockedBy.length),blockedCandidates:candidates.filter(p=>p.blockedBy.length),prerequisites:[...blockers.values()],localHypotheses:localHypotheses.slice(0,100),hypothesisHistoryIncomplete:hs.length>100,hypothesisRelations:s.hypothesisRelations||[],note:'No ranking of creative merit is automated. Select a discriminating test of competing explanations, compare failures and constraints. Do not move the parent contract merely to bypass a blocked action; explicitly review an external prerequisite. Linked dojo hypotheses and trials are read from their canonical tools.'};
+ return {brief,crossGraphRevision:crossSnapshot.data.revision,candidates:candidates.filter(p=>!p.blockedBy.length),blockedCandidates:candidates.filter(p=>p.blockedBy.length),prerequisites:[...blockers.values()],localHypotheses:localHypotheses.slice(0,100),hypothesisHistoryIncomplete:hs.length>100,hypothesisRelations:s.hypothesisRelations||[],note:'No ranking of creative merit is automated. Select a discriminating test of competing explanations, compare failures and constraints. Do not move the parent contract merely to bypass a blocked action; explicitly review an external prerequisite. Linked dojo hypotheses and trials are read from their canonical tools.'};
 }
 async function reviewLegacy(input){
  const st=require('./improvementStore');
@@ -128,9 +130,10 @@ async function reviewLegacy(input){
  });
 }
 async function inventory(input){
- const st=require('./improvementStore'),ctx=await st.get(input),s=ctx.improvement,p=st.problem(s,input.problemId||s.sectionProblemId);
- const path=st.pathOf(s,p.id);
- const links=[...new Set(path.flatMap(n=>(n.links||[]).filter(l=>l.kind==='dojo').map(l=>l.id)))];
+ const st=require('./improvementStore');
+ let ctx=null,p=null,links=[];
+ if(input.contextId){ctx=await st.get(input);const s=ctx.improvement;p=st.problem(s,input.problemId||s.sectionProblemId);links=[...new Set(st.pathOf(s,p.id).flatMap(n=>(n.links||[]).filter(l=>l.kind==='dojo').map(l=>l.id)))];if(input.baseId&&!links.includes(input.baseId))throw Error('Dojo is not linked to selected problem');}
+ else if(input.baseId)links=[st.id(input.baseId)];else throw Error('Specify contextId or baseId');
  const kind=input.kind||'hypotheses',limit=Math.min(Math.max(Number(input.limit)||20,1),100);
  const collection={hypotheses:'explorationBaseItems',runs:'explorationBaseRuns',trials:'explorationBaseTrials',relations:'explorationHypothesisEdges'}[kind];
  if(!collection)throw Error('Invalid inventory kind');
@@ -153,6 +156,6 @@ async function inventory(input){
   });
   result.push({baseId,revision:base.revision,release:base.method?.bodyRef||null,items,nextBeforeId:rows.length>limit?rows[limit-1].id:null});
  }
- return {contextId:ctx.contextId,problemId:p.id,kind,sources:result,note:'Live read-only federation of canonical dojo records. No H/T/R data copied or status translated to a generic verdict. Use canonical dojo write gates for these records; generic attempts and hypotheses remain separate for non-dojo research.'};
+ return {contextId:ctx?.contextId||null,problemId:p?.id||null,kind,sources:result,note:'Live read-only federation of canonical dojo records. No H/T/R data copied or status translated to a generic verdict. Use canonical dojo write gates for these records; generic attempts and hypotheses remain separate for non-dojo research.'};
 }
-module.exports={childSatisfied,types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy,inventory};
+module.exports={acyclic,childSatisfied,types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy,inventory};

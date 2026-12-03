@@ -172,6 +172,7 @@ async function save(input={}) {
    const snap=await tx.get(ref);
    const old=snap.exists?snap.data():{};
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
+   if(data.status==='archived'&&old.status!=='archived'&&old.improvement?.mode==='active'){const graph=await require('./improvementCrossGraph').load(tx,ref.id);if(graph.docs.has(ref.id))throw Error('Remove cross-context relations before archiving');}
    if(old.improvement?.mode==='active'&&(data.currentState!==old.currentState||data.nextActions!==old.nextActions))throw new Error('Structured improvement is canonical; use improvement tools for position changes');
    tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});

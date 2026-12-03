@@ -45,8 +45,9 @@ async function mutate(input,action){
   const snap=await tx.get(ref);if(!snap.exists)throw Error('Context not found');
   const d=snap.data();if(d.status==='archived')throw Error('Archived Context');
   if(d.revision!==input.expectedRevision)throw Error('Context revision conflict');
-  const s=JSON.parse(JSON.stringify(stateOf(d))), result=await action(s,ref,tx);
-  validate(s);tx.set(ref,{...d,improvement:s,revision:d.revision+1,updatedAt:now()});
+  const cross=require('./improvementCrossGraph'),snapshot=await cross.load(tx,contextId);
+  const s=JSON.parse(JSON.stringify(stateOf(d))),result=await action(s,ref,tx,snapshot);
+  validate(s);const next={...d,improvement:s,revision:d.revision+1,updatedAt:now()};cross.validateMutation(snapshot,contextId,next);tx.set(ref,next);
   return {contextId,revision:d.revision+1,improvement:s,...result};
  });
 }
@@ -145,14 +146,16 @@ async function checkAction(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId),snap=await ref.get();
  if(!snap.exists)throw Error('Context not found');
  const state=stateOf(snap.data()),link=checkRelevance(state,input);
+ const cross=require('./improvementCrossGraph'),crossSnapshot=await cross.read(contextId);await cross.assertAction(crossSnapshot,contextId,input.problemId);
+ if(crossSnapshot.docs.has(contextId)&&crossSnapshot.docs.get(contextId).revision!==snap.data().revision)throw Error('Context changed during check; retry');
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=await ref.collection('improvementAttemptKeys').doc(operationHash).get();
  const prior=pointer.exists?(await ref.collection('improvementAttempts').doc(pointer.data().attemptId).get()).data():null;
- return {contextId,revision:snap.data().revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
+ return {contextId,revision:snap.data().revision,crossGraphRevision:crossSnapshot.data.revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
 }
-async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
+async function startAttempt(input){return mutate(input,async(s,ref,tx,crossSnapshot)=>{
  const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
- const link=checkRelevance(s,input);
+ const link=checkRelevance(s,input);await require('./improvementCrossGraph').assertAction(crossSnapshot,ref.id,p.id);
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
  const attemptId=id(input.attemptId),attempt=ref.collection('improvementAttempts').doc(attemptId),existing=await tx.get(attempt);
