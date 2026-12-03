@@ -2,7 +2,7 @@
 const crypto=require('node:crypto');
 const {getDocumentDb}=require('./documentDb');
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
-const statuses=['open','investigating','validating','blocked','parked','resolved','reopened'];
+const statuses=['open','investigating','validating','blocked','parked','resolved','reopened','superseded'];
 const outcomes=['effective','partial','ineffective','inconclusive','abandoned'];
 const id=(v)=>{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.()-]{0,159}$/.test(v))throw Error('Invalid identifier');return v;};
 const str=(v,n=2000)=>{if(typeof v!=='string'||!v.trim()||v.length>n)throw Error('Required text or length invalid');return v.trim();};
@@ -18,8 +18,8 @@ function validate(s){
  require('./improvementGraph').validateProblems(s);
  if(!['shadow','active'].includes(s.mode)||s.problems.length>100)throw Error('Invalid problem state or capacity; split Context deliberately');
  if(new Set(s.problems.map(p=>p.id)).size!==s.problems.length)throw Error('Duplicate problem ID');
- for(const p of s.problems){pathOf(s,p.id);if(!statuses.includes(p.status))throw Error('Invalid status');if(p.status==='resolved'&&s.problems.some(x=>x.parentId===p.id&&x.status!=='resolved'))throw Error('Unresolved child');}
- if(s.activeProblemId&&pathOf(s,s.activeProblemId).some(p=>['resolved','parked','blocked'].includes(p.status)))throw Error('Active path cannot be resolved, parked or blocked');
+ for(const p of s.problems){pathOf(s,p.id);if(!statuses.includes(p.status))throw Error('Invalid status');if(p.status==='resolved'&&s.problems.some(x=>x.parentId===p.id&&!require('./improvementGraph').childSatisfied(s,x)))throw Error('Unresolved child');}
+ if(s.activeProblemId&&pathOf(s,s.activeProblemId).some(p=>['resolved','parked','blocked','superseded'].includes(p.status)))throw Error('Active path cannot be resolved, parked or blocked');
  if(s.activeProblemId&&(!s.sectionProblemId||!pathOf(s,s.activeProblemId).some(p=>p.id===s.sectionProblemId)))throw Error('Focus must be inside the research section');
  if(s.mode==='active'&&!s.problems.length)throw Error('No problems to activate');
  if(Buffer.byteLength(JSON.stringify(s))>250000)throw Error('Problem state capacity exceeded; split Context deliberately');
@@ -57,7 +57,7 @@ async function get(input){
 }
 async function addProblem(input){return mutate(input,async(s,ref,tx)=>{
  const p=makeProblem(input.problem||{});if(s.problems.some(x=>x.id===p.id))throw Error('Problem already exists');
- if(p.parentId&&pathOf(s,p.parentId).some(x=>x.status==='resolved'))throw Error('Reopen resolved parent before adding child');
+ if(p.parentId&&pathOf(s,p.parentId).some(x=>['resolved','superseded'].includes(x.status)))throw Error('Reopen resolved parent before adding child');
  s.problems.push(p);const seq=++s.sequence;tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_added',problemId:p.id,problem:p,createdAt:now()});return {problem:p};
 });}
 async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
@@ -65,6 +65,7 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
  const before={status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null};
  if(input.status!==undefined){
   if(!statuses.includes(input.status))throw Error('Invalid status');
+  if(input.status==='superseded'||p.status==='superseded')throw Error('Superseded problems are historical; use restructure and replacement lineage');
   if(p.status==='resolved'&&input.status!=='reopened')throw Error('Resolved problem must be explicitly reopened');
   if(input.status==='reopened'&&p.status!=='resolved')throw Error('Only resolved problem can reopen');
   if(input.status==='resolved'){
@@ -109,8 +110,8 @@ async function changeProblem(input){return mutate(input,async(s,ref,tx)=>{
   if(!problem(s,sectionId).criteria.length)throw Error('Section resolution criteria are not defined');
   s.activeProblemId=p.id;s.sectionProblemId=sectionId;
  }
- if(input.focus===false&&s.activeProblemId===p.id){s.activeProblemId=null;if(s.sectionProblemId===p.id&&['resolved','parked','blocked'].includes(p.status))s.sectionProblemId=null;}
- if(s.sectionProblemId===p.id&&['resolved','parked','blocked'].includes(p.status)&&!s.activeProblemId)s.sectionProblemId=null;
+ if(input.focus===false&&s.activeProblemId===p.id){s.activeProblemId=null;if(s.sectionProblemId===p.id&&['resolved','parked','blocked','superseded'].includes(p.status))s.sectionProblemId=null;}
+ if(s.sectionProblemId===p.id&&['resolved','parked','blocked','superseded'].includes(p.status)&&!s.activeProblemId)s.sectionProblemId=null;
  p.updatedAt=now();
  const seq=++s.sequence;
  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_change',problemId:p.id,before,after:{status:p.status,resolution:p.resolution,nextAction:p.nextAction,activeProblemId:s.activeProblemId,sectionProblemId:s.sectionProblemId||null},reason,createdAt:now()});
@@ -130,7 +131,7 @@ function checkRelevance(s,input){
  const p=problem(s,input.problemId);
  const path=pathOf(s,p.id);
  if(require('./improvementGraph').unmetDependencies(s,p.id).length)throw Error('Unresolved prerequisite; work on prerequisite instead');
- if(path.some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ if(path.some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
  const sectionProblemId=s.mode==='active'?s.sectionProblemId:(input.sectionProblemId||p.id);
  if(!sectionProblemId||!path.some(x=>x.id===sectionProblemId))throw Error('Operation is outside the active research section; explicitly review and move the section first');
  const section=problem(s,sectionProblemId);
@@ -150,7 +151,7 @@ async function checkAction(input){
  return {contextId,revision:snap.data().revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status!=='running',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
 }
 async function startAttempt(input){return mutate(input,async(s,ref,tx)=>{
- const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked'].includes(x.status)))throw Error('Problem is not actionable');
+ const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
  const link=checkRelevance(s,input);
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=ref.collection('improvementAttemptKeys').doc(operationHash),old=await tx.get(pointer);
@@ -344,7 +345,7 @@ async function resume(input){
  const descendants=s.problems.filter(p=>pathOf(s,p.id).some(n=>n.id===section.id));
  const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const rows=(await ref.collection('improvementAttempts').where('sectionProblemId','==',section.id).orderBy('sequence','desc').limit(limit+1).get()).docs.map(x=>x.data());
- const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:a.result||a.expectedEffect||'',previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
+ const recentAttempts=rows.slice(0,limit).map(a=>({id:a.id,problemId:a.problemId,operationKey:a.operationKey,conditions:a.conditions,status:a.status,outcome:a.outcome||null,result:(a.result||a.expectedEffect||'').slice(0,600),previousAttemptId:a.previousAttemptId||null,evidenceRefs:a.evidenceRefs||[],historical:a.historical===true}));
  const openCriteria=section.criteria.map(c=>({...c,resolved:section.status==='resolved'&&Boolean(section.resolution?.evidence?.some(e=>e.criterionId===c.id))}));
  return {contextId:snap.id,revision:d.revision,mode:s.mode,path:path.map(p=>({id:p.id,title:p.title,status:p.status})),section:{id:section.id,title:section.title,origin:section.origin,goal:section.goal,criteria:openCriteria,status:section.status},current:{id:leaf.id,title:leaf.title,origin:leaf.origin,nextAction:leaf.nextAction},constraints:[...(s.constraints||[]),...path.flatMap(p=>p.constraints||[])],contextDecisions:d.decisions||'',problemRelations:(s.problemRelations||[]).filter(e=>descendants.some(p=>p.id===e.sourceId||p.id===e.targetId)),subproblems:descendants.filter(p=>p.id!==section.id).map(p=>({id:p.id,parentId:p.parentId,title:p.title,status:p.status})),recentAttempts,historyIncomplete:rows.length>limit,historyBeforeSequence:rows.length>limit?rows[limit-1].sequence:null,links:path.flatMap(p=>p.links||[]),note:'Use this parent contract before choosing an action. Compare semantic equivalents in attempt history; exact-key checks alone do not establish novelty. Read canonical linked records as needed. Do not treat attempt completion as problem resolution.'};
 }

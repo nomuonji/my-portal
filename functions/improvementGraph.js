@@ -9,6 +9,11 @@ function acyclic(edges,label){
  function walk(k){if(visiting.has(k))throw Error(label+' cycle');if(done.has(k))return;visiting.add(k);for(const n of by.get(k)||[])walk(n);visiting.delete(k);done.add(k);}
  for(const k of by.keys())walk(k);
 }
+function childSatisfied(s,p,seen=new Set()){
+ if(p.status==='resolved')return true;
+ if(p.status!=='superseded'||!p.replacementIds?.length||seen.has(p.id))return false;
+ const next=new Set([...seen,p.id]);return p.replacementIds.every(k=>{const target=s.problems.find(x=>x.id===k);return target&&childSatisfied(s,target,next);});
+}
 function validateProblems(s){
  const ids=new Set(s.problems.map(p=>p.id)),relations=s.problemRelations||[];
  if(relations.length>300)throw Error('Problem relation capacity exceeded');
@@ -19,13 +24,17 @@ function validateProblems(s){
  for(const e of relations.filter(e=>e.relation==='depends_on'))if(st.pathOf(s,e.targetId).some(n=>n.id===e.sourceId))throw Error('Dependency on own descendant is redundant and would block its own work');
  acyclic([...hierarchy,...relations.filter(e=>e.relation==='depends_on').map(e=>[e.sourceId,e.targetId])],'Prerequisite');
  acyclic([...hierarchy.map(([a,b])=>[b,a]),...relations.filter(e=>e.relation==='contributes_to').map(e=>[e.sourceId,e.targetId])],'Contribution');
- acyclic(relations.filter(e=>e.relation==='supersedes').map(e=>[e.sourceId,e.targetId]),'Supersession');
+ acyclic([...relations.filter(e=>e.relation==='supersedes').map(e=>[e.sourceId,e.targetId]),...s.problems.flatMap(p=>(p.replacementIds||[]).map(k=>[k,p.id]))],'Supersession');
+ for(const p of s.problems.filter(p=>p.status==='superseded')){
+  if(!p.replacementIds?.length||p.replacementIds.some(k=>!ids.has(k)||k===p.id||st.problem(s,k).parentId!==p.parentId))throw Error('Invalid replacement lineage');
+  if(s.problems.some(n=>n.parentId===p.id&&!childSatisfied(s,n)))throw Error('Move unresolved children before superseding a branch');
+ }
  for(const p of s.problems.filter(p=>p.status==='resolved'))if(unmetDependencies(s,p.id).length)throw Error('Resolved problem has unresolved prerequisite; reopen first');
 }
 function unmetDependencies(s,id){
  const store=require('./improvementStore');
  const path=new Set(store.pathOf(s,id).map(p=>p.id));
- return (s.problemRelations||[]).filter(e=>e.relation==='depends_on'&&path.has(e.sourceId)).map(e=>store.problem(s,e.targetId)).filter(p=>p.status!=='resolved');
+ return (s.problemRelations||[]).filter(e=>e.relation==='depends_on'&&path.has(e.sourceId)).map(e=>store.problem(s,e.targetId)).filter(p=>!childSatisfied(s,p));
 }
 async function relation(input){
  const st=require('./improvementStore');
@@ -43,21 +52,34 @@ async function relation(input){
 async function restructure(input){
  const st=require('./improvementStore');
  return st.mutate(input,async(s,ref,tx)=>{
-  const changes=input.moves;if(!Array.isArray(changes)||!changes.length||changes.length>20)throw Error('Specify 1-20 explicit moves');
+  const changes=input.moves;const replacements=input.supersessions||[];
+ if(!Array.isArray(changes)||!Array.isArray(replacements)||changes.length+replacements.length<1||changes.length+replacements.length>20)throw Error('Specify 1-20 explicit moves or supersessions');
   const seen=new Set(),before=[],after=[];
   for(const m of changes){
    const p=st.problem(s,m.problemId),parent=m.parentId?st.problem(s,m.parentId):null;
    if(seen.has(p.id))throw Error('Duplicate move');seen.add(p.id);
-   if(p.status==='resolved'||st.pathOf(s,p.id).some(n=>n.status==='resolved')||(parent&&st.pathOf(s,parent.id).some(n=>n.status==='resolved')))throw Error('Reopen resolved branches before restructuring');
+   if(st.pathOf(s,p.id).some(n=>['resolved','superseded'].includes(n.status))||(parent&&st.pathOf(s,parent.id).some(n=>['resolved','superseded'].includes(n.status))))throw Error('Reopen resolved branches before restructuring');
    before.push({id:p.id,parentId:p.parentId,path:st.pathOf(s,p.id).map(n=>n.id)});
    after.push({id:p.id,parentId:parent?.id||null});
   }
   // Moving the active section itself would change the research contract's context.
   if(s.sectionProblemId&&before.some(m=>st.pathOf(s,s.sectionProblemId).some(n=>n.id===m.id)))throw Error('Move focus to a different reviewed section before restructuring its ancestors');
   for(const m of after){const p=st.problem(s,m.id);p.parentId=m.parentId;p.updatedAt=st.now();}
+  const superseded=[];
+  for(const m of replacements){
+   const p=st.problem(s,m.problemId),replacementIds=st.refs(m.replacementIds),evidenceRefs=st.refs(m.evidenceRefs);
+   if(!replacementIds.length||!evidenceRefs.length||['resolved','superseded'].includes(p.status))throw Error('Supersession requires unresolved source, replacement IDs and evidence');
+   if((s.sectionProblemId&&st.pathOf(s,s.sectionProblemId).some(n=>n.id===p.id))||(s.activeProblemId&&st.pathOf(s,s.activeProblemId).some(n=>n.id===p.id)))throw Error('Move current focus before superseding its branch');
+   if(st.pathOf(s,p.id).some(n=>['resolved','superseded'].includes(n.status)))throw Error('Reopen resolved branch before replacement');
+   const targets=replacementIds.map(k=>st.problem(s,k));
+   if(targets.some(n=>n.id===p.id||n.parentId!==p.parentId||!n.criteria.length||n.status==='superseded'))throw Error('Replacement must be a distinct sibling with explicit criteria');
+   const prior={status:p.status,replacementIds:p.replacementIds||[]};
+   p.status='superseded';p.replacementIds=replacementIds;p.updatedAt=st.now();
+   superseded.push({problemId:p.id,before:prior,after:{status:p.status,replacementIds},reason:st.str(m.reason,2000),evidenceRefs});
+  }
   const seq=++s.sequence;
-  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_restructure',problemId:s.sectionProblemId||after[0].id,before,after,reason:st.str(input.reason,2000),createdAt:st.now()});
-  return {moves:after};
+  tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'problem_restructure',problemId:s.sectionProblemId||after[0]?.id||superseded[0].problemId,before,after,superseded,reason:st.str(input.reason,2000),createdAt:st.now()});
+  return {moves:after,superseded};
  });
 }
 async function hypothesisRelation(input){
@@ -81,7 +103,7 @@ async function plan(input){
  if(s.mode!=='active'||!s.sectionProblemId)return {brief,candidates:[],note:'Select and activate a reviewed section first'};
  const section=st.problem(s,s.sectionProblemId),desc=s.problems.filter(p=>st.pathOf(s,p.id).some(n=>n.id===section.id));
  const blockers=new Map();
- const candidates=desc.filter(p=>!['resolved','parked','blocked'].includes(p.status)&&!st.pathOf(s,p.id).some(n=>['resolved','parked','blocked'].includes(n.status))).map(p=>{
+ const candidates=desc.filter(p=>!['resolved','parked','blocked','superseded'].includes(p.status)&&!st.pathOf(s,p.id).some(n=>['resolved','parked','blocked','superseded'].includes(n.status))).map(p=>{
   const missing=unmetDependencies(s,p.id);
   for(const m of missing)blockers.set(m.id,{id:m.id,title:m.title,status:m.status,requiredBy:p.id,insideSection:desc.some(x=>x.id===m.id)});
   return {id:p.id,title:p.title,criteria:p.criteria,blockedBy:missing.map(n=>n.id),recentAttempts:brief.recentAttempts.filter(a=>a.problemId===p.id).map(a=>({id:a.id,outcome:a.outcome,operationKey:a.operationKey,conditions:a.conditions})),current:p.id===s.activeProblemId,nextAction:p.nextAction};
@@ -133,4 +155,4 @@ async function inventory(input){
  }
  return {contextId:ctx.contextId,problemId:p.id,kind,sources:result,note:'Live read-only federation of canonical dojo records. No H/T/R data copied or status translated to a generic verdict. Use canonical dojo write gates for these records; generic attempts and hypotheses remain separate for non-dojo research.'};
 }
-module.exports={types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy,inventory};
+module.exports={childSatisfied,types,validateProblems,unmetDependencies,relation,restructure,hypothesisRelation,plan,reviewLegacy,inventory};

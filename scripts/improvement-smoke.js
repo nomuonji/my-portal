@@ -145,3 +145,18 @@ test('linked dojo inventory reads existing canonical records and does not create
  assert.equal(next.sources[0].items[0].statement,'original claim');assert.equal(next.sources[0].items.length,1);
  assert.equal((await s.hypotheses({contextId:'h'})).items.length,1);
 });
+
+test('merge/split preserves old criteria and does not falsely satisfy parent',async()=>{
+ const g=require('../functions/improvementGraph');
+ records.set('contexts/split',{revision:1,currentState:'legacy',nextActions:''});
+ const b=()=>({contextId:'split',expectedRevision:records.get('contexts/split').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('parent')});
+ for(const id of ['old','new1','new2'])await s.addProblem({...b(),problem:node(id,'parent')});
+ await s.changeProblem({...b(),problemId:'new1',sectionProblemId:'parent',focus:true,reason:'reviewed replacement'});
+ await s.activate({...b(),reason:'reviewed',migrationEvidence:['test']});
+ await g.restructure({...b(),moves:[],supersessions:[{problemId:'old',replacementIds:['new1','new2'],evidenceRefs:['review'],reason:'separate two causes'}],reason:'split old broad problem'});
+ const r=await s.get({contextId:'split'}),old=r.improvement.problems.find(p=>p.id==='old');
+ assert.equal(old.status,'superseded');assert.equal(old.criteria[0].id,'quality');assert.equal(g.childSatisfied(r.improvement,old),false);
+ await assert.rejects(s.changeProblem({...b(),problemId:'old',status:'resolved',reason:'fake closure'}),/historical/);
+ assert.equal((await g.plan({contextId:'split'})).candidates.some(p=>p.id==='old'),false);
+});

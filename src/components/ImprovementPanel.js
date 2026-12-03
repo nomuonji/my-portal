@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {Alert,Box,Button,Chip,Divider,MenuItem,Paper,Stack,TextField,Typography} from '@mui/material';
-const labels={open:'未解決',investigating:'調査中',validating:'検証中',blocked:'障害あり',parked:'保留',resolved:'解決済み',reopened:'再発'};
+const labels={open:'未解決',investigating:'調査中',validating:'検証中',blocked:'障害あり',parked:'保留',resolved:'解決済み',reopened:'再発',superseded:'置換済み（履歴）'};
 const outcomes={effective:'有効',partial:'部分的',ineffective:'効果なし',inconclusive:'未判定',abandoned:'中止'};
 const prose={whiteSpace:'pre-wrap',overflowWrap:'anywhere'};
 const blank={id:'',parentId:'',title:'',origin:'',goal:'',criteria:'',nextAction:''};
@@ -54,12 +54,13 @@ export default function ImprovementPanel({context,api,onChange,disabled=false}){
     <Typography variant="caption">解決条件・証拠</Typography>
     {p.criteria.length?p.criteria.map(c=><Box key={c.id}><Typography variant="body2" sx={prose}>{c.id} · {c.text}{c.requiresHuman?'（本人評価）':''}</Typography>{p.resolution?.evidence?.filter(e=>e.criterionId===c.id).map(e=><Typography key={e.attemptId} variant="caption" sx={prose}>{e.finding} / {e.attemptId}</Typography>)}</Box>):<Alert severity="warning">旧目次からの移行項目。終了条件は未定義のため解決扱いできません。</Alert>}
     {!p.criteria.length&&<><TextField size="small" multiline label="終了条件を定義（1行に1条件）" value={criteria} onChange={e=>setCriteria(e.target.value)}/><Button size="small" disabled={!criteria.trim()||!reason.trim()||busy||disabled} onClick={()=>mutate('improvement_criteria_define',{problemId:p.id,criteria:toCriteria(criteria),reason})}>終了条件を保存</Button></>}
+    {p.replacementIds?.length>0&&<Alert severity="info">置換先：{p.replacementIds.map(k=>problems.find(x=>x.id===k)?.title||k).join(' / ')}。置換先がすべて解決するまで、親の完了条件は満たしません。</Alert>}
     {p.links?.map(l=><Typography key={l.kind+':'+l.id} variant="caption" sx={prose}>参照：{l.kind} / {l.id}</Typography>)}
-    <TextField select size="small" label="状態" value={status} onChange={e=>setStatus(e.target.value)}>{Object.entries(labels).filter(([k])=>p.status==='resolved'?['resolved','reopened'].includes(k):!['resolved','reopened'].includes(k)||k===p.status).map(([k,l])=><MenuItem key={k} value={k}>{l}</MenuItem>)}</TextField>
+    <TextField select size="small" label="状態" value={status} onChange={e=>setStatus(e.target.value)}>{Object.entries(labels).filter(([k])=>p.status==='resolved'?['resolved','reopened'].includes(k):!['resolved','reopened','superseded'].includes(k)||k===p.status).map(([k,l])=><MenuItem key={k} value={k}>{l}</MenuItem>)}</TextField>
     <TextField size="small" multiline label="次の操作" value={nextAction} onChange={e=>setNextAction(e.target.value)}/>
     <TextField select size="small" label="作業の親セクション" value={parents.some(x=>x.id===section)?section:''} onChange={e=>setSection(e.target.value)}><MenuItem value="">選択</MenuItem>{parents.filter(x=>x.criteria.length).map(x=><MenuItem key={x.id} value={x.id}>{x.title}</MenuItem>)}</TextField>
     <TextField size="small" multiline label="変更・判断の理由" value={reason} onChange={e=>setReason(e.target.value)}/>
-    <Stack direction="row" flexWrap="wrap" gap={1}><Button disabled={busy||disabled||!reason.trim()} onClick={()=>mutate('improvement_problem_change',{problemId:p.id,...(status!==p.status?{status}:{}),nextAction,reason,...(['parked','blocked'].includes(status)&&data?.activeProblemId===p.id?{focus:false}:{})})}>状態を保存</Button><Button disabled={busy||disabled||!reason.trim()||!section} variant="outlined" onClick={()=>mutate('improvement_problem_change',{problemId:p.id,focus:true,sectionProblemId:section,reason})}>ここを現在地にする</Button></Stack>
+    <Stack direction="row" flexWrap="wrap" gap={1}><Button disabled={busy||disabled||!reason.trim()||p.status==='superseded'} onClick={()=>mutate('improvement_problem_change',{problemId:p.id,...(status!==p.status?{status}:{}),nextAction,reason,...(['parked','blocked'].includes(status)&&data?.activeProblemId===p.id?{focus:false}:{})})}>状態を保存</Button><Button disabled={busy||disabled||!reason.trim()||!section||p.status==='superseded'} variant="outlined" onClick={()=>mutate('improvement_problem_change',{problemId:p.id,focus:true,sectionProblemId:section,reason})}>ここを現在地にする</Button></Stack>
     <Typography variant="caption" color="text.secondary">解決済みへの変更は、終了条件ごとに有効な実験証拠が必要なため、改善APIで行います。</Typography>
     <Divider/><Typography variant="subtitle2" fontWeight={800}>課題間の関係・次の一手</Typography>
     {(data.problemRelations||[]).filter(e=>e.sourceId===p.id||e.targetId===p.id).map(e=><Typography key={e.id} variant="body2" sx={prose}>{problems.find(x=>x.id===e.sourceId)?.title} → {({depends_on:'前提',contributes_to:'寄与',supersedes:'継承'})[e.relation]} → {problems.find(x=>x.id===e.targetId)?.title}：{e.rationale}</Typography>)}
