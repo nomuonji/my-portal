@@ -33,19 +33,5 @@ run(process.execPath, ['scripts/turso-transaction-smoke.js']);
 // needs the shell to resolve npm.cmd from PATH.
 run('npm', ['run', 'build'], { shell: process.platform === 'win32' });
 
-// A one-time, production-only pointer reclassification. It fails closed on
-// unexpected versions or open runs and is idempotent across later builds.
-
-// One-shot source-preserving enrichment of old human-rated Buzz Trials.
-// Runs only in production, never in preview; idempotent until flag removal.
-
-// Explicit, one-time, production-only import authorized by the owner. No source deletion or cutover.
-if (process.env.CONTEXT === 'production' && process.env.CONSUMER_MODEL_SNAPSHOT_IMPORT === '2026-11-18') {
-  run(process.execPath, ['scripts/consumer-model-migration.js']);
-}
-
-// Owner correction (2026-11-30): move the three mistakenly registered prompts
-// only in production. The dedicated registry and archive marker commit atomically.
-if (process.env.CONTEXT === 'production') {
-  run(process.execPath, ['scripts/prompt-library-migration.js']);
-}
+// Completed one-time migrations are not part of the release pipeline.
+// Historical scripts remain available for explicitly authorized recovery.
