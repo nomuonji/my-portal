@@ -78,6 +78,8 @@ function field(s,k) {
 }
 // A conservative display parser: no inferred activePath. The original card stays canonical.
 function position(c) {
+  const structured=require('./improvementStore').position(c.improvement);
+  if(structured)return structured;
   const s = typeof c.currentState === 'string' ? c.currentState : '';
   const path = field(s,'activePath');
   const goal = field(s,'sectionGoal');

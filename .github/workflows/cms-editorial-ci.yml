@@ -34,6 +34,7 @@ jobs:
       - run: node --check functions/contextRegistryToolSchemas.js
       - run: node --check functions/chatContextToolSchemas.js
       - run: npm run test:world-home
+      - run: node --test scripts/improvement-smoke.js
       - run: node --test scripts/research-outline-smoke.js
       - run: CI=true npm test -- --watchAll=false --runInBand --testPathPattern=ResearchOutlinePanel.test.js
       - run: node --check functions/explorationBaseStore.js

@@ -1,0 +1,7 @@
+# Structured improvement core (migration stage 1)
+Work Item: C8egvl0ik7RuZqXXBdtb. Problem state is not task completion.
+- Context owns a versioned problem tree (origin, goal, criteria, evidence, status, focus); attempts and state transitions live in Context subcollections, not a new DB.
+- Shadow is default. Only explicit activation after migration checks changes position projection. Legacy text remains preserved; legacy position edits fail closed after activation. Existing dojo records remain canonical for evaluations, hypothesis and release contracts. References point to existing records rather than copy them.
+- Revision checks serialize writes with existing Context updates. Attempt IDs prevent accidental overwrite; normalized operation keys detect exact repeated operations, not semantic paraphrases. Retry reason is required; human or independent review is still necessary for semantic duplication.
+- No automatic resolution from attempt completion. All criteria need evidence references; human-gated criteria cannot be resolved until an authorized human-evaluation path is wired. References do not themselves establish factual correctness.
+- Next stages: pilot import with exact provenance and source revision, read-only UI and editing, rollback/cutover checks, authorized human evaluation bridge, dojo adapters, Guide/Dot and action-selection benchmark. Do not activate a production Context until these checks pass. No existing schedules or dojo gates change.
