@@ -74,6 +74,11 @@ function runProcessTurn(command, args, request, signal, timeoutMs) {
         reject(Error(failed)); return;
       }
       clearTimeout(killTimer);
+      // A worker must not detach an active descendant and report normal exit.
+      if (child.pid) {
+        try { process.kill(-child.pid, 0); stop('worker_descendant_still_running'); reject(Error(failed)); return; }
+        catch (e) { if (e.code !== 'ESRCH') { reject(Error('worker_shutdown_uncertain')); return; } }
+      }
       if (code !== 0 || sig) { reject(Error('worker_nonzero_exit')); return; }
       try { resolve(JSON.parse(out)); } catch { reject(Error('invalid_worker_receipt')); }
     });
