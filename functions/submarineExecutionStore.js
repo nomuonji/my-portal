@@ -53,17 +53,24 @@ function selectedStage(variant,scope){
 // and independent review. Older snapshots compile byte-for-byte as before.
 function consumerReference(variant,phase){
   const model=variant.snapshot?.consumerModel;
-  if(!model||!['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4'].includes(variant.snapshot?.researchCandidate?.referencePolicy)||
+  const requestedPolicy=variant.snapshot?.researchCandidate?.referencePolicy;
+  const policy=requestedPolicy==='creative_core_v5'?'creative_core_v3':requestedPolicy;
+  if(!model||!['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4'].includes(policy)||
      !phase||!['compose','invent','expression','edit','voice','transform'].includes(phase.stage)||
      phase.includesEntry||phase.ids.has('consumer-model-context')||phase.ids.has('baka-culture-content-engine'))
     return {model,policy:'full_frozen'};
+  // v5 is an isolated compose-only research ablation. The full model is
+  // retained in the immutable snapshot and all other stages use v3 behavior.
+  if(requestedPolicy==='creative_core_v5'&&phase.packId==='viral-post-pack'&&
+     variant.snapshot.packs?.[0]?.id==='viral-post-pack'&&phase.stage==='compose')
+    return {model:null,policy:requestedPolicy};
   const fields=['id','version','name','role','variables','objectives','evidencePolicy','antiPatterns'];
   const picked=Object.fromEntries(fields.filter(k=>Object.hasOwn(model,k)).map(k=>[k,model[k]]));
   const definition=model.definition;
   if(definition&&typeof definition==='object'&&!Array.isArray(definition)){
     picked.definition=Object.fromEntries(['model','notAssumed','targeting'].filter(k=>Object.hasOwn(definition,k)).map(k=>[k,definition[k]]));
   }else if(definition!==undefined)picked.definition=definition;
-  return {model:picked,policy:variant.snapshot.researchCandidate.referencePolicy};
+  return {model:picked,policy};
 }
 function inputMetrics(messages){
   return {inputHash:sha(messages),systemHash:sha(messages.system),userHash:sha(messages.user),
@@ -131,7 +138,7 @@ function stageSupportInstructions(variant,phase){
   const all=c.supportInstructions;
   const policy=c.researchCandidate?.referencePolicy;
   const isolatedStage=phase?.stage==='compose'||(policy==='creative_core_v4'&&phase?.stage==='voice');
-  if(!['creative_core_v2','creative_core_v3','creative_core_v4'].includes(policy)||
+  if(!['creative_core_v2','creative_core_v3','creative_core_v4','creative_core_v5'].includes(policy)||
      phase?.packId!=='viral-post-pack'||!isolatedStage||phase.includesEntry||
      phase.ids.has('consumer-model-context')||phase.ids.has('baka-culture-content-engine'))
     return {active:all,deferred:[]};
@@ -158,7 +165,7 @@ function hostInstructions(variant,phase){
 // inferred labels, caller-chosen vocabulary or an unapproved replacement.
 // New research snapshots only. Preserve historical input identity.
 function voiceTaskMaterial(variant,phase){
-  if(!['creative_core_v3','creative_core_v4'].includes(variant.snapshot?.researchCandidate?.referencePolicy)||
+  if(!['creative_core_v3','creative_core_v4','creative_core_v5'].includes(variant.snapshot?.researchCandidate?.referencePolicy)||
      phase?.packId!=='viral-post-pack'||phase?.stage!=='voice'||phase.includesEntry)
     return [];
   const skill=phase.members.find(m=>m.skillId==='human-web-voice');
@@ -282,7 +289,8 @@ function createStore(options = {}) {
     const candidate=request.researchCandidate;
     if(candidate!==undefined&&(!candidate||typeof candidate!=='object'||Array.isArray(candidate)||Object.keys(candidate).some(k=>!['skillVersions','referencePolicy'].includes(k))||!Array.isArray(candidate.skillVersions)||candidate.skillVersions.length>12))throw Error('Explicit research candidate skillVersions array required');
     const referencePolicy=candidate===undefined?undefined:(candidate.referencePolicy??(rootId==='viral-post-pack'?(request.versionNumber>=5?'creative_core_v3':'creative_core_v2'):'creative_core_v1'));
-    if(referencePolicy!==undefined&&!['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4','full_frozen'].includes(referencePolicy))throw Error('Unknown research consumer reference policy');
+    if(referencePolicy!==undefined&&!['creative_core_v1','creative_core_v2','creative_core_v3','creative_core_v4','creative_core_v5','full_frozen'].includes(referencePolicy))throw Error('Unknown research consumer reference policy');
+    if(referencePolicy==='creative_core_v5'&&rootId!=='viral-post-pack')throw Error('v5 requires viral-post research');
     const overrides=new Map();
     for(const row of candidate?.skillVersions||[]){
       if(!row||Object.keys(row).some(k=>!['skillId','versionNumber'].includes(k)))throw Error('Invalid research Skill override');
@@ -433,12 +441,12 @@ function createStore(options = {}) {
     if(c.referencePolicy!==undefined){
       if(Object.keys(c).some(k=>!['baselineVersionId','referencePolicy'].includes(k)))
         throw Error('Reference policy comparison cannot change a Skill');
-      if(c.referencePolicy!=='creative_core_v4'||baseline.snapshot.researchCandidate?.referencePolicy!=='creative_core_v3'||baseline.snapshot.packs?.[0]?.id!=='viral-post-pack')
-        throw Error('Only frozen viral-post research v3 to v4 policy comparison is supported');
+      if(!['creative_core_v4','creative_core_v5'].includes(c.referencePolicy)||baseline.snapshot.researchCandidate?.referencePolicy!=='creative_core_v3'||baseline.snapshot.packs?.[0]?.id!=='viral-post-pack')
+        throw Error('Only frozen viral-post research v3 to v4 or v5 policy comparison is supported');
       const snapshot=JSON.parse(JSON.stringify(baseline.snapshot));
       snapshot.researchCandidate.referencePolicy=c.referencePolicy;
       snapshot.comparison={baselineVersionId:baseline.id,baselineFingerprint:baseline.fingerprint,
-        from:'creative_core_v3',to:'creative_core_v4',operation:'reference_policy',contextPolicy:'baseline_bodies_resources_and_examples_frozen'};
+        from:'creative_core_v3',to:c.referencePolicy,operation:'reference_policy',contextPolicy:'baseline_bodies_resources_and_examples_frozen'};
       return {body:baseline.body,modules:baseline.modules.map(m=>({...m})),snapshot};
     }
     if(baseline.snapshot.comparison)throw Error('Comparison requires an exact Pack baseline of the same ship and dojo');
