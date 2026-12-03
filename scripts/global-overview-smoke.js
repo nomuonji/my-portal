@@ -47,7 +47,7 @@ test('brief is bounded but never drops explicitly recorded current positions',()
 });
 test('Web and MCP share the existing authenticated read route and retain navigation',()=>{
   const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-  assert.match(read('netlify/functions/mcp.mts'),/detail === "overview" \? await worldMap.getOverview\(\{limitPerGroup:4\}\)/);
+  assert.match(read('netlify/functions/mcp.mts'),/args\?\.detail === "overview"\) return structured\(await worldMap\.getOverview\(\{limitPerGroup:4\}\)\)/);
   assert.match(read('netlify/functions/agent-ideas-api.mts'),/get\("detail"\) === "overview" \? await worldMap.getOverview\(\)/);
   assert.match(read('functions/worldMapToolSchemas.js'),/'bootstrap', 'compact', 'full', 'overview'/);
   assert.match(read('src/App.js'),/Route path="\/imakoko" element=\{<GlobalOverview \/>\}/);
