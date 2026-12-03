@@ -13,6 +13,49 @@ const text = (v, n) => {
   return s.length > n ? s.slice(0,n-1)+'…' : s;
 };
 const date = v => typeof v === 'string' ? v : null;
+const {ROOTS,buildPurposeTree,treeText}=require('../src/components/purposeTree');
+const HIERARCHY_ID='global-purpose-hierarchy';
+function excludedContext(c){
+  return c.id===HIERARCHY_ID||c.id==='dot-chige-secretary'||(c.domains||[]).some(d=>d==='private-agent-context'||d==='chige-secretary');
+}
+// Hierarchy configuration owns placement only, never progress, status or evaluation.
+function validateHierarchy(value){
+  if(!value||value.schemaVersion!==1||!Array.isArray(value.roots)||value.roots.length!==4)throw Error('schemaVersion/roots');
+  if(!Number.isInteger(value.reviewAgeDays)||value.reviewAgeDays<1||value.reviewAgeDays>365)throw Error('reviewAgeDays');
+  const required=new Map([['purpose','human'],['income','human'],['life','human'],['agent','agent']]);
+  const seenIds=new Set();let nodes=0;
+  const str=(s,max)=>typeof s==='string'&&s.trim().length>0&&s.length<=max&&!/[\r\n]/.test(s);
+  function branch(n,depth){
+    if(!n||typeof n!=='object'||depth>8||++nodes>160||!str(n.title,140)||Object.keys(n).some(k=>!['title','goal','note','ids','children','dynamicPath'].includes(k)))throw Error('branch');
+    for(const k of ['goal','note'])if(n[k]!==undefined&&!str(n[k],300))throw Error(k);
+    if(n.dynamicPath!==undefined&&typeof n.dynamicPath!=='boolean')throw Error('dynamicPath');
+    if(n.ids!==undefined){
+      if(!Array.isArray(n.ids)||n.ids.length>30)throw Error('ids');
+      for(const id of n.ids){if(!str(id,160)||seenIds.has(id)||id===HIERARCHY_ID||id==='dot-chige-secretary')throw Error('invalid/duplicate source id');seenIds.add(id);}
+    }
+    if(n.children!==undefined){if(!Array.isArray(n.children))throw Error('children');n.children.forEach(x=>branch(x,depth+1));}
+  }
+  for(const r of value.roots){
+    if(!r||!required.has(r.id)||r.layer!==required.get(r.id)||!str(r.title,140)||!Array.isArray(r.branches)||Object.keys(r).some(k=>!['id','layer','title','branches'].includes(k)))throw Error('root');
+    required.delete(r.id);r.branches.forEach(n=>branch(n,1));
+  }
+  return value;
+}
+function resolveHierarchy(contexts){
+  const config=contexts.find(c=>c.id===HIERARCHY_ID&&c.status!=='archived');
+  try{
+    if(!config)throw Error('正本なし');
+    const v=validateHierarchy(JSON.parse(config.currentState));
+    return {source:'context',id:HIERARCHY_ID,revision:config.revision??null,updatedAt:date(config.updatedAt),reviewAgeDays:v.reviewAgeDays,roots:v.roots};
+  }catch(e){return {source:'fallback',id:HIERARCHY_ID,revision:null,reviewAgeDays:14,roots:ROOTS,warning:'目的階層の正本を使用できないため予備定義を表示（'+String(e.message).slice(0,100)+'）'};}
+}
+function recordFreshness(updatedAt,generatedAt,threshold){
+  const a=Date.parse(updatedAt||''),b=Date.parse(generatedAt||'');
+  if(!Number.isFinite(a)||!Number.isFinite(b))return {state:'unknown',date:null,ageDays:null};
+  const ageDays=Math.floor((b-a)/86400000);
+  const day=new Date(a+9*3600000).toISOString().slice(0,10);
+  return {state:ageDays<0?'future':ageDays>=threshold?'review':'recorded',date:day,ageDays};
+}
 function classifyContext(c) {
   const id = c.id || '';
   const s = [id,c.title,...(c.domains||[]),...(c.projectIds||[])].join(' ').toLowerCase();
@@ -77,15 +120,25 @@ function dojoRow(c) {
       recentPassRate:loop.recentPassRate??null,currentRated:loop.currentRated??null,currentPassRate:loop.currentPassRate??null,awaiting:loop.awaiting??null},
     openRunId:c.openRunId||null};
 }
-function projectOverview(contexts,dojos,{coverage={},warnings=[],generatedAt=new Date().toISOString()}={}) {
-  const rows=[...contexts.filter(c=>c.status!=='archived').map(contextRow),...dojos.filter(c=>c.status!=='closed').map(dojoRow)];
+function projectOverview(contexts,dojos,{coverage={},warnings=[],generatedAt=new Date().toISOString(),requireCanonical=false}={}) {
+  const hierarchy=resolveHierarchy(contexts);
+  const rows=[...contexts.filter(c=>c.status!=='archived'&&!excludedContext(c)).map(contextRow),...dojos.filter(c=>c.status!=='closed').map(dojoRow)].map(r=>({...r,freshness:recordFreshness(r.updatedAt,generatedAt,hierarchy.reviewAgeDays)}));
+  const freshness={reviewAgeDays:hierarchy.reviewAgeDays,review:rows.filter(r=>r.freshness.state==='review').length,unknown:rows.filter(r=>['unknown','future'].includes(r.freshness.state)).length};
+  // Keep missing mounts visible as a diagnostic rather than silently discarding the source.
+  if(requireCanonical){
+    const bindings=hierarchy.roots.flatMap(r=>r.branches.flatMap(function walk(n){return [...(n.ids||[]),...(n.children||[]).flatMap(walk)];}));
+    const available=new Set(rows.map(r=>r.id));
+    const missing=bindings.filter(id=>!available.has(id));
+    if(hierarchy.warning)warnings=[...warnings,hierarchy.warning];
+    if(missing.length&&coverage.contexts==='loaded'&&coverage.dojos==='loaded')warnings=[...warnings,'目的階層の参照先 '+missing.length+'件が未取得・対象外: '+missing.join(', ')];
+    coverage={...coverage,hierarchy:hierarchy.source==='context'?'loaded':'fallback'};
+  }
   rows.sort((a,b)=>Number(b.explicit)-Number(a.explicit)||Number(a.status==='paused')-Number(b.status==='paused')||String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))||a.id.localeCompare(b.id));
-  return {schemaVersion:1,view:'overview',generatedAt,coverage,warnings,
+  return {schemaVersion:1,view:'overview',generatedAt,coverage,warnings,hierarchy,freshness,
     note:'正本からの短縮投影。分類は暫定。現在地未記録・古い記録は稼働を意味しない。…は省略。詳細・終了条件は正本で確認。',
     groups:GROUPS.map(g=>({...g,items:rows.filter(r=>r.group===g.id)})),
     counts:{contexts:rows.filter(r=>r.kind==='context').length,dojos:rows.filter(r=>r.kind==='dojo').length,explicit:rows.filter(r=>r.explicit).length}};
 }
-const {buildPurposeTree,treeText}=require('../src/components/purposeTree');
 function projectTree(overview){
   const tree=buildPurposeTree(overview);
   return {tree,treeText:treeText(tree,overview.generatedAt,overview)};
@@ -96,21 +149,23 @@ async function getOverview({limitPerGroup=null,includeTree=false,includeTreeText
   const results=[c,d];
   const overview = projectOverview(c.status==='fulfilled'?c.value.items||[]:[],d.status==='fulfilled'?d.value.items||[]:[],{
     coverage:Object.fromEntries(results.map((r,i)=>[names[i],r.status==='fulfilled'?'loaded':'unavailable'])),
-    warnings:results.flatMap((r,i)=>r.status==='rejected'?[names[i]+' の正本を取得できませんでした']:[]),
+    warnings:results.flatMap((r,i)=>r.status==='rejected'?[names[i]+' の正本を取得できませんでした']:[]),requireCanonical:true,
   });
   const result=limitPerGroup ? compactOverview(overview,limitPerGroup) : overview;
+  const {roots:internalRoots,...publicHierarchy}=overview.hierarchy;
+  const publicResult={...result,hierarchy:publicHierarchy};
   if(includeTree||includeTreeText){
     const projection=projectTree(overview); // always use all records, not the compact sample
-    return {...result,treeText:projection.treeText,...(includeTree?{purposeTree:projection.tree}:{})};
+    return {...publicResult,treeText:projection.treeText,...(includeTree?{purposeTree:projection.tree}:{})};
   }
-  return result;
+  return publicResult;
 }
 function compactOverview(overview,limit=4) {
   return {...overview, note:overview.note+' 各領域は明示現在地と最新記録を優先。残りはContext/道場索引から取得。', groups:overview.groups.map(g=>({...g,total:g.items.length,items:g.items.filter((r,i)=>i<limit||r.explicit)}))};
 }
 async function getTree(){
   const full=await getOverview({includeTreeText:true});
-  const {generatedAt,coverage,warnings,counts,treeText}=full;
-  return {schemaVersion:1,view:'tree',generatedAt,coverage,warnings,counts,treeText};
+  const {generatedAt,coverage,warnings,counts,hierarchy,freshness,treeText}=full;
+  return {schemaVersion:1,view:'tree',generatedAt,coverage,warnings,counts,hierarchy,freshness,treeText};
 }
-module.exports={projectOverview,getOverview,getTree,projectTree,position,compactOverview};
+module.exports={projectOverview,getOverview,getTree,projectTree,position,compactOverview,validateHierarchy,resolveHierarchy,recordFreshness,excludedContext};
