@@ -58,6 +58,7 @@ const DETAIL = {
 };
 
 const AWAITING = { items: [] };
+const STRUCTURED={id:'test-context',title:'探索能力の改善',mode:'active',problemCount:1,position:{current:'判断の精度'}};
 let posted;
 beforeEach(() => {
   posted = null;
@@ -78,7 +79,7 @@ test('lists bases with a one-line status and progress', async () => {
   const kw = screen.getByRole('button', { name: /お宝KW探索.*書く語を2〜3本/ });
   expect(job).toBeInTheDocument();
   expect(kw).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '改善システム｜スキル錬成道場' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '改善システム' })).toBeInTheDocument();
   expect(within(job).getByText(/discover-curation/)).toHaveTextContent('v1');
   expect(within(kw).getByText('3 回続けて進展がありません。進め方の見直しが必要です')).toBeInTheDocument();
   expect(within(job).getByText(/最後の実行は/)).toBeInTheDocument();
@@ -156,8 +157,8 @@ test('a skill target shows which version execution uses and flags a newer unrele
   renderAt('id=job-base');
   fireEvent.click(await screen.findByRole('tab', { name: 'スキル本文' }));
   expect(screen.getAllByText(/Discover 選書/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/v3 がこの道場の外で作られています/)).toBeInTheDocument();
-  expect(screen.getByText(/道場を通っていない v3 があります/)).toBeInTheDocument();
+  expect(screen.getByText(/v3 がこの検証経路の外で作られています/)).toBeInTheDocument();
+  expect(screen.getByText(/検証を経ていない v3 があります/)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: '手順' })).toBeInTheDocument();
 });
 
@@ -222,4 +223,12 @@ test('a product sample shows its picture and a clear button to the product page'
   expect(await screen.findByAltText('卓上真空成形機 の画像')).toHaveAttribute('src', 'https://thumbnail.image.rakuten.co.jp/formbox.jpg');
   expect(screen.getByRole('link', { name: '商品ページを開く（item.rakuten.co.jp）' })).toHaveAttribute('href', 'https://item.rakuten.co.jp/ayard/mayku_formbox/');
   AWAITING.items = [];
+});
+
+test('linked research appears under its problem, not again as an independent list item',async()=>{
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:()=>Promise.resolve(String(url).includes('improvement_catalog')?{...LIST,structured:[STRUCTURED]}:String(url).includes('exploration_awaiting_trials')?AWAITING:DETAIL)}));
+ renderAt('');const parent=await screen.findByRole('button',{name:/探索能力の改善.*判断の精度/});expect(parent).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'仕事DB探索'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:/仕事DB探索.*discover-curation/})).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:/お宝KW探索.*書く語を2〜3本/})).toBeInTheDocument();
 });

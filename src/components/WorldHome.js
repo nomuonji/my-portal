@@ -73,7 +73,7 @@ const LAUNCH = [
   { to: '/thinking', label: '思考テーマ', note: '長期テーマとContext', icon: <ThinkingIcon /> },
   { to: '/taste', label: '好みの記録', note: '好き嫌いと訂正の履歴', icon: <TasteIcon /> },
   { to: '/dashboard', label: 'Agent HQ', note: '実行キューと定期ジョブ', icon: <HqIcon /> },
-  { to: '/self-improvement', label: '自律自己改善', note: '研究成果・比較実証・制作物を見る', icon: <ThinkingIcon /> },
+  { to: '/self-improvement', label: '改善システム', note: '課題・実験・評価・研究成果', icon: <ThinkingIcon /> },
   { to: '/meta', label: 'プロジェクト提案', note: '戦略・次の一手', icon: <SparkIcon /> },
 ];
 function greeting() {
@@ -430,7 +430,7 @@ export default function WorldHome() {
                 <Chip size="small" color="success" variant="outlined" label={`${pack.skillType==='intelligence'?'Intelligence Pack':'Skill Pack'} v${pack.currentVersionNumber||1}`} />
               </Stack>
               <Box sx={{mt:1.6,pl:{xs:1,md:2},borderLeft:'3px solid',borderColor:'primary.light'}}>
-                <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:.45}}>{pack.entrySkillId?'実行入口（既存Skillと道場承認版）':'専門知性の構成要素'}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:.45}}>{pack.entrySkillId?'実行入口（既存Skillと承認版）':'専門知性の構成要素'}</Typography>
                 {pack.entrySkillId&&<Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
                   <Typography variant="subtitle2" sx={{fontFamily:fonts.mono,overflowWrap:'anywhere'}}>{pack.entrySkillId}</Typography>
                   <Button size="small" onClick={()=>openSkill((data.chatSkills||[]).find(x=>x.id===pack.entrySkillId)||{id:pack.entrySkillId,title:pack.entrySkillId})}>Skill本文を開く</Button>
@@ -458,8 +458,8 @@ export default function WorldHome() {
                   <Typography variant="caption" color="text.secondary">MCCもIntelligence型Skill Packとして参照します。関連Packは独立した版を持ちます。</Typography>
                 </Paper>
                 <Paper variant="outlined" sx={{p:1.25,flex:1,borderRadius:1.5}}>
-                  <Typography fontWeight={850} fontSize={13}>錬成道場（評価と改善）</Typography>
-                  <Typography sx={{fontFamily:fonts.mono,fontSize:12.5,mt:.45,overflowWrap:'anywhere'}}>{pack.dojoBaseId}</Typography>
+                  <Typography fontWeight={850} fontSize={13}>改善研究・評価</Typography>
+                  <Button component={RouterLink} to={'/self-improvement?id='+encodeURIComponent(pack.dojoBaseId)} size="small">実験・評価・承認版を開く</Button>
                   <Typography variant="caption" color="text.secondary">既存の仮説・評価・リリース版を引き継いでいます。</Typography>
                 </Paper>
               </Stack>
@@ -550,7 +550,7 @@ export default function WorldHome() {
               <Typography variant="caption" color="text.secondary">{component.summary}</Typography>
             </Paper>
           ))}
-          <Typography variant="caption" color="text.secondary">これは判断モデルであり、Skillの工程や道場の評価履歴を所有しません。</Typography>
+          <Typography variant="caption" color="text.secondary">これは判断モデルであり、Skillの工程や改善研究の評価履歴を所有しません。</Typography>
         </DialogContent>
         <DialogActions><Button onClick={()=>setIntelligenceDetail(null)}>閉じる</Button></DialogActions>
       </Dialog>
@@ -591,7 +591,7 @@ export default function WorldHome() {
                   <Typography sx={{fontWeight:800,fontSize:13.5}}>関連Skill・用途条件</Typography>
                   <Typography variant="caption" color="text.secondary" sx={{display:'block',my:0.75}}>
                     {relationPolicy.source==='my_portal_db' ? 'My Portal DBで管理' : '旧コード定義（DBへ未移行）'}
-                    {' · '}関係定義 v{relationPolicy.revision}。関連Skillの本文は実行時に道場承認済み最新版を取得します。
+                    {' · '}関係定義 v{relationPolicy.revision}。関連Skillの本文は実行時に承認済み最新版を取得します。
                     変更は本文の改訂とは独立して記録され、変更時は事例ベンチマークが必要です。
                   </Typography>
                   <TextField fullWidth multiline minRows={4} maxRows={12} label="関係定義（JSON）"

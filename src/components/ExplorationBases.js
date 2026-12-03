@@ -8,8 +8,9 @@ import { ArrowBack, OpenInNew, Refresh } from '@mui/icons-material';
 import { marked } from 'marked';
 import { auth } from '../firebase';
 import { toText } from './jobOpportunityView';
+import ImprovementPanel from './ImprovementPanel';
 
-// スキル錬成道場 (exploration bases). Each one trains a DB skill or pack. Status and anything waiting for the user stay on top; the rest of the base is split into
+// 改善研究 (exploration bases). Each one trains a DB skill or pack. Status and anything waiting for the user stay on top; the rest of the base is split into
 // tabs (goal, timeline, guesses, constraints, method) so each part is read on its own.
 
 const V = {
@@ -36,7 +37,7 @@ const SOURCE_STAGE = {
 const OWNER = { user: 'あなたが決めたこと', environment: '道具やデータの限界', agent: 'エージェントの進め方' };
 const VERDICT = { supported: '当たり', contradicted: '外れ', inconclusive: '判定できず' };
 const EVENT_LABEL = {
-  base_created: '道場を作成', base_described: '名前・説明を変更', outcome_set: 'ゴールを変更',
+  base_created: '研究課題を作成', base_described: '名前・説明を変更', outcome_set: 'ゴールを変更',
   outcome_proposed: 'ゴールの変更を提案', method_version_set: 'スキルの版を更新', hypothesis_created: '見立てを追加',
   hypothesis_updated: '見立てを更新', source_created: '情報源を追加', source_updated: '情報源を更新',
   hypothesis_stage: '見立ての検証度が変化', source_stage: '情報源の検証度が変化', hypothesis_status: '見立てを棄却・引退', source_status: '情報源を外す',
@@ -58,6 +59,8 @@ async function api(path = '', body = null) {
   if (!response.ok) throw new Error(data.error || '通信に失敗しました (' + response.status + ')');
   return data;
 }
+
+const contextApi=(path,options)=>api(path,options?.body?JSON.parse(options.body):null);
 
 function shortDate(value) {
   if (!value) return '';
@@ -740,9 +743,9 @@ function SkillEvidenceGraph({ baseId }) {
           )}
           {!!graph.stewardship?.downstreamMetaLearning&&(
             <Box sx={{border:'1px solid',borderColor:'divider',borderRadius:2,p:1.5,mb:2}}>
-              <Typography sx={{fontWeight:900,fontSize:13.5}}>研究メタSkillの各道場への適用</Typography>
+              <Typography sx={{fontWeight:900,fontSize:13.5}}>研究メタSkillの各研究への適用</Typography>
               {graph.stewardship.downstreamMetaLearning.bases.map(b=><Typography key={b.baseId} sx={{fontSize:12,mt:.5}}>{b.title}：{b.uses.length?b.uses.map(u=>'v'+u.version+' / '+u.rated+'件評価').join('、'):'適用結果未記録'}</Typography>)}
-              <Typography sx={{fontSize:11.5,color:V.muted}}>道場間の観測値。合否を合算せず、対照検証で研究手法を改善します。</Typography>
+              <Typography sx={{fontSize:11.5,color:V.muted}}>研究間の観測値。合否を合算せず、対照検証で研究手法を改善します。</Typography>
             </Box>
           )}
           {!!graph.stewardship?.pruning&&(
@@ -849,7 +852,7 @@ function SkillEvidenceGraph({ baseId }) {
               <Box sx={{...boxStyle,background:'#FFF6DD',borderColor:'#E9CA83'}}>
                 <Typography sx={{fontSize:11.5,fontWeight:800,color:'#916615'}}>SKILL / PACK 本体</Typography>
                 <Typography sx={{fontWeight:900,fontSize:15,mt:1,overflowWrap:'anywhere'}}>
-                  {graph.target.id||'道場の方法論'}
+                  {graph.target.id||'研究方法'}
                 </Typography>
                 <Typography sx={{fontSize:12,color:V.muted,mt:1}}>
                   正式な実行版：{graph.target.releasedVersion?'v'+graph.target.releasedVersion:graph.target.methodVersion||'不明'}
@@ -973,7 +976,7 @@ function BaseDetail({ detail, onDecide, busy, onRate, onRateBatch, busyId }) {
       {method?.target && (
         <Typography sx={{ fontSize: 13, color: V.accent, fontWeight: 700, mt: 0.5 }}>
           鍛えている{['skill_pack','intelligence_pack'].includes(method.target.kind) ? 'Pack' : 'スキル'}：{method.target.title || method.target.id}（実行は v{method.target.releasedVersion}）
-          {method.target.unreleasedNewer && <span style={{ color: 'var(--p-amber)' }}>　道場を通っていない v{method.target.latestVersion} があります</span>}
+          {method.target.unreleasedNewer && <span style={{ color: 'var(--p-amber)' }}>　検証を経ていない v{method.target.latestVersion} があります</span>}
         </Typography>
       )}
       <Typography sx={{ fontSize: 14, color: V.muted, mt: 0.6, maxWidth: 760, lineHeight: 1.7 }}>{base.summary}</Typography>
@@ -1051,7 +1054,7 @@ function BaseDetail({ detail, onDecide, busy, onRate, onRateBatch, busyId }) {
         <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1 }}>
           探索の回（{runs.length}回）と、ゴール・制約・見立て・スキルの版の変更を、新しい順に並べています。
         </Typography>
-        {!runs.length && timeline.length > 0 && <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1 }}>探索はまだ一度も行っていません。下は道場を整えたときの変更です。</Typography>}
+        {!runs.length && timeline.length > 0 && <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1 }}>探索はまだ一度も行っていません。下は研究課題を整えたときの変更です。</Typography>}
         {timeline.map((entry) => (entry.kind === 'run'
           ? <Run key={entry.key} run={entry.run} hypotheses={hypotheses} />
           : (
@@ -1106,7 +1109,7 @@ function BaseDetail({ detail, onDecide, busy, onRate, onRateBatch, busyId }) {
           </Typography>
           {method.target.unreleasedNewer && (
             <Typography sx={{ fontSize: 12.5, color: V.muted, mt: 0.3 }}>
-              v{method.target.latestVersion} がこの道場の外で作られています。ここで確かめるまで、実行は v{method.target.releasedVersion} のままです。
+              v{method.target.latestVersion} がこの検証経路の外で作られています。ここで確かめるまで、実行は v{method.target.releasedVersion} のままです。
             </Typography>
           )}
           {method.target.error && <Typography sx={{ fontSize: 12.5, color: V.pink, mt: 0.3 }}>読み込めませんでした：{method.target.error}</Typography>}
@@ -1161,9 +1164,9 @@ function DojoEvidenceRadar({ items, awaiting, onOpen }) {
     <Box sx={{borderTop:'1px solid '+V.rule,borderBottom:'1px solid '+V.rule,py:2,my:2}}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
         <Box>
-          <Typography sx={{fontWeight:850,fontSize:15.5}}>全道場の品質検証状況</Typography>
+          <Typography sx={{fontWeight:850,fontSize:15.5}}>全研究の品質検証状況</Typography>
           <Typography sx={{fontSize:12.5,color:V.muted}}>
-            {rows.length}道場 · 本人評価待ち {waitingCount}道場 · 現行版0件 {unmeasured}道場 · 前版との低下 {down}道場
+            {rows.length}件 · 本人評価待ち {waitingCount}件 · 現行版0件 {unmeasured}件 · 前版との低下 {down}件
           </Typography>
         </Box>
         <Button size="small" variant="text" onClick={()=>setExpanded(x=>!x)}>
@@ -1198,7 +1201,7 @@ function DojoEvidenceRadar({ items, awaiting, onOpen }) {
 }
 
 function BaseList({ items, onOpen }) {
-  if (!items.length) return <Quiet>まだ道場はありません。</Quiet>;
+  if (!items.length) return <Quiet>未接続の研究課題はありません。</Quiet>;
   return (
     <Box sx={{ borderTop: '1px solid ' + V.ink }}>
       <Typography sx={{ fontSize: 12, color: V.muted, lineHeight: 1.65, py: 1.3, px: 1 }}>
@@ -1254,7 +1257,7 @@ function DojoDependencyPanel() {
     <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mb: 2 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
         <Box>
-          <Typography sx={{ fontWeight: 800, fontSize: 15 }}>道場・共有Skill・Pack の依存関係</Typography>
+          <Typography sx={{ fontWeight: 800, fontSize: 15 }}>研究・共有Skill・Pack の依存関係</Typography>
           <Typography sx={{ fontSize: 12, color: V.muted, mt: 0.5 }}>現在の実行版を取得。旧版ピンは履歴として分離して表示します。</Typography>
           <Link href="https://github.com/nomuonji/my-portal/issues/167" target="_blank" rel="noopener noreferrer" sx={{ display: 'inline-block', mt: 0.75, fontSize: 13 }}>全修正の進捗チェックリスト（GitHub #167）</Link>
         </Box>
@@ -1268,7 +1271,7 @@ function DojoDependencyPanel() {
         {graph && (
           <Box sx={{ mt: 2 }}>
             <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1 }}>
-              {graph.summary?.activeDojos}道場 / {graph.summary?.activePacks} Pack / {graph.summary?.availableSkills} Skill / {graph.summary?.activeSubmarines ?? 0}潜水艦。
+              {graph.summary?.activeDojos}件 / {graph.summary?.activePacks} Pack / {graph.summary?.availableSkills} Skill / {graph.summary?.activeSubmarines ?? 0}潜水艦。
               Pack参照Skill {graph.summary?.uniqueSkillsInPacks}件、旧版の記録 {graph.summary?.historicalSkillPins}箇所。
             </Typography>
             <Stack gap={1.5}>
@@ -1282,7 +1285,7 @@ function DojoDependencyPanel() {
                       {pack.registryVersion !== pack.executableVersion ? ' / 未承認候補 v' + pack.registryVersion : ''}
                     </Typography>
                     <Typography sx={{ fontSize: 12, color: V.muted, mb: 0.5 }}>
-                      {trainers.length ? '錬成: ' + trainers.map((edge) => edge.from.replace('dojo:', '')).join(', ') : 'Pack専用道場なし'}
+                      {trainers.length ? '錬成: ' + trainers.map((edge) => edge.from.replace('dojo:', '')).join(', ') : 'Pack専用の研究なし'}
                       {!pack.inAgentProfile ? ' · Profile未接続' : ''}
                     </Typography>
                     {deps.map((dep, i) => (
@@ -1332,7 +1335,7 @@ function DojoDependencyPanel() {
               </Alert>
             )}
             <Typography sx={{ fontSize: 11.5, color: V.muted, mt: 1 }}>
-              本人の合格・ボツは他道場へ自動転記されません。Packへの未参照Skillは単独利用の可能性があります。
+              本人の合格・ボツは他の研究へ自動転記されません。Packへの未参照Skillは単独利用の可能性があります。
             </Typography>
           </Box>
         )}
@@ -1349,7 +1352,7 @@ function DojoPeerLearningPanel({ baseId }) {
     setBusy(true);
     setError('');
     try { setData(await api('?resource=dojo_cross_learning&id=' + encodeURIComponent(baseId))); }
-    catch (err) { setError(err.message || '他道場の記録を取得できません'); }
+    catch (err) { setError(err.message || '他の研究の記録を取得できません'); }
     finally { setBusy(false); }
   };
   useEffect(() => { setData(null); setError(''); }, [baseId]);
@@ -1357,7 +1360,7 @@ function DojoPeerLearningPanel({ baseId }) {
     <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, mt: 2 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
         <Box>
-          <Typography sx={{ fontSize: 14, fontWeight: 800 }}>他道場からの学び</Typography>
+          <Typography sx={{ fontSize: 14, fontWeight: 800 }}>他の研究からの学び</Typography>
           <Typography sx={{ fontSize: 12, color: V.muted }}>共有Skillと専門Packを根拠に、本人評価済みの正例・反例を探索します。転用効果は未検証です。</Typography>
         </Box>
         <Button size="small" onClick={load} disabled={busy}>{busy ? '取得中…' : '照合'}</Button>
@@ -1385,9 +1388,11 @@ function DojoPeerLearningPanel({ baseId }) {
   );
 }
 
-export default function ExplorationBases() {
+export default function ExplorationBases({embedded=false}) {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('id') || '';
+  const contextId=params.get('context')||'';
+  const [structured,setStructured]=useState([]),[context,setContext]=useState(null),[contextError,setContextError]=useState('');
   const [items, setItems] = useState([]);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1409,9 +1414,10 @@ export default function ExplorationBases() {
         api('?resource=exploration_awaiting_trials').catch(() => ({ items: [] })),
       ]);
       setItems(Array.isArray(data.dojos) ? data.dojos : []);
+      setStructured(Array.isArray(data.structured)?data.structured:[]);
       setAwaiting(Array.isArray(waiting.items) ? waiting.items : []);
     } catch (err) {
-      setError('道場を読み込めません: ' + err.message);
+      setError('改善課題を読み込めません: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -1425,7 +1431,7 @@ export default function ExplorationBases() {
       setDetail(await api('?resource=exploration_base&eventLimit=60&id=' + encodeURIComponent(id)));
     } catch (err) {
       setDetail(null);
-      setError('道場を読み込めません: ' + err.message);
+      setError('改善課題を読み込めません: ' + err.message);
     } finally {
       setDetailLoading(false);
     }
@@ -1435,6 +1441,9 @@ export default function ExplorationBases() {
   useEffect(() => { loadDetail(selectedId); }, [loadDetail, selectedId]);
 
   const open = (id) => setParams(id ? { id } : {});
+  const openContext=id=>setParams({context:id});
+  const refreshContext=useCallback(async()=>{if(!contextId)return;setContextError('');try{const r=await api('?resource=context&id='+encodeURIComponent(contextId));setContext(r.context);}catch(e){setContextError(e.message);}},[contextId]);
+  useEffect(()=>{setContext(null);refreshContext();},[refreshContext]);
 
   const rate = async (trial, verdict, comment) => {
     const key = trial.baseId + ':' + trial.id;
@@ -1476,7 +1485,7 @@ export default function ExplorationBases() {
         }
       }
       if (savedKeys.length) setNotice(savedKeys.length + '件の評価をまとめて保存しました');
-      if (failures.length) setError('保存できなかった道場があります。未保存の選択だけ残しています。' + failures.join(' / '));
+      if (failures.length) setError('保存できなかった研究があります。未保存の選択だけ残しています。' + failures.join(' / '));
       await Promise.all([loadList(), selectedId ? loadDetail(selectedId) : Promise.resolve()]);
       return savedKeys;
     } finally {
@@ -1504,16 +1513,17 @@ export default function ExplorationBases() {
     }
   };
 
+  if(contextId)return <Box sx={{maxWidth:1000,mx:'auto'}}><Button startIcon={<ArrowBack/>} onClick={()=>open('')}>改善課題の一覧</Button>{contextError&&<Alert severity="error">{contextError}</Alert>}{context?.id===contextId?<><Typography variant="h5" sx={{my:1.5}}>{context.title}</Typography><ImprovementPanel context={context} api={contextApi} onChange={async()=>{await refreshContext();await loadList();}}/><Typography variant="h6" sx={{mt:2}}>関連研究・評価</Typography><BaseList items={items.filter(d=>d.integration?.mounts?.some(m=>m.contextId===contextId&&m.mode==='active'))} onOpen={open}/></>:!contextError&&<CircularProgress/>}</Box>;
   return (
-    <Box sx={{ maxWidth: 880, mx: 'auto', pb: 8 }}>
+    <Box sx={{ maxWidth: 1000, mx: 'auto', pb: 8 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} sx={{ mb: selectedId ? 2 : 0 }}>
         {selectedId ? (
-          <Button startIcon={<ArrowBack />} onClick={() => open('')} sx={{ px: 0, color: V.muted }}>道場の一覧</Button>
+          <Button startIcon={<ArrowBack />} onClick={() => open('')} sx={{ px: 0, color: V.muted }}>改善課題の一覧</Button>
         ) : (
           <Box>
-            <Typography component="h1" sx={{ fontSize: { xs: 24, md: 28 }, fontWeight: 900, letterSpacing: '-0.03em' }}>改善システム｜スキル錬成道場</Typography>
+            {!embedded&&<Typography component="h1" sx={{fontSize:28,fontWeight:900}}>改善システム</Typography>}
             <Typography sx={{ fontSize: 13.5, color: V.muted, mt: 0.4, lineHeight: 1.65 }}>
-              汎用改善システムの研究・専門評価ビューです。すべての道場は既存の仮説・実験・本人評価の正本を使い、構造化された課題とリンクできます。承認版と評価条件は従来通りです。
+              課題の現在地・終了条件・実験と本人評価。関連研究は課題の中から開けます。
             </Typography>
           </Box>
         )}
@@ -1537,13 +1547,18 @@ export default function ExplorationBases() {
               </Box>
             )}
             <DojoEvidenceRadar items={items} awaiting={awaiting} onOpen={open} />
-            <BaseList items={items} onOpen={open} />
+            {structured.filter(c=>c.mode==='active').map(c=><Box key={c.id} sx={{borderTop:'1px solid '+V.rule,py:2}}>
+ <Button fullWidth onClick={()=>openContext(c.id)} sx={{justifyContent:'flex-start',textAlign:'left',textTransform:'none'}}><Box><Typography fontWeight={850}>{c.title}</Typography><Typography variant="body2" color="text.secondary">{c.position?.current||c.position?.goal||'現在地未記録'} · {c.problemCount}課題</Typography></Box></Button>
+ <Box sx={{pl:2,mt:.5}}><Typography variant="caption" color="text.secondary">関連研究・実験・評価</Typography>
+ {items.filter(d=>d.integration?.mounts?.some(m=>m.contextId===c.id&&m.mode==='active')).map(d=><Button key={d.id} size="small" fullWidth onClick={()=>open(d.id)} sx={{justifyContent:'flex-start',textTransform:'none',textAlign:'left'}}>{d.title}</Button>)}</Box>
+ </Box>)}
+ <BaseList items={items.filter(d=>!d.integration?.mounts?.some(m=>m.mode==='active'&&structured.some(c=>c.id===m.contextId&&c.mode==='active')))} onOpen={open} />
           </>
         ) : detailLoading && !detail ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 7 }}><CircularProgress /></Box>
         ) : detail ? (
           <>
-            {items.find(x=>x.id===selectedId)?.integration?.mounts?.map(m=><Alert key={m.contextId+':'+m.problemId} severity="info" sx={{mb:1}}>課題正本：{m.contextTitle} / {m.problemTitle}（{m.mode}）</Alert>)}
+            {items.find(x=>x.id===selectedId)?.integration?.mounts?.map(m=><Alert key={m.contextId+':'+m.problemId} severity="info" sx={{mb:1}} action={<Button size="small" onClick={()=>openContext(m.contextId)}>親課題</Button>}>課題正本：{m.contextTitle} / {m.problemTitle}（{m.mode}）</Alert>)}
             <BaseDetail detail={detail} busy={busy} onRate={rate} onRateBatch={rateBatch} busyId={ratingKey} onDecide={(item, value) => { setDecision({ item, value }); setNote(''); }} />
             <DojoPeerLearningPanel baseId={selectedId} />
           </>

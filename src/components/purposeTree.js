@@ -105,7 +105,9 @@ function buildPurposeTree(data){
     // Keep each distinct dojo's current/next question visible even when grouped
     // with a Context. A context-only duplicate stays accessible as a related record.
     for(const r of records.slice(1).filter(r=>!r.explicit&&r.kind==='dojo')){
-      children.push({title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
+      const sameActivity=r.primaryMounts?.some(m=>explicit.some(c=>c.id===m.contextId));
+      // Keep the canonical evaluation record accessible, but do not assert a second current position for the same activity.
+      children.push(sameActivity?{title:'実験・評価・承認版',record:r,children:[]}:{title:shortRecordTitle(r),record:r,children:[recordedPosition(r)]});shown.add(ref(r));
     }
     return {title:spec.title,record:main,related:records.slice(1),note:spec.note,children};
   }
@@ -135,7 +137,7 @@ function recordFreshnessCaption(r){
   return '記録 '+f.date+(f.state==='review'?'・'+f.ageDays+'日経過・要照合':'');
 }
 function treeText(tree,generatedAt,meta={}){
-  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・道場 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'矢印マーカーは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.hierarchy?['目的階層: '+(meta.hierarchy.source==='context'?'正本 rev.'+meta.hierarchy.revision:'予備定義（正本要確認）')]:[]),...(meta.freshness?['記録鮮度: '+meta.freshness.reviewAgeDays+'日以上 '+meta.freshness.review+'件／日付不明・異常 '+meta.freshness.unknown+'件（更新日は実行・検証日時ではない）','実行中・停止・完了の確認は担当正本／control_plane_overview。']:[]),...(meta.warnings||[]).map(w=>'警告: '+w)];
+  const lines=['# 全体イマココ',String(generatedAt||''),...(meta.counts?['Context '+meta.counts.contexts+'件・研究 '+meta.counts.dojos+'件／明示現在地 '+meta.counts.explicit+'件']:[]),'矢印マーカーは記録上の現在地。次の課題・保留・未記録は実行中を意味しない。',...(meta.hierarchy?['目的階層: '+(meta.hierarchy.source==='context'?'正本 rev.'+meta.hierarchy.revision:'予備定義（正本要確認）')]:[]),...(meta.freshness?['記録鮮度: '+meta.freshness.reviewAgeDays+'日以上 '+meta.freshness.review+'件／日付不明・異常 '+meta.freshness.unknown+'件（更新日は実行・検証日時ではない）','実行中・停止・完了の確認は担当正本／control_plane_overview。']:[]),...(meta.warnings||[]).map(w=>'警告: '+w)];
   const seenDojos=new Set();
   function walk(children,prefix){
     children.forEach((n,i)=>{
