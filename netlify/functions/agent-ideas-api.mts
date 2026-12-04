@@ -1,5 +1,7 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import * as selfModelImport from "../../functions/selfModelStore.js";
+const selfModel: any = (selfModelImport as any).default ?? selfModelImport;
 import { initializeFirestore } from "firebase-admin/firestore";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
 import * as storeImport from "../../functions/agentIdeasStoreAgentDb.js";
@@ -68,7 +70,7 @@ function env(name: string): string | undefined {
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
 
@@ -149,6 +151,29 @@ export default async (request: Request) => {
     // general authenticated API or the receipt/administration operations.
     if (url.pathname === "/api/agent-ideas/learning-inbox") return json({error:"Learning handoff retired; use the current source research workflow."},410);
     const user = await requireFirebaseUser(request);
+    if (url.pathname === "/api/agent-ideas/self-model") {
+      try {
+        const uid = await selfModel.webOwner(getAuth(ensureFirebaseAdmin()), user);
+        if (request.method === "GET") {
+          const action = url.searchParams.get("action");
+          if (action === "grants") return json(await selfModel.grants(uid));
+          if (action === "plan") return json(await selfModel.plan(uid));
+          return json(await selfModel.get(uid, {kind:url.searchParams.get("kind")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:url.searchParams.get("limit")||undefined}));
+        }
+        if (request.method === "POST") {
+          const body:any = await parseBody(request);
+          if (body.action === "initialize" && body.confirm === true) return json(await selfModel.migrate(uid));
+          if (body.action === "revise") return json(await selfModel.revise(uid,body));
+          if (body.action === "observe") return json(await selfModel.observe(uid,body));
+          if (body.action === "grant" && body.confirm === true) return json(await selfModel.setGrant(uid,body));
+          return json({error:"SELF_MODEL_INVALID_ACTION"},400);
+        }
+        return json({error:"Method not allowed"},405);
+      } catch (error) {
+        const code = error instanceof Error && /^SELF_MODEL_[A-Z_]+$/.test(error.message) ? error.message : "SELF_MODEL_UNAVAILABLE";
+        return json({error:code}, Number((error as any)?.status)||403);
+      }
+    }
 
     if (request.method === "GET") {
       const resource = url.searchParams.get("resource") || "status";
