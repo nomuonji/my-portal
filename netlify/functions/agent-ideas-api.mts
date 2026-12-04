@@ -236,7 +236,7 @@ export default async (request: Request) => {
         return json({ items: await listCollection(store.COLLECTIONS.runs, 150), databaseId: store.DATABASE_ID });
       }
       if (resource === "chat_skills") return json(await chatContext.listSkills({ includeArchived: url.searchParams.get("includeArchived") === "true" }));
-      if (resource === "chat_skill") return json(await chatContext.getSkill({ id:url.searchParams.get("id")||"" }));
+      if (resource === "chat_skill") return json(await chatContext.getSkill({ id:url.searchParams.get("id")||"", referencePaths:url.searchParams.getAll("referencePath"),referencesOnly:url.searchParams.get("referencesOnly")==="true" }));
       if (resource === "chat_skill_versions") return json(await chatContext.skillVersions({ id:url.searchParams.get("id")||"" }));
       if (resource === "chat_skill_relation_policy") return json(await skillRelationPolicies.get({id:url.searchParams.get("id")||""}));
       if (resource === "improvement_catalog") return json(await improvementTools.handlers.improvement_catalog({projectId:url.searchParams.get("projectId")||undefined}));
@@ -507,7 +507,7 @@ export default async (request: Request) => {
       if (action === "cleanup_chat_skill") return json(await chatContext.removeSkill({id:body.id,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       if (action === "cleanup_context") return json(await contextRegistry.remove({id:body.id,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
       if (action === "cleanup_routine_job") return json(await routineStore.remove({id:body.id,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
-      if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
+      if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,bodyEdits:body.bodyEdits,referenceEdits:body.referenceEdits,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
       if (action === "chat_skill_relation_policy_publish") return json(await skillRelationPolicies.publish({policy:body.policy,expectedRevision:body.expectedRevision,changeReason:body.changeReason,benchmark:body.benchmark,confirm:body.confirm===true}));
       if (Object.hasOwn(improvementTools.handlers,action)&&!["improvement_get","improvement_attempt_list","improvement_history_list","improvement_legacy_preview","improvement_action_check","improvement_links_get","improvement_resolution_check","improvement_resume","improvement_hypothesis_list","improvement_plan","improvement_research_inventory","improvement_catalog","improvement_cross_graph_get","improvement_cross_graph_history"].includes(action)) return json(await improvementTools.handlers[action](body));
       if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
