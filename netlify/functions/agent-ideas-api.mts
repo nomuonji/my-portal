@@ -1,6 +1,8 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
+import * as selfModelReleaseImport from "../../functions/selfModelRelease.js";
+const selfModelRelease: any = (selfModelReleaseImport as any).default ?? selfModelReleaseImport;
 const selfModel: any = (selfModelImport as any).default ?? selfModelImport;
 import { initializeFirestore } from "firebase-admin/firestore";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
@@ -150,6 +152,20 @@ export default async (request: Request) => {
     // The clipper credential grants POST submission only, never access to the
     // general authenticated API or the receipt/administration operations.
     if (url.pathname === "/api/agent-ideas/learning-inbox") return json({error:"Learning handoff retired; use the current source research workflow."},410);
+    // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.
+    if (url.pathname === "/api/agent-ideas/self-model/release-initialize") {
+      if(request.method !== "POST")return json({error:"Method not allowed"},405);
+      const proof=await parseBody(request);
+      if(!selfModelRelease.verifyProof(proof,env))return json({error:"SELF_MODEL_RELEASE_FORBIDDEN"},403);
+      try {
+        const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        return json(await selfModel.initializeVerified(uid));
+      } catch(e) {
+        const code=e instanceof Error&&/^[A-Za-z0-9_/-]{1,80}$/.test(e.message)?e.message:"SELF_MODEL_RELEASE_UNAVAILABLE";
+        const stage=typeof (e as any)?.stage==="string"?(e as any).stage:"owner-resolution";
+        return json({error:code,stage},Number((e as any)?.status)||500);
+      }
+    }
     const user = await requireFirebaseUser(request);
     if (url.pathname === "/api/agent-ideas/self-model") {
       try {
