@@ -1151,12 +1151,9 @@ async function handleRpc(message: any, auth: any) {
       if (typeof name === "string" && name.startsWith("self_model_")) {
         try {
           ensureFirebaseAdmin();
-          if (auth?.kind !== "access") throw new Error("SELF_MODEL_FORBIDDEN");
           xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
           const args=message.params?.arguments || {};
-          if (name === "self_model_client_fingerprint") return {jsonrpc:"2.0",id,result:structured(selfModel.pairing(auth))};
-          const access = ["self_model_get","self_model_exploration_plan"].includes(name) ? "read" : "write";
-          const uid=await selfModel.mcpOwner(getAuth(),auth,access);
+          const uid=await selfModel.mcpOwner(getAuth(),auth);
           let value;
           if(name==="self_model_get")value=await selfModel.get(uid,args);
           else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
