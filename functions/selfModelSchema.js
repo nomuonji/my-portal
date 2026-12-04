@@ -15,7 +15,7 @@ function cleanRecord(input){
  const {id,kind,data}=input;validateJson(data);check(JSON.stringify(data).length<=24000);
  const text=(k)=>check(str(data[k]));
  if(kind==='evidence'){check(['explicit','explicit_reaction','self_report','experience_report','referenced_taste','referenced_profile','public_case','agent_hypothesis'].includes(data.evidenceKind));text('statement');text('source');}
- if(kind==='axis'){text('label');text('definition');check(['bipolar','independent','categorical','open'].includes(data.type));check(Number.isInteger(data.version)&&data.version>=1);if(data.anchors!==undefined)check(Array.isArray(data.anchors));}
+ if(kind==='axis'){text('label');text('definition');if(data.axisKey!==undefined)check(idOk(data.axisKey));check(['bipolar','independent','categorical','open'].includes(data.type));check(Number.isInteger(data.version)&&data.version>=1);if(data.anchors!==undefined)check(Array.isArray(data.anchors));}
  if(kind==='observation'){check(idOk(data.axisId)&&Number.isInteger(data.axisVersion)&&data.axisVersion>=1);check(['position','aspiration','importance'].includes(data.aspect));check(['unknown','qualitative','numeric','categorical','mixed'].includes(data.valueState));if(data.valueState==='numeric')check(typeof data.value==='number'&&data.value>=-1&&data.value<=1);else if(data.valueState==='unknown')check(data.value===null);else check(data.value===null||typeof data.value==='string'||Array.isArray(data.value));}
  if(kind==='hypothesis')text('statement');
  if(kind==='tension'||kind==='unknown')text('question');
@@ -28,8 +28,10 @@ function cleanRecord(input){
 }
 function validateLinks(records){
  const by=new Map(records.map(r=>[r.id,r]));check(by.size===records.length);
+ const versions=new Set();for(const r of records.filter(x=>x.kind==='axis')){const k=(r.data.axisKey||r.id)+'@'+r.data.version;check(!versions.has(k),'SELF_MODEL_DUPLICATE_AXIS_VERSION');versions.add(k);}
  const linked=(ids,kind)=>{for(const id of ids||[])check(by.get(id)?.kind===kind,'SELF_MODEL_REFERENCE');};
  for(const r of records){const d=r.data;
+  if(d.supersedes){check(idOk(d.supersedes)&&d.supersedes!==r.id&&by.get(d.supersedes)?.kind===r.kind,'SELF_MODEL_LINEAGE');const previous=by.get(d.supersedes).data;if(r.kind==='axis')check((d.axisKey||r.id)===(previous.axisKey||d.supersedes)&&d.version===previous.version+1,'SELF_MODEL_AXIS_VERSION');if(r.kind==='observation')check(d.axisId===previous.axisId&&d.axisVersion===previous.axisVersion&&d.aspect===previous.aspect,'SELF_MODEL_LINEAGE');let cursor=r.id;const seen=new Set();while(cursor){check(!seen.has(cursor),'SELF_MODEL_LINEAGE_CYCLE');seen.add(cursor);cursor=by.get(cursor)?.data?.supersedes;}}
   linked(d.evidence,'evidence');linked(d.evidenceRefs,'evidence');linked(d.counterEvidenceRefs,'evidence');
   if(r.kind==='trajectory'&&d.source)linked([d.source],'evidence');
   if(r.kind==='tension')linked(d.axes,'axis');
@@ -49,7 +51,7 @@ function seedFromLegacy(state){
  for(const {id,kind,...data} of state.evidence||[])put(id,'evidence',{...data,evidenceKind:kind});
  for(const {id,...data} of state.axes||[]){
   const {position,desired,current,importance,...definition}=data;
-  put(id,'axis',{...definition,label:definition.label||id});
+  put(id,'axis',{...definition,axisKey:id,label:definition.label||definition.definition});
   for(const [aspect,value] of [['position',current??position],['aspiration',desired],['importance',importance]]){
    if(value===undefined||value===null)continue;
    // Legacy descriptive positions are qualitative; never assign numeric guesses.
