@@ -160,4 +160,36 @@ async function vector(uid){
  });
 }
 
-module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,clientHash};
+
+async function initializeVerified(uid){
+ const r=refs(uid);let stage='source-read';
+ try{
+  const source=await r.legacy.get(),before=await r.model.get();
+  if(!source.exists)err('SELF_MODEL_SOURCE_MISSING',409);
+  let raw=source.data(),seed;
+  if(before.exists){
+   if(!own(before.data(),uid,r))err('SELF_MODEL_FORBIDDEN',403);
+   const e=await eventRef(r,'migration-v2').get();
+   if(!e.exists||!own(e.data(),uid,r))err('SELF_MODEL_MIGRATION_RECEIPT_MISSING',409);
+   const receipt=e.data(),snapshot=receipt.legacySnapshot;
+   if(!snapshot||digest(snapshot.currentState)!==receipt.sourceDigest)err('SELF_MODEL_MIGRATION_RECEIPT_INVALID',409);
+   raw={...snapshot,revision:receipt.sourceRevision};
+   if(before.data().revision!==1)return {verified:false,alreadyInitialized:true,revision:before.data().revision,count:before.data().recordCount};
+  }
+  stage='seed-validation';seed=seedFromLegacy(JSON.parse(raw.currentState));
+  stage='migration-transaction';const result=await migrate(uid);
+  stage='record-readback';
+  const actual=[];let cursor;
+  do{const page=await get(uid,{cursor,limit:100});if(!page.initialized||page.revision!==result.revision)err('SELF_MODEL_READBACK_REVISION',409);actual.push(...page.items);cursor=page.nextCursor;}while(cursor);
+  if(result.count!==seed.length||actual.length!==seed.length)err('SELF_MODEL_READBACK_COUNT',409);
+  const byId=new Map(actual.map(x=>[x.id,x]));
+  const {isDeepStrictEqual}=require('node:util');
+  for(const item of seed){const saved=byId.get(item.id);if(!saved||saved.kind!==item.kind||!isDeepStrictEqual(saved.data,item.data))err('SELF_MODEL_READBACK_MISMATCH',409);}
+  stage='pointer-readback';const after=(await r.legacy.get()).data();
+  if(after.revision!==Number(raw.revision)+1||after.currentState!=='自己モデルに移行済み')err('SELF_MODEL_POINTER_MISMATCH',409);
+  const counts={};for(const item of actual)counts[item.kind]=(counts[item.kind]||0)+1;
+  return {verified:true,revision:result.revision,count:actual.length,counts,reused:result.reused};
+ }catch(e){const msg=String(e?.message||'');const code=/^SELF_MODEL_[A-Z_]+$/.test(msg)?msg:/^[A-Za-z0-9_/-]{1,80}$/.test(String(e?.code||''))?String(e.code):'SELF_MODEL_UNCLASSIFIED';throw Object.assign(Error(code),{stage,status:Number(e?.status)||500});}
+}
+
+module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
