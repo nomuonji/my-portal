@@ -32,7 +32,7 @@ test('version lineage is explicit, not an overwrite or a change of scale in an o
  assert.throws(()=>validateLinks([...rows,{...next,data:{...next.data,version:3}}]),/AXIS_VERSION/);
  assert.throws(()=>validateLinks([...rows,{...next,data:{...next.data,axisKey:'different'}}]),/AXIS_VERSION/);
 });
-test('store migration, retries, conflicting writes and grants operate on actual store logic using transactional synthetic DB',async()=>{
+test('store migration, retries, conflicting writes and shared authorization operate on actual store logic using transactional synthetic DB',async()=>{
  const {createHash}=require('node:crypto');
  const documents=new Map([['contexts/life-direction-model',{title:'Synthetic',summary:'Synthetic',purpose:'Synthetic',decisions:'Synthetic',currentState:JSON.stringify(seed),nextActions:'Synthetic',revision:3}]]);
  const copy=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
@@ -52,10 +52,15 @@ test('store migration, retries, conflicting writes and grants operate on actual 
  try{
   const store=require(storePath),uid=await store.webOwner({}, {uid:'owner'});
   await assert.rejects(()=>store.webOwner({}, {uid:'other'}),/FORBIDDEN/);
-  await assert.rejects(()=>store.mcpOwner({}, {kind:'access-key',clientId:'direct'},'read'),/FORBIDDEN/);
-  const client={kind:'access',clientId:'test-client'};await assert.rejects(()=>store.mcpOwner({},client,'read'),/APPROVAL_REQUIRED/);
-  const fp=store.pairing(client).clientFingerprint;await store.setGrant(uid,{clientFingerprint:fp,active:true,permissions:['read']});
-  assert.equal(await store.mcpOwner({},client,'read'),uid);await assert.rejects(()=>store.mcpOwner({},client,'write'),/APPROVAL_REQUIRED/);
+  await assert.rejects(()=>store.mcpOwner({},null),/FORBIDDEN/);
+  await assert.rejects(()=>store.mcpOwner({}, {kind:'refresh',clientId:'other'}),/FORBIDDEN/);
+  await assert.rejects(()=>store.mcpOwner({}, {kind:'access'}),/FORBIDDEN/);
+  const client={kind:'access',clientId:'test-client'};
+  assert.equal(await store.mcpOwner({},client),uid);
+  assert.equal(await store.mcpOwner({},{kind:'access-key',clientId:'direct'}),uid);
+  assert.equal(store.pairing,undefined);assert.equal(store.setGrant,undefined);
+  const {TOOLS}=require('../functions/selfModelToolSchemas');assert.ok(!TOOLS.some(t=>t.name==='self_model_client_fingerprint'));
+
   const migration=await store.initializeVerified(uid);assert.equal(migration.verified,true);assert.equal(migration.count,8);assert.equal((await store.initializeVerified(uid)).verified,true);assert.equal((await store.migrate(uid)).reused,true);
   assert.equal(documents.get('contexts/life-direction-model').revision,4);
   const first=await store.get(uid,{limit:3});assert.equal(first.items.length,3);assert.ok(first.nextCursor);
@@ -74,7 +79,7 @@ test('store migration, retries, conflicting writes and grants operate on actual 
   await assert.rejects(()=>store.removeRecords(uid,{ids:['E1'],expectedRevision:2,reason:'remove',idempotencyKey:'remove-bad'}),/REFERENCE/);
   const removed=await store.removeRecords(uid,{ids:['unknown-a'],expectedRevision:2,reason:'remove synthetic',idempotencyKey:'remove-good'});assert.equal(removed.recordCount,8);assert.equal(removed.historyRetained,true);
   await assert.rejects(()=>store.erase(uid,{expectedRevision:3,confirmation:'wrong'}),/INVALID/);
-  await store.setGrant(uid,{clientFingerprint:fp,active:false,permissions:[]});await assert.rejects(()=>store.mcpOwner({},client,'read'),/APPROVAL_REQUIRED/);
+  documents.set('selfModelGrants/retired',{modelId:createHash('sha256').update(JSON.stringify(uid)).digest('hex'),ownerId:uid,active:false});
   const erased=await store.erase(uid,{expectedRevision:3,confirmation:'ERASE SELF MODEL'});assert.equal(erased.erased,true);assert.ok([...documents.keys()].every(k=>k==='contexts/life-direction-model'));assert.equal((await store.get(uid)).migrationAvailable,false);await assert.rejects(()=>store.migrate(uid),/SOURCE_ERASED/);
   assert.equal((await store.createEmpty(uid,{confirm:true})).recordCount,0);
  }finally{for(const [p,old] of [[dbPath,oldDb],[ownerPath,oldOwner],[storePath,oldStore]])if(old)require.cache[p]=old;else delete require.cache[p];}
