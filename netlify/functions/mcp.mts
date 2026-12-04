@@ -1159,8 +1159,8 @@ async function handleRpc(message: any, auth: any) {
           const uid=await selfModel.mcpOwner(getAuth(),auth,access);
           let value;
           if(name==="self_model_get")value=await selfModel.get(uid,args);
-          else if(name==="self_model_observe")value=await selfModel.observe(uid,args);
-          else if(name==="self_model_revise")value=await selfModel.revise(uid,args);
+          else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
           else if(name==="self_model_exploration_plan")value=await selfModel.plan(uid);
           else if(name==="self_model_initialize")value=await selfModel.migrate(uid);
           else throw new Error("SELF_MODEL_INVALID_ACTION");
