@@ -157,6 +157,7 @@ export default async (request: Request) => {
         if (request.method === "GET") {
           const action = url.searchParams.get("action");
           if (action === "grants") return json(await selfModel.grants(uid));
+          if (action === "history") return json(await selfModel.history(uid,{before:url.searchParams.has("before")?Number(url.searchParams.get("before")):undefined}));
           if (action === "plan") return json(await selfModel.plan(uid));
           return json(await selfModel.get(uid, {kind:url.searchParams.get("kind")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:url.searchParams.get("limit")||undefined}));
         }
