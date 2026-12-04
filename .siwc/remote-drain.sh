@@ -811,8 +811,14 @@ if guard.exists() or guard.is_symlink():
     # queued request 8Pyh3F8ASy5L0Iyq2LrK never claimed. A fresh reservation
     # is required before inference. No evidence of provider limit rejection.
     # Archive only this one exact guard during probe; do not launch inference.
-    elif stamp==datetime.fromisoformat('2026-12-02T04:45:51.293+00:00'):
-        archive=root/'siwc-drain.guard.reviewed-ssh-46812087926'
+    # 47299049292: transport closed after guard creation; 47299526187:
+    # same guard, journal absent, SIWC PAUSED, shutdown verified. Portal
+    # ledger 854, no nonterminal reservations in latest 100, no unharvested
+    # results, all four new queue requests remain queued. Owner requested
+    # reviewed recovery 2026-12-04. Preserve exact-stamp and installed-code checks.
+    elif stamp in (datetime.fromisoformat('2026-12-02T04:45:51.293+00:00'),datetime.fromisoformat('2026-12-04T08:37:40.082+00:00')):
+        incident='47299049292' if stamp==datetime.fromisoformat('2026-12-04T08:37:40.082+00:00') else '46812087926'
+        archive=root/('siwc-drain.guard.reviewed-ssh-'+incident)
         if archive.exists() or archive.is_symlink() or any(root.glob('pending-*.enc')):
             raise SystemExit('SIWC PAUSED: recovery archive or journal exists')
         source=(root/'runner.mjs').read_text(encoding='utf-8')
