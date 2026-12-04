@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "voice-predicate-20261204-transport-reviewed"
+  "requestId": "reviewed-ssh-47299049292-probe"
 }
