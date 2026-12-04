@@ -172,7 +172,6 @@ export default async (request: Request) => {
         const uid = await selfModel.webOwner(getAuth(ensureFirebaseAdmin()), user);
         if (request.method === "GET") {
           const action = url.searchParams.get("action");
-          if (action === "grants") return json(await selfModel.grants(uid));
           if (action === "history") return json(await selfModel.history(uid,{before:url.searchParams.has("before")?Number(url.searchParams.get("before")):undefined}));
           if (action === "plan") return json(await selfModel.plan(uid));
           if (action === "export") return json(await selfModel.exportModel(uid));
@@ -184,7 +183,6 @@ export default async (request: Request) => {
           if (body.action === "initialize" && body.confirm === true) return json(await selfModel.migrate(uid));
           if (body.action === "revise") return json(await selfModel.revise(uid,body));
           if (body.action === "observe") return json(await selfModel.observe(uid,body));
-          if (body.action === "grant" && body.confirm === true) return json(await selfModel.setGrant(uid,body));
           if (body.action === "remove" && body.confirm === true) return json(await selfModel.removeRecords(uid,body));
           if (body.action === "erase") return json(await selfModel.erase(uid,body));
           if (body.action === "create_empty" && body.confirm === true) return json(await selfModel.createEmpty(uid,body));
