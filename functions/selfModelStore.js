@@ -44,7 +44,7 @@ async function get(uid,input={}){
  return {initialized:true,revision:m.data().revision,recordCount:m.data().recordCount,items,nextCursor:snap.docs.length>limit?items.at(-1)?.id:null,updatedAt:iso(m.data().updatedAt)};
 }
 async function allRecords(tx,r,uid){const snap=await tx.get(r.records.where('modelId','==',r.modelId).limit(2001));if(snap.docs.length>2000)err('SELF_MODEL_CAPACITY',409);return snap.docs.filter(d=>own(d.data(),uid,r)).map(safeRecord);}
-async function revise(uid,input={}){
+async function revise(uid,input={},actor='owner-ui'){
  const {expectedRevision,idempotencyKey,reason,operations}=input;check(Number.isInteger(expectedRevision)&&expectedRevision>=1&&typeof idempotencyKey==='string'&&idempotencyKey.length>=8&&idempotencyKey.length<=160&&typeof reason==='string'&&reason.trim().length>0&&reason.length<=600&&Array.isArray(operations)&&operations.length>=1&&operations.length<=30);
  const changes=operations.map(o=>{check(o&&o.op==='upsert');return cleanRecord(o.record);});check(new Set(changes.map(c=>c.id)).size===changes.length);
  const r=refs(uid),event=eventRef(r,idempotencyKey),requestDigest=digest({expectedRevision,reason,changes});
@@ -56,12 +56,21 @@ async function revise(uid,input={}){
   const old=await allRecords(tx,r,uid),map=new Map(old.map(x=>[x.id,x])),before=[];
   for(const c of changes){const p=map.get(c.id);if(p){check(p.kind===c.kind);if(['evidence','axis','observation','trajectory'].includes(c.kind))err('SELF_MODEL_IMMUTABLE_ADD_NEW_RECORD',409);before.push(p);}map.set(c.id,c);}
   validateLinks([...map.values()]);
+  if(map.size>2000)err('SELF_MODEL_CAPACITY',409);
   const now=stamp(),revision=expectedRevision+1;
   for(const c of changes){const ref=recordRef(r,c.id);const previous=old.find(x=>x.id===c.id);if(previous)tx.update(ref,{data:c.data,revision:previous.revision+1,updatedAt:now});else tx.set(ref,{...c,modelId:r.modelId,ownerId:uid,revision:1,createdAt:now,updatedAt:now});}
-  tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'revision',requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,reason,before,after:changes,createdAt:now});
+  tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'revision',requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,actor,reason,before,after:changes,createdAt:now});
   tx.update(r.model,{revision,recordCount:map.size,updatedAt:now});return {revision,recordCount:map.size,reused:false};
  });
 }
-async function observe(uid,input){check(Array.isArray(input.records)&&input.records.every(r=>['evidence','observation','trajectory'].includes(r.kind)));return revise(uid,{...input,operations:input.records.map(record=>({op:'upsert',record}))});}
+async function observe(uid,input,actor='owner-ui'){check(Array.isArray(input.records)&&input.records.every(r=>['evidence','observation','trajectory'].includes(r.kind)));return revise(uid,{...input,operations:input.records.map(record=>({op:'upsert',record}))},actor);}
 async function plan(uid){const r=refs(uid);const m=await r.model.get();if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);const snap=await r.records.where('modelId','==',r.modelId).limit(2001).get();if(snap.docs.length>2000)err('SELF_MODEL_CAPACITY',409);const p=projection(snap.docs.filter(d=>own(d.data(),uid,r)).map(safeRecord));return {revision:m.data().revision,questions:[...(p.unknown||[]),...(p.tension||[])].filter(r=>r.data.status!=='closed').map(r=>({id:r.id,question:r.data.question})),explorations:(p.exploration||[]).map(r=>({id:r.id,question:r.data.question,status:r.data.status})),instruction:'Compare distinct real cases, record the owner response, and keep unknowns unresolved until evidence exists. Do not export private model data.'};}
-module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,clientHash};
+async function history(uid,input={}){
+ const r=refs(uid),model=await r.model.get();if(!model.exists||!own(model.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+ const limit=Math.min(Math.max(Number(input.limit)||30,1),100);
+ let q=r.events.where('modelId','==',r.modelId).orderBy('revisionAfter','desc');
+ if(input.before!==undefined){check(Number.isInteger(input.before)&&input.before>0);q=q.startAfter(input.before);}
+ const snap=await q.limit(limit+1).get(),items=snap.docs.filter(d=>own(d.data(),uid,r)).slice(0,limit).map(doc=>{const d=doc.data();return {kind:d.kind,revision:d.revisionAfter,reason:d.reason||'初期移行',actor:d.actor||'migration',createdAt:iso(d.createdAt),changes:d.kind==='migration'?d.recordIds?.length||0:d.after?.length||0};});
+ return {items,nextBefore:snap.docs.length>limit?items.at(-1)?.revision:null};
+}
+module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,clientHash};
