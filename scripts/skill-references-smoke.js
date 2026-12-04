@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const Module=require('node:module');
-const {planEdits,select,MAX_BYTES}=require('../functions/skillReferences');
+const {planEdits,select,MAX_BYTES,decodeBundle}=require('../functions/skillReferences');
 const path='references/lexical-stock.json';
 function fixture(){
  const docs=new Map(), reads=[];
@@ -66,5 +66,13 @@ test('registry writes preserve old manifests, honor approved release, and reject
   assert.equal((await registry.getSkill({id:'example'})).referenceManifest.length,0);
   assert.equal((await registry.getExecutableSkill({id:'example',referencesOnly:true,referencePaths:[path]})).references[0].content,'旧教材');
   assert.equal(docs.get('chatSkillVersions/example__000001').referenceManifest.length,1);
+  const portable='<!-- my-portal-skill-bundle-v1 -->\n'+JSON.stringify({body:skill.body,referenceEdits:[{path,content:'移管教材'}]});
+  const imported=await registry.upsertSkill({skill:{...skill,body:portable},expectedRevision:4,confirm:true});
+  assert.equal(imported.body,skill.body);
+  assert.equal((await registry.getSkill({id:'example',referencePaths:[path]})).references[0].content,'移管教材');
+  assert.equal((await registry.getExecutableSkill({id:'example',referencesOnly:true,referencePaths:[path]})).references[0].content,'旧教材');
+  assert.equal(decodeBundle('ordinary Markdown'),null);
+  assert.throws(()=>decodeBundle('<!-- my-portal-skill-bundle-v1 -->\ninvalid'),/Invalid Skill bundle/);
+  await assert.rejects(registry.upsertSkill({skill:{...skill,body:portable},referenceEdits:[{path,content:'ambiguous'}],expectedRevision:5,confirm:true}),/either a Skill bundle/);
  } finally {Module._load=original;}
 });
