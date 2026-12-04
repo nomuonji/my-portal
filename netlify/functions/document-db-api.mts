@@ -63,6 +63,7 @@ function collectionPath(value: unknown) {
     throw new Error("Invalid collection path");
   }
   if (["prompts", "prompt_versions", chromeCredential.COLLECTION].includes(parts[0])) throw new Error("Use the dedicated prompt API");
+  if (["contexts", "contextEvents", "selfModels", "selfModelRecords", "selfModelEvents", "selfModelGrants"].includes(parts[0])) throw Object.assign(new Error("Use the dedicated authorized API"), {status:403});
   return path;
 }
 
@@ -217,7 +218,7 @@ export default async (request: Request) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message === "UNAUTHORIZED") return json({ error: "Unauthorized" }, 401);
-    return json({ error: message }, 500);
+    return json({ error: message }, Number((error as any)?.status) === 403 ? 403 : 500);
   }
 };
 
