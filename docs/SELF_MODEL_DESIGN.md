@@ -1,5 +1,5 @@
 # 自己モデル（Self Model）実装設計
-- 状態: Proposed / 実装前の設計契約
+- 状態: 実装済みの設計契約（2026-12-04 認証方針改訂）
 - 対象: My Portal
 - 日付: 2026-12-04
 - 本書は汎用の設計のみ。実ユーザーの記録、思想、人物リスト、評価、個人識別子、認証情報は公開リポジトリに含めない。例とテストは合成データのみ。
@@ -20,7 +20,7 @@
 | 嗜好 | functions/personalTasteStore.js, scripts/personal-taste-smoke.js | explicit_user等の区別、根拠、監査履歴、読み取り集計が既存。作品評価はそのまま維持。 |
 | 旧User Model | functions/contextStore.js の profileFacts / profileGetContext / profileFactUpsert / profileFactUpdate | 既存の事実と推論がある。意味の重複は参照・段階的整理。無条件移行禁止。 |
 | DB | functions/documentDb.js, scripts/turso-transaction-smoke.js | Firestore/Tursoを切り替えるアダプタ、runTransaction。使用中のbackendを実行時確認し、現在のDBを唯一の書込先とする。 |
-| MCP | netlify/functions/mcp.mts, functions/mcpAuthConfig.js | Context・Tasteの登録とdispatch、既存のaccess key/OAuth。認可は現行コード上、広いagent-ideas scope。自己モデルに必要なアクセス制御を追加検証する。 |
+| MCP | netlify/functions/mcp.mts, functions/mcpAuthConfig.js | Context・Tasteの登録とdispatch、既存のaccess key/OAuth。既存の本人用access key/OAuthと署名・リソース検証を共用。自己モデル固有の接続許可は設けない。 |
 | Web API | netlify/functions/agent-ideas-api.mts | Firebase ID tokenのverifyがある。モデル所有者の認可は別途必要。ログイン済みというだけで本人とみなさない。 |
 | UI | src/App.js, src/components/PersonalTaste.js | React/MUI、/taste、/thinking、/imakoko。本人向けナビを再利用。 |
 | 全体イマココ | functions/globalOverview.js, functions/worldMap.js | Context全体を読む投影がありstateBrief/decisionBrief等を返す。機微情報を含むContextをそのまま流さない対策が必要。 |
@@ -138,12 +138,12 @@ flowchart TD
 
 | ツール（案） | 契約 |
 |---|---|
-| self_model_get | purpose, slice, asOf?, cursor?, limit?。目的別の最小read view、axis version/根拠ID/欠測、revision、coverage。機微データは明示的に認可された本人向け読み取りのみ。 |
+| self_model_get | purpose, slice, asOf?, cursor?, limit?。目的別の最小read view、axis version/根拠ID/欠測、revision、coverage。機微データは既存My Portal認証を通過した本人向け読み取りのみ。 |
 | self_model_observe | evidence + observations または既存の根拠参照、expectedRevision, idempotencyKey, reason。所有者/型/参照/根拠検証、原子的に追記。本人の明示内容を越える観測を拒否。 |
 | self_model_revise | discriminated typed operations (axis.newVersion, hypothesis.upsert, tension.update, trajectory.append, role_model.upsert, role_aspect.upsert, unknown.update, exploration.record, observation.correct 等), expectedRevision, idempotencyKey, reason。全JSON上書きを禁止。 |
 | self_model_exploration_plan | read-onlyの未解明/葛藤/検証履歴から候補となる問い・比較要件・参照を返す。LLMに未観測を確定させない。探索結果を保存するのは別のrevise。 |
 
-本人の画面からの訂正・削除・履歴閲覧・機微情報アクセスの許可/撤回も実装対象。削除・エクスポートは本人認可の専用Web APIとし、汎用エージェントの書き込み権限に含めない。履歴はカーソルで必要時のみ。エラー: unauthorized/forbidden, validation, revision_conflict (HTTP 409), missing_source, idempotency_conflict, migration_pending。エラー本文に機微の値を含めない。
+本人の画面からの訂正・削除・履歴閲覧を実装対象とする。MCPの接続管理はMy Portal共通認証に従う。削除・エクスポートは本人認可の専用Web APIとし、汎用エージェントの書き込み権限に含めない。履歴はカーソルで必要時のみ。エラー: unauthorized/forbidden, validation, revision_conflict (HTTP 409), missing_source, idempotency_conflict, migration_pending。エラー本文に機微の値を含めない。
 
 ファイル単位の実装入口（案）:
 - functions/selfModelStore.js, selfModelSchema.js, selfModelAccess.js
@@ -162,14 +162,14 @@ flowchart TD
 - 葛藤/未知: 対照する軸、例外、異なる仮説、次に調べる具体例。無理に解消しない。
 - ロールモデル: 人物名・参考にしたい具体的側面・反面教師としての側面・参考作品/行動・自分で試したこと。実在人物の画像は権利と表示元を確認できる時だけ。人物ID未解決は表示で明記し、同名を勝手に統合しない。
 - 探索: 事例カード/原典/活動条件、本人の反応入力、比較、実践の結果。手入力とチャット由来を同一正本に。履歴と訂正は必要時に開く。
-- 設定: 機微領域の開示・利用範囲、データ参照/訂正/削除/エクスポート。第三者には非公開。通知・スケジュールはデフォルトで増やさない。
+- 設定: データ参照/訂正/削除/エクスポート。第三者には非公開。通知・スケジュールはデフォルトで増やさない。
 
 ## 9. 認可・プライバシー・データ最小化（リリース前必須）
 
 現状の汎用Contextはlist/get/full world map等で本文を取得できる。既存モデル試作が含む本人情報に対しても対応が必要。認証済みであっても誰でも本人情報を読める設計は不可。
 
 - Web: 実際のFirebase UIDとモデル所有者をサーバーで照合する。所有者は信頼できる既存の本人設定/明示承認済みの設定から取得。リクエストownerIdや自由入力actorを信用しない。
-- MCP: 機微データには専用のアクセス許可（認証済みクライアントの識別と所有者が許可したread/write・用途）。既存agent-ideas tokenやdirect keyだけで自動開放しない。既存scopeの互換と認可方式を実装時確認し、必要な場合に本人が接続を承認。設定できない環境は安全に拒否し、例外の迂回経路を作らない。
+- MCP: 本人専用My Portalの既存access key/OAuth認証、署名・リソース検証と設定済み本人UIDの照合を共用する。既存のX研究等と同じsecure-access境界を使い、自己モデル専用の指紋・接続許可・read/write grantを廃止する（本人指示）。認証・本人の確認に失敗した場合は拒否する。通常のWeb画面はFirebase本人UID照合を維持する。自己モデルの取得結果を第三者へ公開しない。
 - 非機微な探索ブリーフと明示許可された本人向けの詳細を分ける。一般の起動・一覧・検索・全体イマココ・ログ・実行キュー・通知・Git・CI fixtureには機微の値を含めない。対象Contextの旧イベント/履歴、旧移行元も含め全経路を確認。公開コンテンツ/third-party向け検索に本人の政治・宗教等を入力しない。
 - API no-store、適切なCORS/CSRF・認証境界、エラー/監査ログの最小化、ブラウザの永続キャッシュと外部解析から除外。外部embeddingなし。
 - 保存時に機微区分・出典・利用範囲。AIが機微な属性を推定しない。本人の明示発言であるという主張と暗号学的本人認証を混同しない。根拠の信頼性が未確認なら明示。
@@ -203,7 +203,7 @@ flowchart TD
 - ロールモデルへの明示登録→特定側面の学習目標、単なる嗜好や第三者の政治的思想の推定に変換されない。人物同定未解決でも登録ラベル維持。複数対象と反面教師の混在。
 - 軸分割・意味変更後に旧観測と履歴が読める。数値投影は異版・低coverage・未観測で誤った距離を返さない。
 - 観測とイベントの途中失敗で両方rollback、並行expectedRevisionで一方のみ成功、同一idempotencyKey再送で増殖なし、異なる内容の再使用を拒否。
-- 認証なし、別UID、汎用MCP key、目的外client、別scope、旧Contextのget/list/history、世界地図full/compact/tree、検索/export/エラー/ログ等から機微本文が漏れない。認可済みの所有者はアクセスでき、撤回後は不可。
+- 認証なし、不正な署名・無効なトークン、別Web UID、旧Contextのget/list/history、世界地図full/compact/tree、検索/export/エラー/ログ等から機微本文が漏れない。既存の有効なMCP認証（OAuthまたはaccess key）では別の許可なしにアクセスできる。Webの本人専用操作は引き続きMCPに公開しない。
 - 旧形式→dry run→移行→再試行→実DB読戻し。参照欠落やrevision変更時に切替拒否。移行中断・切替後の差分付きrollbackで観測を失わない。一般Contextと既存taste/profileFactsを壊さない。
 - UI: PC/mobile、欠測の可視化、軸/時系列/人物の根拠閲覧、競合編集、本人訂正・削除。表示だけでなく保存と読戻し。一般のログイン済み別ユーザーも拒否。
 - 用途テスト: 異なる2事例を比較し、本人の反応（テストでは合成）を追記→正しい仮説だけを改訂→探索ブリーフが変化。単にテキストを生成しただけでモデル改善済みとしない。
@@ -212,7 +212,7 @@ flowchart TD
 
 ## 12. 未決定事項・制約
 - 本番のDB設定・本人UID/既存認可の最終的な許可範囲・旧Contextの露出範囲は実装前に実測。現コードを読んだだけでは保証しない。
-- どのprofileFactsが自己モデルと同じ意味か、どの外部クライアントに機微情報を開示してよいかは未確認。既存の認証境界を無条件に流用しない。
+- どのprofileFactsが自己モデルと同じ意味か、外部公開や第三者利用への権限拡張は対象外。本人専用My Portalの共通認証を利用する。
 - 軸・アンカー・ロールモデルの参考側面は本人が今後定義・修正する。例の軸を初期必須スキーマにしない。
 - UI名称と物理ファイル名は設計上の提案。実装段階で現行規約に合わせて調整可能。新規cron、DBサービス、外部LLM/embedding、追加課金は前提にしない。
-- 本書作成時点ではソース改修・DB移行・専用画面/MCP/ベクトルの稼働は未実施。
+- 実装・初期37件の移行はPR #298〜#300で完了。認証簡素化は本改訂で反映。専用接続許可の旧レコードが残る場合も認可判断には一切使用せず、モデル全消去時の対象に含める。

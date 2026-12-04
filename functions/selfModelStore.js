@@ -9,15 +9,13 @@ const iso=v=>v?.toDate?.()?.toISOString?.()||(typeof v==='string'?v:null);
 async function owner(auth){return resolveOwnerUid(auth,{ownerUid:env('SELF_MODEL_OWNER_UID')||env('X_RESEARCH_MCP_OWNER_UID'),ownerEmail:env('SELF_MODEL_OWNER_EMAIL')||env('X_RESEARCH_MCP_OWNER_EMAIL')});}
 async function webOwner(auth,user){const uid=await owner(auth);if(!user?.uid||user.uid!==uid)err('SELF_MODEL_FORBIDDEN',403);return uid;}
 function clientHash(clientId){check(typeof clientId==='string'&&clientId.length>0&&clientId.length<=4096);return digest(clientId);}
-function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),events:database.collection('selfModelEvents'),grants:database.collection('selfModelGrants'),legacy:database.collection('contexts').doc(LEGACY)};}
+function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),events:database.collection('selfModelEvents'),legacy:database.collection('contexts').doc(LEGACY)};}
 const recordRef=(r,id)=>r.records.doc(r.modelId+'-'+id);
 const eventRef=(r,key)=>r.events.doc(r.modelId+'-'+digest(key));
 const own=(doc,uid,r)=>doc.ownerId===uid&&doc.modelId===r.modelId;
 function safeRecord(doc){const d=doc.data();return {id:d.id,kind:d.kind,data:d.data,revision:d.revision,updatedAt:iso(d.updatedAt)};}
-async function mcpOwner(authAdmin,auth,access){if(auth?.kind!=='access'||!auth.clientId)err('SELF_MODEL_FORBIDDEN',403);const uid=await owner(authAdmin),r=refs(uid);const g=await r.grants.doc(r.modelId+'-'+clientHash(auth.clientId)).get();if(!g.exists||!own(g.data(),uid,r)||g.data().active!==true||!g.data().permissions?.includes(access))err('SELF_MODEL_CLIENT_APPROVAL_REQUIRED',403);return uid;}
-function pairing(auth){if(auth?.kind!=='access'||!auth.clientId)err('SELF_MODEL_FORBIDDEN',403);return {clientFingerprint:clientHash(auth.clientId),instruction:'Open the owner-only Self Model UI and approve this client fingerprint explicitly.'};}
-async function setGrant(uid,input){const {clientFingerprint,active,permissions}=input;if(!/^[a-f0-9]{64}$/.test(clientFingerprint)||typeof active!=='boolean'||!Array.isArray(permissions)||permissions.some(p=>!['read','write'].includes(p)))err('SELF_MODEL_INVALID');const r=refs(uid);await r.grants.doc(r.modelId+'-'+clientFingerprint).set({modelId:r.modelId,ownerId:uid,clientFingerprint,active,permissions:[...new Set(permissions)],updatedAt:stamp()});return {clientFingerprint,active,permissions};}
-async function grants(uid){const r=refs(uid),snap=await r.grants.where('modelId','==',r.modelId).limit(100).get();return {items:snap.docs.filter(d=>own(d.data(),uid,r)).map(d=>({clientFingerprint:d.data().clientFingerprint,active:d.data().active,permissions:d.data().permissions}))};}
+// Caller must already have passed the shared MCP bearer and secure-signing checks.
+async function mcpOwner(authAdmin,auth){if(!['access','access-key'].includes(auth?.kind)||!auth.clientId)err('SELF_MODEL_FORBIDDEN',403);return owner(authAdmin);}
 async function migrate(uid){
  const r=refs(uid);return r.database.runTransaction(async tx=>{
   const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
@@ -116,7 +114,7 @@ async function removeRecords(uid,input={}){
  });
 }
 // Owner-only explicit complete erasure of the active model, its audit history, legacy events,
-// and client grants. Never invoked by deployment or agents. External backups are not in scope.
+// and any retired grant records. Never invoked by deployment or agents. External backups are not in scope.
 async function erase(uid,input={}){
  check(input.confirmation==='ERASE SELF MODEL'&&Number.isInteger(input.expectedRevision)&&input.expectedRevision>=1);
  const r=refs(uid);
@@ -124,11 +122,11 @@ async function erase(uid,input={}){
   const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
   if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
   if(m.data().revision!==input.expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
-  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),grants=await readOwned(tx,r.grants,r,uid),old=await legacyEvents(tx,r);
+  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),retiredGrants=await readOwned(tx,r.database.collection('selfModelGrants'),r,uid),old=await legacyEvents(tx,r);
   // Do not partially erase if the backend would exceed its atomic write limit.
-  const size=records.length+events.length+grants.length+old.length+2;
+  const size=records.length+events.length+retiredGrants.length+old.length+2;
   if(size>450&&require('./documentDb').backend()!=='turso')err('SELF_MODEL_CAPACITY',409);
-  for(const d of [...records,...events,...grants,...old])tx.delete(d.ref);
+  for(const d of [...records,...events,...retiredGrants,...old])tx.delete(d.ref);
   tx.delete(r.model);
   if(legacy.exists)tx.set(r.legacy,{title:'自己モデル',summary:'本人がデータを消去済み',purpose:'自己理解の探索',decisions:'',currentState:'消去済み',nextActions:'',domains:['self-model'],projectIds:[],status:'active',revision:Number(legacy.data().revision||0)+1,selfModelErased:true,updatedAt:stamp()});
   return {erased:true,records:records.length,events:events.length+old.length,externalBackupsNotCovered:true};
@@ -192,4 +190,4 @@ async function initializeVerified(uid){
  }catch(e){const msg=String(e?.message||'');const code=/^SELF_MODEL_[A-Z_]+$/.test(msg)?msg:/^[A-Za-z0-9_/-]{1,80}$/.test(String(e?.code||''))?String(e.code):'SELF_MODEL_UNCLASSIFIED';throw Object.assign(Error(code),{stage,status:Number(e?.status)||500});}
 }
 
-module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
+module.exports={owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
