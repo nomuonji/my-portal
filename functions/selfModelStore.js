@@ -20,10 +20,10 @@ async function setGrant(uid,input){const {clientFingerprint,active,permissions}=
 async function grants(uid){const r=refs(uid),snap=await r.grants.where('modelId','==',r.modelId).limit(100).get();return {items:snap.docs.filter(d=>own(d.data(),uid,r)).map(d=>({clientFingerprint:d.data().clientFingerprint,active:d.data().active,permissions:d.data().permissions}))};}
 async function migrate(uid){
  const r=refs(uid);return r.database.runTransaction(async tx=>{
-  const [m,legacy]=await Promise.all([tx.get(r.model),tx.get(r.legacy)]);
+  const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
   if(m.exists){if(!own(m.data(),uid,r))err('SELF_MODEL_FORBIDDEN',403);return {initialized:true,revision:m.data().revision,count:m.data().recordCount,reused:true};}
   if(!legacy.exists)err('SELF_MODEL_SOURCE_MISSING',409);
-  const raw=legacy.data();let state;try{state=JSON.parse(raw.currentState);}catch{err('SELF_MODEL_MIGRATION_SCHEMA',409);}
+  const raw=legacy.data();if(raw.selfModelErased===true)err('SELF_MODEL_SOURCE_ERASED',409);let state;try{state=JSON.parse(raw.currentState);}catch{err('SELF_MODEL_MIGRATION_SCHEMA',409);}
   const items=seedFromLegacy(state),now=stamp(),sourceRevision=raw.revision;
   // Preserve the exact old snapshot in protected events; no individual data in Git or generic Context projection.
   for(const item of items)tx.set(recordRef(r,item.id),{...item,modelId:r.modelId,ownerId:uid,revision:1,createdAt:now,updatedAt:now});
@@ -34,7 +34,7 @@ async function migrate(uid){
  });
 }
 async function get(uid,input={}){
- const r=refs(uid),m=await r.model.get();if(!m.exists)return {initialized:false,revision:0,items:[],migrationAvailable:(await r.legacy.get()).exists};if(!own(m.data(),uid,r))err('SELF_MODEL_FORBIDDEN',403);
+ const r=refs(uid),m=await r.model.get();if(!m.exists){const source=await r.legacy.get();return {initialized:false,revision:0,items:[],migrationAvailable:source.exists&&source.data().selfModelErased!==true,erased:source.data()?.selfModelErased===true};}if(!own(m.data(),uid,r))err('SELF_MODEL_FORBIDDEN',403);
  if(input.kind!==undefined&&!kinds.has(input.kind))err('SELF_MODEL_INVALID');
  const limit=Math.min(Math.max(Number(input.limit)||60,1),100);
  let query=r.records.where('modelId','==',r.modelId);if(input.kind)query=query.where('kind','==',input.kind);
@@ -49,7 +49,7 @@ async function revise(uid,input={},actor='owner-ui'){
  const changes=operations.map(o=>{check(o&&o.op==='upsert');return cleanRecord(o.record);});check(new Set(changes.map(c=>c.id)).size===changes.length);
  const r=refs(uid),event=eventRef(r,idempotencyKey),requestDigest=digest({expectedRevision,reason,changes});
  return r.database.runTransaction(async tx=>{
-  const [m,prior]=await Promise.all([tx.get(r.model),tx.get(event)]);
+  const m=await tx.get(r.model),prior=await tx.get(event);
   if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
   if(prior.exists){if(!own(prior.data(),uid,r)||prior.data().requestDigest!==requestDigest)err('SELF_MODEL_IDEMPOTENCY_CONFLICT',409);return {revision:prior.data().revisionAfter,reused:true};}
   if(m.data().revision!==expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
@@ -70,7 +70,94 @@ async function history(uid,input={}){
  const limit=Math.min(Math.max(Number(input.limit)||30,1),100);
  let q=r.events.where('modelId','==',r.modelId).orderBy('revisionAfter','desc');
  if(input.before!==undefined){check(Number.isInteger(input.before)&&input.before>0);q=q.startAfter(input.before);}
- const snap=await q.limit(limit+1).get(),items=snap.docs.filter(d=>own(d.data(),uid,r)).slice(0,limit).map(doc=>{const d=doc.data();return {kind:d.kind,revision:d.revisionAfter,reason:d.reason||'初期移行',actor:d.actor||'migration',createdAt:iso(d.createdAt),changes:d.kind==='migration'?d.recordIds?.length||0:d.after?.length||0};});
+ const snap=await q.limit(limit+1).get(),items=snap.docs.filter(d=>own(d.data(),uid,r)).slice(0,limit).map(doc=>{const d=doc.data();return {kind:d.kind,revision:d.revisionAfter,reason:d.reason||'初期移行',actor:d.actor||'migration',createdAt:iso(d.createdAt),changes:d.kind==='migration'?d.recordIds?.length||0:d.kind==='remove'?d.before?.length||0:d.after?.length||0};});
  return {items,nextBefore:snap.docs.length>limit?items.at(-1)?.revision:null};
 }
-module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,clientHash};
+
+// Read a complete, consistent export in the owner's browser only. No external destinations.
+async function readOwned(tx,collection,r,uid,limit=2000){
+ const snap=await tx.get(collection.where('modelId','==',r.modelId).limit(limit+1));
+ if(snap.docs.length>limit)err('SELF_MODEL_CAPACITY',409);
+ if(snap.docs.some(d=>!own(d.data(),uid,r)))err('SELF_MODEL_FORBIDDEN',403);
+ return snap.docs;
+}
+async function legacyEvents(tx,r){
+ const snap=await tx.get(r.database.collection('contextEvents').where('contextId','==',LEGACY).limit(2001));
+ if(snap.docs.length>2000)err('SELF_MODEL_CAPACITY',409);
+ return snap.docs;
+}
+function omitIdentity(d){const {ownerId,modelId,...rest}=d;return rest;}
+async function exportModel(uid){
+ const r=refs(uid);
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),old=await legacyEvents(tx,r);
+  return {schemaVersion:1,exportedAt:new Date().toISOString(),revision:m.data().revision,records:records.map(safeRecord),events:events.map(d=>omitIdentity(d.data())),legacyEvents:old.map(d=>({id:d.id,...d.data()})),note:'Private owner export. External backups are outside this export.'};
+ });
+}
+// Remove from the current model without misrepresenting retained audit history as erased.
+// The owner must remove dependent references or records in the same operation.
+async function removeRecords(uid,input={}){
+ const {ids,expectedRevision,reason,idempotencyKey}=input;
+ check(Array.isArray(ids)&&ids.length>=1&&ids.length<=30&&ids.every(idOk)&&new Set(ids).size===ids.length&&Number.isInteger(expectedRevision)&&expectedRevision>=1&&typeof reason==='string'&&reason.trim().length>0&&reason.length<=600&&typeof idempotencyKey==='string'&&idempotencyKey.length>=8&&idempotencyKey.length<=160);
+ const r=refs(uid),event=eventRef(r,idempotencyKey),requestDigest=digest({ids,expectedRevision,reason,op:'remove'});
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model),prior=await tx.get(event);
+  if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  if(prior.exists){if(!own(prior.data(),uid,r)||prior.data().requestDigest!==requestDigest)err('SELF_MODEL_IDEMPOTENCY_CONFLICT',409);return {revision:prior.data().revisionAfter,reused:true,historyRetained:true};}
+  if(m.data().revision!==expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const old=await allRecords(tx,r,uid),chosen=new Set(ids),before=old.filter(x=>chosen.has(x.id)),remain=old.filter(x=>!chosen.has(x.id));check(before.length===ids.length,'SELF_MODEL_REFERENCE');
+  validateLinks(remain);
+  const revision=expectedRevision+1,now=stamp();
+  for(const id of ids)tx.delete(recordRef(r,id));
+  tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'remove',actor:'owner-ui',reason,requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,before,after:[],createdAt:now});
+  tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now});
+  return {revision,recordCount:remain.length,historyRetained:true};
+ });
+}
+// Owner-only explicit complete erasure of the active model, its audit history, legacy events,
+// and client grants. Never invoked by deployment or agents. External backups are not in scope.
+async function erase(uid,input={}){
+ check(input.confirmation==='ERASE SELF MODEL'&&Number.isInteger(input.expectedRevision)&&input.expectedRevision>=1);
+ const r=refs(uid);
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
+  if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  if(m.data().revision!==input.expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),grants=await readOwned(tx,r.grants,r,uid),old=await legacyEvents(tx,r);
+  // Do not partially erase if the backend would exceed its atomic write limit.
+  const size=records.length+events.length+grants.length+old.length+2;
+  if(size>450&&require('./documentDb').backend()!=='turso')err('SELF_MODEL_CAPACITY',409);
+  for(const d of [...records,...events,...grants,...old])tx.delete(d.ref);
+  tx.delete(r.model);
+  if(legacy.exists)tx.set(r.legacy,{title:'自己モデル',summary:'本人がデータを消去済み',purpose:'自己理解の探索',decisions:'',currentState:'消去済み',nextActions:'',domains:['self-model'],projectIds:[],status:'active',revision:Number(legacy.data().revision||0)+1,selfModelErased:true,updatedAt:stamp()});
+  return {erased:true,records:records.length,events:events.length+old.length,externalBackupsNotCovered:true};
+ });
+}
+async function createEmpty(uid,input={}){
+ check(input.confirm===true);const r=refs(uid);
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
+  if(m.exists)err('SELF_MODEL_ALREADY_INITIALIZED',409);
+  if(legacy.exists&&legacy.data().selfModelErased!==true)err('SELF_MODEL_MIGRATION_REQUIRED',409);
+  const now=stamp();tx.set(r.model,{modelId:r.modelId,ownerId:uid,schemaVersion:1,revision:1,recordCount:0,createdAt:now,updatedAt:now});return {initialized:true,revision:1,recordCount:0};
+ });
+}
+async function vector(uid){
+ const r=refs(uid);return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const rows=await allRecords(tx,r,uid),superseded=new Set(rows.map(x=>x.data.supersedes).filter(Boolean)),active=rows.filter(x=>!superseded.has(x.id));
+  const axes=active.filter(x=>x.kind==='axis').sort((a,b)=>(a.data.axisKey||a.id).localeCompare(b.data.axisKey||b.id));
+  const dimensions=axes.map(a=>({axisId:a.id,axisKey:a.data.axisKey||a.id,definitionVersion:a.data.version,type:a.data.type,scale:a.data.scale||null}));
+  const projections={};
+  for(const aspect of ['position','aspiration','importance']){
+   const values=axes.map(a=>{const v=active.filter(x=>x.kind==='observation'&&x.data.axisId===a.id&&x.data.axisVersion===a.data.version&&x.data.aspect===aspect);
+    if(v.length!==1||v[0].data.valueState!=='numeric')return null;
+    return v[0].data.value;});
+   projections[aspect]={values,mask:values.map(v=>v!==null),coverage:axes.length?values.filter(v=>v!==null).length/axes.length:0};
+  }
+  return {schemaVersion:1,modelRevision:m.data().revision,dimensionSignature:digest(dimensions),dimensions,projections,note:'Numeric observations only. Missing and competing observations remain null. No external embedding, no total score.'};
+ });
+}
+
+module.exports={owner,webOwner,mcpOwner,pairing,setGrant,grants,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,clientHash};
