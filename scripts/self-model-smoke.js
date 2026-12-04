@@ -56,7 +56,7 @@ test('store migration, retries, conflicting writes and grants operate on actual 
   const client={kind:'access',clientId:'test-client'};await assert.rejects(()=>store.mcpOwner({},client,'read'),/APPROVAL_REQUIRED/);
   const fp=store.pairing(client).clientFingerprint;await store.setGrant(uid,{clientFingerprint:fp,active:true,permissions:['read']});
   assert.equal(await store.mcpOwner({},client,'read'),uid);await assert.rejects(()=>store.mcpOwner({},client,'write'),/APPROVAL_REQUIRED/);
-  const migration=await store.migrate(uid);assert.equal(migration.count,8);assert.equal((await store.migrate(uid)).reused,true);
+  const migration=await store.initializeVerified(uid);assert.equal(migration.verified,true);assert.equal(migration.count,8);assert.equal((await store.initializeVerified(uid)).verified,true);assert.equal((await store.migrate(uid)).reused,true);
   assert.equal(documents.get('contexts/life-direction-model').revision,4);
   const first=await store.get(uid,{limit:3});assert.equal(first.items.length,3);assert.ok(first.nextCursor);
   const second=await store.get(uid,{limit:100,cursor:first.nextCursor});assert.equal(second.items.length,5);
@@ -78,4 +78,16 @@ test('store migration, retries, conflicting writes and grants operate on actual 
   const erased=await store.erase(uid,{expectedRevision:3,confirmation:'ERASE SELF MODEL'});assert.equal(erased.erased,true);assert.ok([...documents.keys()].every(k=>k==='contexts/life-direction-model'));assert.equal((await store.get(uid)).migrationAvailable,false);await assert.rejects(()=>store.migrate(uid),/SOURCE_ERASED/);
   assert.equal((await store.createEmpty(uid,{confirm:true})).recordCount,0);
  }finally{for(const [p,old] of [[dbPath,oldDb],[ownerPath,oldOwner],[storePath,oldStore]])if(old)require.cache[p]=old;else delete require.cache[p];}
+});
+
+test('release proof is limited to a fresh exact fixed-action request and does not accept owner selection',()=>{
+ const {makeProof,verifyProof}=require('../functions/selfModelRelease');
+ const now=1700000000000,key='synthetic-test-signing-key-01234567890123456789';
+ const env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?key:'';
+ const proof=makeProof(env,now);assert.equal(verifyProof(proof,env,now),true);
+ assert.equal(verifyProof(proof,env,now+120001),false);
+ assert.equal(verifyProof({...proof,ownerId:'other'},env,now),false);
+ assert.equal(verifyProof({...proof,timestamp:String(now+1)},env,now),false);
+ assert.equal(verifyProof(proof,()=> 'different-synthetic-signing-key-0123456789',now),false);
+ assert.equal(verifyProof(proof,()=>'',now),false);
 });
