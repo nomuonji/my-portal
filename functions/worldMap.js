@@ -13,6 +13,7 @@ const DB_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const COLLECTION = 'portalContextAtlas';
 const DOC_ID = 'home';
 const ROUTES = Object.freeze([
+  { id:'self-model', title:'自己モデル', description:'本人の方向性・価値観の変遷・多次元軸・葛藤・ロールモデル・未知を根拠付きで管理し、具体的活動の探索に活かす。', keywords:['自己モデル','人生','方向性','ロールモデル','葛藤','活動探索'], projectId:'my-portal', primary:'My Portal Self Model', tools:['self_model_get','self_model_observe','self_model_revise','self_model_exploration_plan','self_model_client_fingerprint'], spaceIds:[], url:'/self-model', boundary:'本人向けの関連する依頼でのみ認可済みクライアントから参照。未観測を推定で確定せず、機微情報を外部検索・公開・第三者への働きかけに用いない。既存Contextは索引、Tasteは嗜好評価の正本。' },
   { id: 'prompt-library', title: 'プロンプト管理', description: '改善・制作・調査など再利用する指示文の正本。現行版と履歴を管理。', keywords: ['プロンプト','改善プロンプト','prompt','テンプレート'], projectId: 'my-portal', primary: 'My Portal prompts / prompt_versions', tools: ['prompt_list','prompt_get','prompt_create','prompt_update','prompt_version_create'], spaceIds: [], url: '/prompts', boundary: 'アウトプットDB・Skill・Method・定期ジョブとは独立。本人の具体的な依頼時のみ登録・改訂。保存は実行を意味しない。' },
   {
     id: 'meta-strategy', title: '興味・暮らし・全活動の提案ストック',
@@ -289,6 +290,7 @@ async function get() {
 
 // Placement rule for the agent-side registries. One question per layer; nothing is written in two layers.
 const LAYERS = [
+  { layer:'Self Model', question:'本人がどのように生きたいか、何が未解明か', holds:'多次元軸・明示観測・変遷・葛藤・ロールモデル・探索。認可済みの本人向け用途のみ', tools:'self_model_get / self_model_observe / self_model_revise / self_model_exploration_plan' },
   { layer: 'World Home', question: 'どこの仕事で、正本はどこか', holds: 'routes・projects・Agent Guide', tools: 'world_map_get' },
   { layer: 'Operator / Repo', question: '数値・実データは何か', holds: '測定値・在庫・公開状態などの正本', tools: '各Operator' },
   { layer: 'Context', question: 'このプロジェクトで何が決まっていて、今どこか', holds: '目的・決定・訂正・現在地・次の行動', tools: 'context_list / context_get' },
