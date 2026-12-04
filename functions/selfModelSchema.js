@@ -64,6 +64,7 @@ function seedFromLegacy(state){
  for(const {id,...data} of state.tensions||[])put(id,'tension',data);
  for(const {id,kind,...data} of state.roleModels||[])put(id,'role_model',{...data,subjectKind:kind,relation:'aspirational',aspectLinks:[]});
  (state.unknowns||[]).forEach((question,i)=>put('unknown-'+(i+1),'unknown',{question,status:'open'}));
+ for(const {id,...data} of state.explorations||[])put(id,'exploration',data);
  check(out.length>0&&out.length<=150,'SELF_MODEL_MIGRATION_SIZE');validateLinks(out);return out;
 }
 function publicContext(c){if(c.id!==LEGACY)return c;return {id:c.id,title:'自己モデル',summary:'本人の方向性の探索・自己理解（詳細は専用画面）',purpose:'具体的な活動の発見と本人の判断による更新',decisions:'専用モデルの参照索引',currentState:'自己モデルの詳細は本人認可の専用経路から参照',nextActions:'事例を比較し、本人の反応・経験に基づいて更新',projectIds:c.projectIds||[],domains:['self-model'],status:c.status,revision:c.revision,createdAt:c.createdAt,updatedAt:c.updatedAt};}
