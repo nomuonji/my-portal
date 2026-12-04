@@ -24,3 +24,51 @@ test('invalid record shape, references and duplicate IDs fail closed',()=>{
  assert.throws(()=>cleanRecord({id:'a/b',kind:'axis',data:{}}));
  const rows=seedFromLegacy(seed);assert.throws(()=>validateLinks([...rows,rows[0]]));assert.throws(()=>validateLinks(rows.filter(r=>r.id!=='E1')),/REFERENCE/);
 });
+
+test('version lineage is explicit, not an overwrite or a change of scale in an old observation',()=>{
+ const rows=seedFromLegacy(seed),axis=rows.find(r=>r.kind==='axis');
+ const next=cleanRecord({id:'A2',kind:'axis',data:{...axis.data,version:2,supersedes:'A1'}});
+ assert.doesNotThrow(()=>validateLinks([...rows,next]));
+ assert.throws(()=>validateLinks([...rows,{...next,data:{...next.data,version:3}}]),/AXIS_VERSION/);
+ assert.throws(()=>validateLinks([...rows,{...next,data:{...next.data,axisKey:'different'}}]),/AXIS_VERSION/);
+});
+test('store migration, retries, conflicting writes and grants operate on actual store logic using transactional synthetic DB',async()=>{
+ const {createHash}=require('node:crypto');
+ const documents=new Map([['contexts/life-direction-model',{title:'Synthetic',summary:'Synthetic',purpose:'Synthetic',decisions:'Synthetic',currentState:JSON.stringify(seed),nextActions:'Synthetic',revision:3}]]);
+ const copy=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
+ const snap=(key,value)=>({id:key.split('/').pop(),exists:value!==undefined,data:()=>copy(value)});
+ const query=(name,filters=[],cap=10000,order=null,direction='asc',cursor=undefined)=>({name,filters,cap,order,direction,cursor,
+  where(k,op,v){assert.equal(op,'==');return query(name,[...filters,[k,v]],cap,order,direction,cursor)},
+  limit(n){return query(name,filters,n,order,direction,cursor)},orderBy(k,dir='asc'){return query(name,filters,cap,k,dir,cursor)},startAfter(v){return query(name,filters,cap,order,direction,v)},
+  doc(id){return {key:name+'/'+id,get:async()=>snap(name+'/'+id,documents.get(name+'/'+id)),set:async(v)=>documents.set(name+'/'+id,copy(v))}},
+  get:async()=>read(query(name,filters,cap,order,direction,cursor),documents)});
+ const read=(ref,map)=>{if(ref.key)return snap(ref.key,map.get(ref.key));let rows=[...map.entries()].filter(([k,v])=>k.startsWith(ref.name+'/')&&ref.filters.every(([f,x])=>v[f]===x));if(ref.order)rows.sort((a,b)=>{const x=a[1][ref.order],y=b[1][ref.order];return (x<y?-1:x>y?1:0)*(ref.direction==='desc'?-1:1)});if(ref.cursor!==undefined)rows=rows.filter(([,v])=>ref.direction==='desc'?v[ref.order]<ref.cursor:v[ref.order]>ref.cursor);return {docs:rows.slice(0,ref.cap).map(([k,v])=>snap(k,v))}};
+ let tail=Promise.resolve(),fail=false;
+ const database={collection:query,runTransaction(fn){const run=tail.then(async()=>{const staged=new Map([...documents].map(([k,v])=>[k,copy(v)]));const tx={get:async r=>read(r,staged),set:(r,v)=>staged.set(r.key,copy(v)),update:(r,v)=>{if(!staged.has(r.key))throw Error('missing');staged.set(r.key,{...staged.get(r.key),...copy(v)})}};const out=await fn(tx);if(fail)throw Error('injected transaction failure');documents.clear();for(const x of staged)documents.set(...x);return out});tail=run.catch(()=>{});return run;}};
+ const dbPath=require.resolve('../functions/documentDb'),ownerPath=require.resolve('../functions/xResearchMcp'),storePath=require.resolve('../functions/selfModelStore');const oldDb=require.cache[dbPath],oldOwner=require.cache[ownerPath],oldStore=require.cache[storePath];
+ require.cache[dbPath]={id:dbPath,filename:dbPath,loaded:true,exports:{getDocumentDb:()=>database,FieldValue:{serverTimestamp:()=>new Date().toISOString()}}};
+ require.cache[ownerPath]={id:ownerPath,filename:ownerPath,loaded:true,exports:{resolveOwnerUid:async()=> 'owner'}};
+ delete require.cache[storePath];
+ try{
+  const store=require(storePath),uid=await store.webOwner({}, {uid:'owner'});
+  await assert.rejects(()=>store.webOwner({}, {uid:'other'}),/FORBIDDEN/);
+  await assert.rejects(()=>store.mcpOwner({}, {kind:'access-key',clientId:'direct'},'read'),/FORBIDDEN/);
+  const client={kind:'access',clientId:'test-client'};await assert.rejects(()=>store.mcpOwner({},client,'read'),/APPROVAL_REQUIRED/);
+  const fp=store.pairing(client).clientFingerprint;await store.setGrant(uid,{clientFingerprint:fp,active:true,permissions:['read']});
+  assert.equal(await store.mcpOwner({},client,'read'),uid);await assert.rejects(()=>store.mcpOwner({},client,'write'),/APPROVAL_REQUIRED/);
+  const migration=await store.migrate(uid);assert.equal(migration.count,8);assert.equal((await store.migrate(uid)).reused,true);
+  assert.equal(documents.get('contexts/life-direction-model').revision,4);
+  const first=await store.get(uid,{limit:3});assert.equal(first.items.length,3);assert.ok(first.nextCursor);
+  const second=await store.get(uid,{limit:100,cursor:first.nextCursor});assert.equal(second.items.length,5);
+  assert.equal((await store.get('other')).initialized,false);
+  const make=(id,key,expectedRevision=1)=>({expectedRevision,idempotencyKey:key,reason:'synthetic addition',operations:[{op:'upsert',record:{id,kind:'unknown',data:{question:'A new question',status:'open'}}}]});
+  const a=make('unknown-a','test-key-a'),b=make('unknown-b','test-key-b');
+  const results=await Promise.allSettled([store.revise(uid,a),store.revise(uid,b)]);
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.match(results.find(x=>x.status==='rejected').reason.message,/REVISION_CONFLICT/);
+  assert.equal((await store.revise(uid,a)).reused,true);
+  await assert.rejects(()=>store.revise(uid,{...a,reason:'different'}),/IDEMPOTENCY_CONFLICT/);
+  fail=true;await assert.rejects(()=>store.revise(uid,make('unknown-c','test-key-c',2)),/injected/);fail=false;
+  assert.equal((await store.get(uid)).recordCount,9);assert.equal((await store.history(uid)).items.length,2);
+  await store.setGrant(uid,{clientFingerprint:fp,active:false,permissions:[]});await assert.rejects(()=>store.mcpOwner({},client,'read'),/APPROVAL_REQUIRED/);
+ }finally{for(const [p,old] of [[dbPath,oldDb],[ownerPath,oldOwner],[storePath,oldStore]])if(old)require.cache[p]=old;else delete require.cache[p];}
+});
