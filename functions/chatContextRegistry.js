@@ -5,6 +5,7 @@
  */
 const { getDocumentDb, FieldValue } = require('./documentDb');
 const { applyTextEdits } = require('./textEdits');
+const referenceStore = require('./skillReferences');
 const SEEDS = require('./chatSkillSeeds');
 const DB_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const db = () => getDocumentDb(DB_ID);
@@ -54,7 +55,7 @@ function summary(skill) {
 }
 function skillData(snapshot) {
  const v={id:snapshot.id,...snapshot.data()};
- return {...summary(v),body:v.body};
+ return {...summary(v),body:v.body,referenceManifest:referenceStore.manifestOf(v.referenceManifest)};
 }
 async function bootstrapSkills() {
  const collection=db().collection(SKILLS);
@@ -135,7 +136,7 @@ async function getSkill(input) {
  const skill=await readCurrentSkill(input);
  const id=skill.id;
  const dojos=await dojosFor(id);
- return dojos.length?{...skill,dojos,dojoNotice:dojoNotice(dojos,id,skill.revision)}:skill;
+ return referenceStore.select(db(),dojos.length?{...skill,dojos,dojoNotice:dojoNotice(dojos,id,skill.revision)}:skill,input);
 }
 // Read a single immutable version by ID, independent of the 30-entry history
 // display window. Dojo-approved execution must never fall back to a draft.
@@ -148,7 +149,7 @@ async function skillVersionGet(input={}) {
  if(!doc.exists)throw new Error('Chat Skill version not found: '+id+' v'+number);
  const item=doc.data();
  if(item.id!==id||Number(item.versionNumber)!==number)throw new Error('Chat Skill version record mismatch');
- return {...summary(item),versionNumber:number,body:item.body,changeReason:item.changeReason||''};
+ return {...summary(item),versionNumber:number,body:item.body,referenceManifest:referenceStore.manifestOf(item.referenceManifest),changeReason:item.changeReason||''};
 }
 
 // Public execution view always contains the newest approved body.
@@ -165,10 +166,11 @@ async function getExecutableSkill(input={}) {
   if(releases.length!==1||dojos.some(d=>!Number(d.releasedVersion)))
     throw new Error('Chat Skill has missing or conflicting dojo release: '+current.id);
   const approved=await skillVersionGet({id:current.id,versionNumber:releases[0]});
-  executable={...current,body:approved.body,revision:approved.versionNumber,
+  executable={...current,body:approved.body,referenceManifest:approved.referenceManifest,revision:approved.versionNumber,
     registryRevision:current.revision,versionPolicy:'latest_dojo_release',dojos,
     dojoNotice:dojoNotice(dojos,current.id,current.revision)};
  }
+ if(input.referencesOnly===true)return referenceStore.select(db(),executable,input);
  // Casebooks supplement approved text, and never silently authorize a new
  // method or treat observed user examples as general rules.
  if(dojos.length&&input.includeQualitativeEvidence!==false){
@@ -178,6 +180,7 @@ async function getExecutableSkill(input={}) {
     catch(error){return {baseId:d.baseId,status:'unavailable',reason:String(error.message||error).slice(0,300)};}
   }));
  }
+ executable=await referenceStore.select(db(),executable,input);
  if(input.includeRelations===false)return executable;
  return resolveExecutableSkillRelations(executable,input);
 }
@@ -236,6 +239,11 @@ async function upsertSkill(input) {
   draft={id:current.id||existing.id,title:current.title,summary:current.summary,triggers:current.triggers,status:current.status,skillType:current.skillType||'standard',...draft,
    body:applyTextEdits(current.body,input.bodyEdits,'bodyEdits')};
  }
+ if(input.referenceEdits!==undefined && draft.body===undefined){
+  const snap=await db().collection(SKILLS).doc(safeString(draft.id,90)).get();
+  if(!snap.exists)throw Error('referenceEdits needs an existing Skill or a complete new Skill');
+  draft={...snap.data(),...draft};
+ }
  const cleaned=cleanSkill(draft);
  const expectedRevision=Number(input.expectedRevision);
  if(!Number.isInteger(expectedRevision)||expectedRevision<0)throw new Error('expectedRevision must be a nonnegative integer');
@@ -253,8 +261,12 @@ async function upsertSkill(input) {
      && cleaned.body.length>=previousLength)
     throw new Error('Skill body exceeds the 20k working budget. Revise existing rules and reduce body length; do not append more revision history to executable instructions.');
   const next=rev+1;
+  const {manifest,blobs}=referenceStore.planEdits(current.referenceManifest,input.referenceEdits);
+  // Content-addressed immutable blobs, written atomically with the new version.
+  // No reference body is loaded on ordinary Skill reads.
+  for(const [hash,blob] of blobs)tx.set(referenceStore.blobRef(db(),cleaned.id,hash),blob);
   // Preserve imported provenance unless the editor intentionally supplies it.
-  const record={...cleaned,importProvenance:cleaned.importProvenance||current.importProvenance||null,
+  const record={...cleaned,...(manifest.length||current.referenceManifest?{referenceManifest:manifest}:{}),importProvenance:cleaned.importProvenance||current.importProvenance||null,
     revision:next,createdAt:current.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()};
   tx.set(ref,record);
   const versionRef=db().collection(SKILL_VERSIONS).doc(cleaned.id+'__'+String(next).padStart(6,'0'));
@@ -272,7 +284,7 @@ async function skillVersions(input={}) {
  const snap=await db().collection(SKILL_VERSIONS).where('id','==',id).limit(500).get();
  const items=snap.docs.map(d=>({...d.data(),docId:d.id})).filter(d=>d.docId.startsWith(id+'__'))
   .sort((a,b)=>Number(b.versionNumber)-Number(a.versionNumber)).slice(0,30)
-  .map(d=>({...summary(d),versionNumber:d.versionNumber,changeReason:d.changeReason||'',body:d.body}));
+  .map(d=>({...summary(d),versionNumber:d.versionNumber,changeReason:d.changeReason||'',body:d.body,referenceManifest:referenceStore.manifestOf(d.referenceManifest)}));
  return {skillId:id,items};
 }
 const NOTE_KINDS=['decision','correction','handoff','finding'];
