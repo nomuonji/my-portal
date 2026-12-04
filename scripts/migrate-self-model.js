@@ -3,6 +3,8 @@
 const {makeProof}=require('../functions/selfModelRelease');
 const url='https://my-portal-agent.netlify.app/api/agent-ideas/self-model/release-initialize';
 async function main(){
+ const denied=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(30000)});
+ if(denied.status!==403)throw Error('UNSIGNED_RELEASE_REQUEST_NOT_DENIED');
  const proof=makeProof(n=>process.env[n]);
  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(proof),redirect:'error',signal:AbortSignal.timeout(90000)});
  const data=await response.json().catch(()=>({}));
