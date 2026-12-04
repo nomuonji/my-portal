@@ -152,6 +152,7 @@ export default function WorldHome() {
   const [expanded, setExpanded] = useState(null);
 
   const [skillDetail, setSkillDetail] = useState(null);
+  const [skillReference, setSkillReference] = useState(null);
   const [intelligenceDetail, setIntelligenceDetail] = useState(null);
   const [skillDraft, setSkillDraft] = useState(null);
   const [skillHistory, setSkillHistory] = useState([]);
@@ -209,6 +210,7 @@ export default function WorldHome() {
     } catch(error) { setIntelligenceDetail({id,error:error.message||'Intelligenceの取得に失敗しました',loading:false}); }
   };
   const openSkill = async (skill) => {
+    setSkillReference(null);
     setSkillDetail({id:skill.id,title:skill.title});
     setSkillLoading(true);setSkillEditing(false);setSkillError('');
     try {
@@ -227,6 +229,17 @@ export default function WorldHome() {
       setRelationBenchmarkCases('');
     } catch(e) {setSkillError(e.message);}
     finally {setSkillLoading(false);}
+  };
+  const openSkillReference = async (path) => {
+    const {id,revision}=skillDetail;
+    setSkillReference({id,revision,path,loading:true});
+    try {
+      const data=await fetchPortalWorld(`?resource=chat_skill&id=${encodeURIComponent(id)}&referencesOnly=true&referencePath=${encodeURIComponent(path)}`);
+      if(data.revision!==revision)throw new Error('Skillが更新されています。開き直してください。');
+      const ref=data.references?.find(x=>x.path===path);
+      if(!ref)throw new Error('参考資料が見つかりません');
+      setSkillReference(prev=>prev?.id===id&&prev?.revision===revision&&prev?.path===path?{id,revision,path,content:ref.content}:prev);
+    } catch(error) {setSkillReference(prev=>prev?.id===id&&prev?.revision===revision&&prev?.path===path?{id,revision,path,error:error.message}:prev);}
   };
   const saveSkill = async () => {
     if(!skillDetail||!skillDraft)return;
@@ -586,6 +599,26 @@ export default function WorldHome() {
                 </>
               )}
                             <Typography variant="caption" color="text.secondary">保存履歴: {skillHistory.map(v=>`v${v.versionNumber}`).join('、') || '未取得'}</Typography>
+              {Boolean(skillDetail?.referenceManifest?.length) && (
+                <Paper variant="outlined" sx={{p:1.7,borderRadius:2}}>
+                  <Typography sx={{fontWeight:800,fontSize:13.5}}>References — Skill付属資料</Typography>
+                  <Typography variant="caption" color="text.secondary">本文と同じrevisionに紐づく補助教材。必要な資料だけ開きます。</Typography>
+                  {skillDetail.referenceManifest.map(ref=>(
+                    <Box key={ref.path} sx={{mt:1}}>
+                      <Button size="small" sx={{textTransform:'none',p:0}} onClick={()=>openSkillReference(ref.path)}>{ref.path}</Button>
+                      <Typography variant="caption" color="text.secondary" sx={{display:'block'}}>{ref.description} · {Math.ceil(ref.sizeBytes/1024)} KB</Typography>
+                    </Box>
+                  ))}
+                  {skillReference?.id===skillDetail.id&&skillReference?.revision===skillDetail.revision&&(
+                    <Box sx={{mt:1}}>
+                      {skillReference.loading?<CircularProgress size={18}/>:skillReference.error?<Alert severity="error">{skillReference.error}</Alert>:<>
+                        <Button size="small" onClick={()=>setSkillReference(null)}>資料を閉じる</Button>
+                        <Typography component="pre" variant="body2" sx={{maxHeight:350,overflow:'auto',whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{skillReference.content}</Typography>
+                      </>}
+                    </Box>
+                  )}
+                </Paper>
+              )}
               {relationPolicy && (
                 <Paper variant="outlined" sx={{p:1.7,borderRadius:2}}>
                   <Typography sx={{fontWeight:800,fontSize:13.5}}>関連Skill・用途条件</Typography>
