@@ -60,4 +60,13 @@ async function select(database,skill,input={}){
  }
  return out;
 }
-module.exports={planEdits,select,blobRef,manifestOf,MAX_BYTES};
+// Explicit portable import envelope; never interpret ordinary Markdown as an edit.
+const BUNDLE_PREFIX='<!-- my-portal-skill-bundle-v1 -->\n';
+function decodeBundle(value){
+ if(typeof value!=='string'||!value.startsWith(BUNDLE_PREFIX))return null;
+ let bundle;
+ try{bundle=JSON.parse(value.slice(BUNDLE_PREFIX.length));}catch{throw Error('Invalid Skill bundle JSON');}
+ if(!bundle||typeof bundle.body!=='string'||bundle.body.startsWith(BUNDLE_PREFIX)||!Array.isArray(bundle.referenceEdits)||Object.keys(bundle).some(k=>!['body','referenceEdits'].includes(k)))throw Error('Invalid Skill bundle');
+ return bundle;
+}
+module.exports={planEdits,select,blobRef,manifestOf,MAX_BYTES,decodeBundle};
