@@ -9,6 +9,10 @@ on:
       - 'functions/submarineStore.js'
       - 'scripts/submarine-execution-smoke.js'
       - 'functions/skillPackRegistry.js'
+      - 'functions/chatContextRegistry.js'
+      - 'functions/chatContextToolSchemas.js'
+      - 'functions/skillReferences.js'
+      - 'scripts/skill-references-smoke.js'
       - 'scripts/skill-pack-version-smoke.js'
       - 'netlify/functions/mcp.mts'
       - 'netlify/functions/agent-ideas-api.mts'
@@ -25,4 +29,4 @@ jobs:
           node-version: '22'
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
-      - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js
+      - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js scripts/skill-references-smoke.js
