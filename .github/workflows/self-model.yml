@@ -1,0 +1,30 @@
+name: Self Model regression
+on:
+  pull_request:
+    paths:
+      - 'functions/selfModel*.js'
+      - 'functions/contextRegistry.js'
+      - 'functions/improvementToolSchemas.js'
+      - 'scripts/self-model-smoke.js'
+      - 'src/components/SelfModel.js'
+      - 'netlify/functions/agent-ideas-api.mts'
+      - 'netlify/functions/mcp.mts'
+      - '.github/workflows/self-model.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'functions/selfModel*.js'
+      - 'scripts/self-model-smoke.js'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run test:self-model
+      - run: node --check functions/selfModelStore.js && node --check functions/selfModelToolSchemas.js
