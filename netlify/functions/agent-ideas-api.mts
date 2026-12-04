@@ -159,6 +159,8 @@ export default async (request: Request) => {
           if (action === "grants") return json(await selfModel.grants(uid));
           if (action === "history") return json(await selfModel.history(uid,{before:url.searchParams.has("before")?Number(url.searchParams.get("before")):undefined}));
           if (action === "plan") return json(await selfModel.plan(uid));
+          if (action === "export") return json(await selfModel.exportModel(uid));
+          if (action === "vector") return json(await selfModel.vector(uid));
           return json(await selfModel.get(uid, {kind:url.searchParams.get("kind")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:url.searchParams.get("limit")||undefined}));
         }
         if (request.method === "POST") {
@@ -167,6 +169,9 @@ export default async (request: Request) => {
           if (body.action === "revise") return json(await selfModel.revise(uid,body));
           if (body.action === "observe") return json(await selfModel.observe(uid,body));
           if (body.action === "grant" && body.confirm === true) return json(await selfModel.setGrant(uid,body));
+          if (body.action === "remove" && body.confirm === true) return json(await selfModel.removeRecords(uid,body));
+          if (body.action === "erase") return json(await selfModel.erase(uid,body));
+          if (body.action === "create_empty" && body.confirm === true) return json(await selfModel.createEmpty(uid,body));
           return json({error:"SELF_MODEL_INVALID_ACTION"},400);
         }
         return json({error:"Method not allowed"},405);
