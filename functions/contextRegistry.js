@@ -4,6 +4,7 @@
  */
 const { getDocumentDb, FieldValue } = require('./documentDb');
 const crypto = require('node:crypto');
+const {LEGACY:SELF_MODEL_CONTEXT,publicContext}=require('./selfModelSchema');
 const db = () => getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID || '(default)');
 const CONTEXTS = 'contexts';
 const EVENTS = 'contextEvents';
@@ -26,11 +27,11 @@ const projectHints = {
 const normalizeTitle = s=>txt(s,220).replace(/^AI側[：:]\s*/, '');
 function serialize(doc) {
  const d=typeof doc.data==='function'?doc.data():doc;
- return {id:doc.id, title:d.title,summary:d.summary||'',purpose:d.purpose||'',
+ return publicContext({id:doc.id, title:d.title,summary:d.summary||'',purpose:d.purpose||'',
   decisions:d.decisions||'',currentState:d.currentState||'',nextActions:d.nextActions||'',
   projectIds:d.projectIds||[],domains:d.domains||[],status:d.status||'active',
   legacySpaceId:d.legacySpaceId||null,source:d.source||null,revision:Number(d.revision)||0,
-  createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt),...(d.improvement?{improvement:d.improvement}:{})};
+  createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt),...(d.improvement?{improvement:d.improvement}:{})});
 }
 function clean(input={}) {
  const title=txt(input.title,220);if(!title)throw new Error('Context title required');
@@ -99,6 +100,7 @@ async function list(input={}) {
 async function listEvents(input={}) {
  const contextId=txt(input.contextId,160);
  if(!contextId)throw new Error('contextId required');
+ if(contextId===SELF_MODEL_CONTEXT)return {items:[],count:0,contextId,private:true};
  const cap=Math.min(Math.max(Number(input.limit)||75,1),100);
  const oldId=contextId.startsWith('legacy-')?contextId.slice(7):null;
  // Exact event links remain resolvable after the recent-history window rolls over.
@@ -164,6 +166,7 @@ async function save(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const id=txt(input.id,160);
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
+ if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
  const data=clean(input.context||{});
  const expected=Number(input.expectedRevision ?? 0);
  if(!Number.isInteger(expected)||expected<0)throw new Error('Expected revision must be a nonnegative integer');
@@ -183,6 +186,7 @@ async function addEvent(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const contextId=txt(input.contextId,160),summary=txt(input.summary,1000);
  if(!contextId||!summary)throw new Error('contextId and summary required');
+ if(contextId===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
  let parent=await db().collection(CONTEXTS).doc(contextId).get();
  if(!parent.exists&&contextId.startsWith('legacy-')){await migrateLegacy();parent=await db().collection(CONTEXTS).doc(contextId).get();}
  if(!parent.exists)throw new Error('Context not found');
@@ -203,6 +207,7 @@ async function remove(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const id=txt(input.id,160);
  if(!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
+ if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
  const expected=Number(input.expectedRevision);
  if(!Number.isInteger(expected)||expected<0)throw new Error('Expected revision must be a nonnegative integer');
  const ref=db().collection(CONTEXTS).doc(id);

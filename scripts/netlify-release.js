@@ -19,7 +19,7 @@ const save=s=>fs.writeFileSync(FILE,JSON.stringify(s),{mode:0o600});
 const read=()=>JSON.parse(fs.readFileSync(FILE,'utf8'));
 async function request(url,options={}){return fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(45000)})}
 async function checkRoutes(base,full){
-  for(const path of ['/imakoko','/self-improvement']){
+  for(const path of ['/imakoko','/self-improvement','/self-model']){
     const r=await request(base+path);assert(r.ok&&r.headers.get('content-type')?.includes('text/html'),'SPA route '+path+' failed');
     const html=await r.text();assert(/<div[^>]+id=["']root["']/.test(html),'SPA root missing');
   }
@@ -27,6 +27,8 @@ async function checkRoutes(base,full){
   assert(rpc.status===401,'Unauthenticated MCP must reject access (got '+rpc.status+')');
   const privateApi=await request(base+'/api/agent-ideas?resource=world_map&detail=overview');
   assert(privateApi.status===401,'Unauthenticated API must reject access (got '+privateApi.status+')');
+  const selfModel=await request(base+'/api/agent-ideas/self-model');
+  assert(selfModel.status===401,'Unauthenticated Self Model API must reject access');
   if(full){
     const r=await request(base+'/mcp/health');assert(r.ok,'MCP health HTTP '+r.status);
     const h=await r.json();assert(h.ok===true&&h.firebaseCredentialsConfigured===true&&h.oauth?.configured===true,'MCP/database/OAuth health failed');

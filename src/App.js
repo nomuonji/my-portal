@@ -67,6 +67,7 @@ import Idea from './components/Idea';
 import AgentIdeaSpace from './components/AgentIdeaSpace';
 import MetaStrategy from './components/MetaStrategy';
 import PersonalTaste from './components/PersonalTaste';
+import SelfModel from './components/SelfModel';
 import {AniListOAuthCallback} from './components/AniListConnectPanel';
 import {TraktOAuthCallback} from './components/MediaTasteConnections';
 import Ogiri from './components/Ogiri';
@@ -179,6 +180,7 @@ function App() {
     if (path.startsWith('/thinking')) return '思考テーマ';
     if (path.startsWith('/agent-ideas')) return 'Agent Ideas';
     if (path.startsWith('/meta')) return 'プロジェクト提案';
+    if (path.startsWith('/self-model')) return '自己モデル';
     if (path.startsWith('/taste')) return '好みの記録';
     if (path.startsWith('/ogiri')) return '大喜利ラボ';
     if (path.startsWith('/social-archive')) return 'X投稿アーカイブ';
@@ -386,6 +388,7 @@ function App() {
       items: [
         { to: '/submarines', label: 'Project Submarine', hint: '全艦が持ち帰った成果を評価する（Discover・仕事DB・未知探索…）', icon: <SubmarineIcon /> },
         { to: '/boards', match: BOARD_PATHS, label: 'ボード', hint: '企画・ビジネス / 興味・趣味 / ネタ・表現 / メモ', icon: <ViewCompactIcon /> },
+        { to: '/self-model', label: '自己モデル', hint: '方向性・思想の変遷・葛藤・ロールモデル', icon: <PsychologyAltIcon /> },
         { to: '/taste', label: '好みの記録', hint: '好き嫌い / 根拠 / 訂正履歴', icon: <TasteIcon /> },
         { to: '/thinking', label: '思考テーマ', hint: '長期テーマ / Context Store', icon: <PsychologyAltIcon /> },
         { to: '/social-archive', label: 'X投稿アーカイブ', hint: '過去投稿の検索・分類・見返し', icon: <ArchiveIcon /> },
@@ -636,6 +639,7 @@ function App() {
                 <Route path="/meta" element={<MetaStrategy />} />
                 <Route path="/discover" element={<Navigate to="/submarines?sub=discover" replace />} />
                 <Route path="/taste" element={<PersonalTaste />} />
+                <Route path="/self-model" element={<SelfModel />} />
                 <Route path="/anilist/callback" element={<AniListOAuthCallback />} />
                 <Route path="/trakt/callback" element={<TraktOAuthCallback />} />
                 <Route path="/ogiri" element={<Ogiri />} />

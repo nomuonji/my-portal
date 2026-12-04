@@ -73,3 +73,8 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         if: failure() && env.DEPLOY_MODE == 'production'
         run: node scripts/netlify-release.js rollback
+      - name: Initialize private Self Model after verified production release
+        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[self-model-initialize]')
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: netlify dev:exec --context production node scripts/migrate-self-model.js

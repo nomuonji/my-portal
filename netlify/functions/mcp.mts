@@ -3,6 +3,10 @@ import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+import * as selfModelImport from "../../functions/selfModelStore.js";
+import * as selfModelToolsImport from "../../functions/selfModelToolSchemas.js";
+const selfModel:any = (selfModelImport as any).default ?? selfModelImport;
+const selfModelTools:any = (selfModelToolsImport as any).default ?? selfModelToolsImport;
 import * as xResearchImport from "../../functions/xResearchMcp.js";
 import * as xSavedMcpImport from "../../functions/xSavedMcp.js";
 import * as xSavedPostStoreImport from "../../functions/xSavedPostStore.js";
@@ -128,7 +132,7 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -1144,6 +1148,28 @@ async function handleRpc(message: any, auth: any) {
     const name = message.params?.name;
     if (!name) return { jsonrpc: "2.0", id, error: { code: -32602, message: "tools/call requires params.name" } };
     try {
+      if (typeof name === "string" && name.startsWith("self_model_")) {
+        try {
+          ensureFirebaseAdmin();
+          if (auth?.kind !== "access") throw new Error("SELF_MODEL_FORBIDDEN");
+          xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
+          const args=message.params?.arguments || {};
+          if (name === "self_model_client_fingerprint") return {jsonrpc:"2.0",id,result:structured(selfModel.pairing(auth))};
+          const access = ["self_model_get","self_model_exploration_plan"].includes(name) ? "read" : "write";
+          const uid=await selfModel.mcpOwner(getAuth(),auth,access);
+          let value;
+          if(name==="self_model_get")value=await selfModel.get(uid,args);
+          else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_exploration_plan")value=await selfModel.plan(uid);
+          else if(name==="self_model_initialize")value=await selfModel.migrate(uid);
+          else throw new Error("SELF_MODEL_INVALID_ACTION");
+          return {jsonrpc:"2.0",id,result:structured(value)};
+        } catch(e) {
+          const code=e instanceof Error&&/^SELF_MODEL_[A-Z_]+$/.test(e.message)?e.message:"SELF_MODEL_UNAVAILABLE";
+          return {jsonrpc:"2.0",id,result:{isError:true,content:[{type:"text",text:code}]}};
+        }
+      }
       if (name === "x_research_posts_list" || name === "x_saved_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
       return { jsonrpc: "2.0", id, result: await invokeTool(name, message.params?.arguments || {}) };
     } catch (error) {
