@@ -83,4 +83,4 @@ jobs:
         if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[world-model-live-smoke]')
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-        run: netlify dev:exec --context production node scripts/world-market-live-smoke.js --release
+        run: netlify dev:exec --context production npm run test:world-market:release
