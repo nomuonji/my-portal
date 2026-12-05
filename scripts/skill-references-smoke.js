@@ -71,6 +71,28 @@ test('registry writes preserve old manifests, honor approved release, and reject
   assert.equal(imported.body,skill.body);
   assert.equal((await registry.getSkill({id:'example',referencePaths:[path]})).references[0].content,'移管教材');
   assert.equal((await registry.getExecutableSkill({id:'example',referencesOnly:true,referencePaths:[path]})).references[0].content,'旧教材');
+  // A body-only rewrite must not erase discovery metadata or reactivate a paused Skill.
+  const rich={id:'metadata-example',title:'Metadata example',summary:'Unique searchable knowledge',triggers:['unique-query'],status:'paused',skillType:'intelligence',body:'Original instructions '.repeat(5)};
+  await registry.upsertSkill({skill:rich,expectedRevision:0,confirm:true});
+  const rewritten='Rewritten instructions '.repeat(4).trim();
+  const kept=await registry.upsertSkill({skill:{id:rich.id,body:rewritten},expectedRevision:1,confirm:true});
+  assert.equal(kept.title,rich.title);
+  assert.equal(kept.summary,rich.summary);
+  assert.deepEqual(kept.triggers,rich.triggers);
+  assert.equal(kept.status,'paused');
+  assert.equal(kept.skillType,'intelligence');
+  assert.equal(kept.body,rewritten);
+  assert.equal(kept.revision,2);
+  await assert.rejects(registry.upsertSkill({skill:{id:rich.id,body:rewritten,summary:'stale'},expectedRevision:1,confirm:true}),/conflict/);
+  const cleared=await registry.upsertSkill({skill:{id:rich.id,body:rewritten,summary:'',triggers:[],status:'available',skillType:'standard'},expectedRevision:2,confirm:true});
+  assert.equal(cleared.summary,'');
+  assert.deepEqual(cleared.triggers,[]);
+  assert.equal(cleared.status,'available');
+  assert.equal(cleared.skillType,'standard');
+  const v2=docs.get('chatSkillVersions/metadata-example__000002');
+  assert.equal(v2.summary,rich.summary);
+  assert.deepEqual(v2.triggers,rich.triggers);
+  assert.equal(v2.status,'paused');
   assert.equal(decodeBundle('ordinary Markdown'),null);
   assert.throws(()=>decodeBundle('<!-- my-portal-skill-bundle-v1 -->\ninvalid'),/Invalid Skill bundle/);
   await assert.rejects(registry.upsertSkill({skill:{...skill,body:portable},referenceEdits:[{path,content:'ambiguous'}],expectedRevision:5,confirm:true}),/either a Skill bundle/);

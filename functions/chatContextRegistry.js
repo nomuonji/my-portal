@@ -232,36 +232,35 @@ async function upsertSkill(input) {
   if(input.referenceEdits!==undefined||input.bodyEdits!==undefined)throw Error('Pass either a Skill bundle or separate edits');
   draft={...draft,body:bundle.body};input={...input,referenceEdits:bundle.referenceEdits};
  }
- // A full-body edit that omits the subtype must never silently turn an Intelligence Skill into a standard Skill.
- if(draft.id && draft.skillType===undefined && Number(input.expectedRevision)>0){
-  const saved=await db().collection(SKILLS).doc(safeString(draft.id,90)).get();
-  if(saved.exists)draft={...draft,skillType:saved.data().skillType||'standard'};
- }
- if(input.bodyEdits!==undefined){
-  if(draft.body!==undefined)throw new Error('Pass either skill.body or bodyEdits, not both');
-  const existing=await db().collection(SKILLS).doc(safeString(draft.id,90)).get();
-  if(!existing.exists)throw new Error('bodyEdits needs an existing skill');
-  const current=existing.data();
-  // Unspecified fields keep their stored value; the revision check below still guards against races.
-  draft={id:current.id||existing.id,title:current.title,summary:current.summary,triggers:current.triggers,status:current.status,skillType:current.skillType||'standard',...draft,
-   body:applyTextEdits(current.body,input.bodyEdits,'bodyEdits')};
- }
- if(input.referenceEdits!==undefined && draft.body===undefined){
-  const snap=await db().collection(SKILLS).doc(safeString(draft.id,90)).get();
-  if(!snap.exists)throw Error('referenceEdits needs an existing Skill or a complete new Skill');
-  draft={...snap.data(),...draft};
- }
- const cleaned=cleanSkill(draft);
+ // Resolve omitted metadata against the revision-checked record in the same
+ // transaction. A body rewrite is not an instruction to clear search metadata,
+ // reactivate a paused Skill, or change its subtype.
+ if(input.bodyEdits!==undefined&&draft.body!==undefined)throw new Error('Pass either skill.body or bodyEdits, not both');
+ const id=safeString(draft.id,90);
+ if(!/^[a-z][a-z0-9-]*$/.test(id))throw new Error('Skill id must be kebab-case');
  const expectedRevision=Number(input.expectedRevision);
  if(!Number.isInteger(expectedRevision)||expectedRevision<0)throw new Error('expectedRevision must be a nonnegative integer');
- const ref=db().collection(SKILLS).doc(cleaned.id);
- let previousLength=0;
+ const ref=db().collection(SKILLS).doc(id);
+ let previousLength=0,cleaned;
  await db().runTransaction(async tx=>{
   const snap=await tx.get(ref);
   const current=snap.exists?snap.data():{};
   previousLength=String(current.body||'').length;
   const rev=Number(current.revision)||0;
   if(rev!==expectedRevision)throw new Error('Skill revision conflict');
+  const inherited=snap.exists?{
+    title:current.title,summary:current.summary,triggers:current.triggers,
+    status:current.status,skillType:current.skillType||'standard',
+  }:{};
+  const nextDraft={...inherited,...draft};
+  if(input.bodyEdits!==undefined){
+    if(!snap.exists)throw new Error('bodyEdits needs an existing skill');
+    nextDraft.body=applyTextEdits(current.body,input.bodyEdits,'bodyEdits');
+  }else if(input.referenceEdits!==undefined&&draft.body===undefined){
+    if(!snap.exists)throw Error('referenceEdits needs an existing Skill or a complete new Skill');
+    nextDraft.body=current.body;
+  }
+  cleaned=cleanSkill(nextDraft);
   // Over-budget Skills must consolidate when editing the executable body.
   // Metadata-only edits are fine, and existing immutable revisions stay intact.
   if(previousLength>SKILL_BODY_BUDGET && cleaned.body!==String(current.body||'')
