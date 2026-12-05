@@ -67,7 +67,7 @@
     "test:consumer-model-migration": "node --test scripts/consumer-model-migration-smoke.js",
     "test:learning-inbox": "node --test scripts/learning-inbox-smoke.js scripts/agent-memory-search-smoke.js",
     "test:self-model": "node --test scripts/self-model-smoke.js",
-    "test:world-market": "node --test scripts/world-market-smoke.js scripts/world-market-network-smoke.js scripts/world-market-evaluation-smoke.js scripts/world-market-release-smoke.js",
+    "test:world-market": "node --test scripts/world-market-smoke.js scripts/world-market-network-smoke.js scripts/world-market-evaluation-smoke.js scripts/world-market-release-smoke.js scripts/world-market-forecast-smoke.js",
     "test:world-market:live": "node scripts/world-market-live-smoke.js"
   },
   "eslintConfig": {
