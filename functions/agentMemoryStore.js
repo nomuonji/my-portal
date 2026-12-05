@@ -50,7 +50,7 @@ async function get(input={}){
   if(!snap.exists)throw fail('Memory not found',404);
   return serialize(snap);
 }
-async function list(input={}){
+async function list(input={},discovery={}){
   const limit=Math.min(Math.max(Math.floor(Number(input.limit)||20),1),50),d=db();
   const collection=d.collection('agentMemories');
   const domain=input.domain?required(input.domain,80,'domain'):'';
@@ -64,26 +64,31 @@ async function list(input={}){
   }
   // Preserve the original first-page cost. Only skip empty filtered pages,
   // with a finite scan budget and a cursor at the last consumed document.
-  const budget=domain||search?1000:limit;
+  const defaultBudget=domain||search?1000:limit;
+  const budget=Number.isInteger(discovery.scanBudget)?Math.min(defaultBudget,Math.max(1,discovery.scanBudget)):defaultBudget;
+  const terms=Array.isArray(discovery.matchTerms)?discovery.matchTerms.slice(0,20):[];
+  const normalize=s=>String(s??'').normalize('NFKC').toLowerCase();
   const items=[];
-  let scanned=0, exhausted=false;
+  let scanned=0, reads=0, exhausted=false;
   while(scanned<budget&&items.length===0){
     const size=Math.min(scanned===0?limit:100,budget-scanned);
     const q=cursor?base.startAfter(cursor.data().createdAt,cursor.id):base;
     const snap=await q.limit(size).get();
+    reads+=snap.docs.length;
     if(!snap.docs.length){exhausted=true;break;}
     let consumed=0;
     for(const doc of snap.docs){
       cursor=doc;scanned++;consumed++;
       const v=serialize(doc);
-      if((!domain||v.domains.includes(domain))&&(!search||[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ').toLowerCase().includes(search))){
+      const full=[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ');
+      if((!domain||v.domains.includes(domain))&&(!search||normalize(full).includes(normalize(search)))){
         const {id,kind,title,domains,status,createdAt,materialIds,sourceUrls}=v;
-        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{})});
+        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{}),...(terms.length?{matchedTerms:terms.filter(t=>normalize(full).includes(normalize(t)))}:{})});
       }
       if(items.length===limit)break;
     }
     if(consumed===snap.docs.length&&snap.docs.length<size){exhausted=true;break;}
   }
-  return {items,count:items.length,nextCursor:exhausted?null:cursor?.id||null};
+  return {items,count:items.length,nextCursor:exhausted?null:cursor?.id||null,...(terms.length||discovery.scanBudget!==undefined?{readCount:reads}: {})};
 }
 module.exports={save,get,list};
