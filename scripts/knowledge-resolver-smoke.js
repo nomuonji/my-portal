@@ -63,3 +63,28 @@ test('MCP discovery is explicitly read-only and uses a canonical read pointer',(
  const p=project(fixture).find(x=>x.kind==='pack');
  assert.deepEqual(p.read,{tool:'skill_pack_get',args:{id:'posting-pack',resolve:true,manifestOnly:true}});
 });
+
+test('matching Pack candidates identify actual older authorization and unresolved topology, without reading nonmatches',async()=>{
+ const packs=[
+  {id:'posting-pack',title:'独立投稿Pack',summary:'SNS',status:'active',currentVersionNumber:7,entrySkillId:'new-creator'},
+  {id:'topic-pack',title:'ネタ探しPack',summary:'SNS',status:'active',currentVersionNumber:1,entrySkillId:'topic-discovery'},
+  {id:'unrelated',title:'other',status:'active',currentVersionNumber:1}
+ ];
+ const calls=[];
+ const resolve=createResolver(sources({packs:async()=>({items:packs}),packManifest:async args=>{
+   calls.push(args);
+   assert.equal(args.resolve,true);assert.equal(args.manifestOnly,true);
+   if(args.id==='topic-pack')throw Error('Skill Pack has no released dojo version: topic-pack');
+   if(args.id==='posting-pack')return {definition:{versionNumber:1,entrySkillId:'old-combined',title:'旧統合Pack'},versionPolicy:'legacy_entry_approved_pack_baseline'};
+   throw Error('unrelated pack must not be read');
+ }}));
+ const r=await resolve({query:'SNS',kinds:['pack'],memoryPages:0});
+ assert.equal(calls.length,2);
+ const p=r.results.find(x=>x.id==='posting-pack');
+ assert.equal(p.registryVersion,7);assert.equal(p.registryEntrySkillId,'new-creator');
+ assert.equal(p.executionSelection.status,'older_authorized_topology');
+ assert.equal(p.executionSelection.entrySkillId,'old-combined');
+ assert.equal(p.executionSelection.versionNumber,1);
+ assert.match(p.authority,/do not execute it as the candidate/);
+ assert.equal(r.results.find(x=>x.id==='topic-pack').executionSelection.status,'unreleased');
+});

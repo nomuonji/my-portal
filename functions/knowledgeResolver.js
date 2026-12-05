@@ -15,7 +15,7 @@ function project(data){
  const out=[];
  const add=(kind,x,body,read,extra={})=>{if(!x?.id||!x?.title)return;out.push({kind,id:x.id,title:x.title,summary:String(x.summary||"").slice(0,240),revision:x.revision??x.currentVersionNumber??null,status:x.status??null,read,...extra,searchText:[body].flat(Infinity).filter(Boolean).join(" ")})};
  for(const x of data.skills||[])if(x.status==="available")add("skill",x,[x.summary,x.triggers],{tool:"chat_skill_get",args:{id:x.id}},{authority:"execution version resolved by reader"});
- for(const x of data.packs||[])if(x.status==="active")add("pack",x,[x.summary,x.entrySkillId,x.skills?.map(s=>[s.skillId,s.role,s.stage])],{tool:"skill_pack_get",args:{id:x.id,resolve:true,manifestOnly:true}},{authority:"execution version resolved by reader"});
+ for(const x of data.packs||[])if(x.status==="active")add("pack",x,[x.summary,x.entrySkillId,x.skills?.map(s=>[s.skillId,s.role,s.stage])],{tool:"skill_pack_get",args:{id:x.id,resolve:true,manifestOnly:true}},{authority:"registry candidate metadata; execution topology checked separately",registryVersion:x.currentVersionNumber??null,registryEntrySkillId:x.entrySkillId??null,candidateRead:{tool:"skill_pack_get",args:{id:x.id}}});
  for(const c of data.contexts||[]){
   if(c.status!=="active"||c.id==="life-direction-model"||c.id==="private-agent-context")continue;
   const active=c.improvement?.mode==="active";
@@ -61,9 +61,24 @@ function createResolver(sources){
   else if(kinds.includes("memory"))coverage.memory={status:"not_requested",count:0};
   await Promise.all(jobs);
   const entries=project(data).filter(e=>kinds.includes(e.kind));
-  return {query:input.query,terms,results:rank(entries,terms,limit,input.terms||[]),coverage,method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
+  const results=rank(entries,terms,limit,input.terms||[]);
+  // Check only returned Pack matches, not the entire registry or Skill bodies.
+  if(sources.packManifest)await Promise.all(results.filter(e=>e.kind==="pack").map(async e=>{
+    try{
+      const r=await sources.packManifest(e.read.args);
+      const d=r.definition;
+      if(!d||!Number.isInteger(d.versionNumber)||!r.versionPolicy)throw Error("invalid manifest");
+      const differs=e.registryVersion!==null&&d.versionNumber!==e.registryVersion;
+      e.executionSelection={status:differs?"older_authorized_topology":"resolved",versionNumber:d.versionNumber,entrySkillId:d.entrySkillId??null,title:d.title??null,versionPolicy:r.versionPolicy};
+      if(differs)e.authority="matched registry candidate differs from authorized execution topology; do not execute it as the candidate";
+    }catch(error){
+      e.executionSelection={status:/no released dojo version/i.test(String(error?.message||error))?"unreleased":"unavailable"};
+      e.authority="candidate discovery only; no verified executable topology";
+    }
+  }));
+  return {query:input.query,terms,results,coverage,method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
  };
 }
 
-const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:args=>require('./agentMemoryStore').list(args)});
+const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:args=>require('./agentMemoryStore').list(args)});
 module.exports={resolve,createResolver,project,rank,searchTerms};

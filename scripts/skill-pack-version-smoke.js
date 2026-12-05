@@ -154,6 +154,10 @@ test('Skill Pack shares immutable version lifecycle but never bypasses Dojo rele
   assert.deepEqual(documentReads.slice(docsBeforePack),['skillPacks/viral-post-pack','skillPackVersions/viral-post-pack--v1']);
   assert.deepEqual(manifestOnly.definition,buzzLive.definition);
   assert.equal(manifestOnly.pack.currentVersionNumber,2);
+  assert.equal(manifestOnly.selection.registryVersion,2);
+  assert.equal(manifestOnly.selection.selectedVersion,1);
+  assert.equal(manifestOnly.selection.differsFromRegistry,true);
+  assert.equal(manifestOnly.selection.mode,'execution');
   assert.equal(manifestOnly.execution,undefined);
   assert.equal(skillReads.length,readsBefore,'manifest lookup must not load entry/member Skills');
   assert.ok(manifestOnly.definition.skills.some(s=>s.required&&s.skillId==='social-post-quality-gate'));
