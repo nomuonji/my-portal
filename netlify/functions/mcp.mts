@@ -66,6 +66,7 @@ import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
 import * as contextRegistryToolsImport from "../../functions/contextRegistryToolSchemas.js";
 import * as chatContextToolsImport from "../../functions/chatContextToolSchemas.js";
 import * as worldMapToolsImport from "../../functions/worldMapToolSchemas.js";
+import * as knowledgeResolverImport from "../../functions/knowledgeResolver.js";
 import * as contextToolsImport from "../../functions/contextStoreToolSchemas.js";
 import * as linearBridgeImport from "../../functions/linearMcpBridge.js";
 import * as migrationImport from "../../functions/agentIdeasMigration.js";
@@ -124,6 +125,7 @@ const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport
 const contextRegistryTools: any = (contextRegistryToolsImport as any).default ?? contextRegistryToolsImport;
 const chatContextTools: any = (chatContextToolsImport as any).default ?? chatContextToolsImport;
 const worldMapTools: any = (worldMapToolsImport as any).default ?? worldMapToolsImport;
+const knowledgeResolver: any = (knowledgeResolverImport as any).default ?? knowledgeResolverImport;
 const contextToolsModule: any = (contextToolsImport as any).default ?? contextToolsImport;
 const linearBridge: any = (linearBridgeImport as any).default ?? linearBridgeImport;
 const migration: any = (migrationImport as any).default ?? migrationImport;
@@ -588,6 +590,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
+  if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
