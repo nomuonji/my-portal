@@ -12,7 +12,7 @@ async function replaySocial(input,{actorId,round,resolver}={}){
   for(const row of input.actions){
     object(row,'action row',['round','actor','action']);
     integer(row.round,'action round',0,scenario.rounds-1);
-    if(!scenario.actors.some(a=>a.id===row.actor)||!row.action||typeof row.action!=='object')fail('invalid replay row');
+    if(!scenario.actors.some(a=>a.id===row.actor)||!Object.hasOwn(row,'action')||(row.action!==null&&(typeof row.action!=='object'||Array.isArray(row.action))))fail('invalid replay row');
     const key=JSON.stringify([row.round,row.actor]);
     if(actions.has(key))fail('duplicate replay proposal');
     if(row.round>=until)fail('action beyond requested replay prefix');
