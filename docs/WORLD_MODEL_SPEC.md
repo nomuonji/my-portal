@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / P1 完了（本番署名付き実DB試験成功） / P2 合成実装・CI通過・main統合済 / P3 評価基盤・公開実測の対照ベンチマーク取得、世界モデル予測未実証
+Status: ACTIVE / P1 完了（本番署名付き実DB試験成功） / P2 合成実装・CI通過・main統合済 / P3 条件付き競合選択の実測改善（限定）、全市場予測未実証
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -46,7 +46,7 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 | P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
 | P1 | 完了（本番ランタイム実DB・固定版・拒否系検証済） | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 合成機構の終了条件達成（実測未校正） | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
-| P3 | 事前固定・held-out評価基盤と公開実測対照を取得／世界モデル予測未実証 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
+| P3 | 条件付き競合選択の実測改善／全市場・介入前予測能力未実証 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
 | P4 | 主体状態・知識境界・制度・行動replayの合成実装／独立主体生成・実例評価は未達 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
 | P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
 | P6 | 未着手 | 価値を実証した利用面だけをMCP/UIに統合。費用、認証、履歴、再現性、公開安全、既存システム回帰を検証 |
@@ -96,3 +96,6 @@ P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユ�
 - P4並行着手（P3実測待ちを理由にP3完了とはしない）: functions/worldSocialEngine.js、worldSocialReplay.js、scripts/world-social.js、scripts/world-social-smoke.js、scripts/fixtures/world-social-exhibition.json。主体ごとのgoal/voice/資源/知識/信念/過去の観測可能イベント/有向関係/参加制度。モデル参照はworldMarketService.resolvePinnedModelを共用し、主体別に固定版の要約、根拠ラベル付き思考、嗜好、合成人物例の語彙を投影。生のvoice引用、個人Taste、provenance等をコピーしない。各期の最初に全主体のviewを分離、providerは個別viewからaction提案のみ、決定論的kernelが証拠・宛先・制度資格・資源制約を確認してseed順に処理。伝聞はREPORTED_CLAIM、信念はSUBJECTIVE_BELIEF、世界内の事実はWORLD_FACT（全て合成）。受信は翌期から利用可、制度は許可された主体に限りgrantし、移転は期首資源のみ使用。全体traceは内部評価用でactorには渡さない。複数主体で同じprovider内部状態を共有すれば独立性は保証できない。意味的な捏造・秘密の推測は検出不能、引用可能IDの境界と実世界の事実の区別を担保するのみ。
   - CLI: `node scripts/world-social.js <scenario-and-actions.json> [--live-models]` で完全な手動action replay、`node scripts/world-social.js <prefix.json> [--live-models] --view <actor> <round>` で当該主体のviewだけ出力。過去全主体の明示提案（pass含む）を要求、未来の提案を混入させない。未接続のLLM APIを作らず、個別生成を後から接続できる。展覧会fixtureは合成・手動提案であって創作品質・人間行動の実証ではない。
   - 次の条件: P4実装CI、実MCPデータを個別投影へ通した試験、独立コンテキストのproviderで複数題材の行動実験、実例・反例で機構を検証する。P5は単一プロンプト対照とのblind評価が必要。P3に戻る条件は購入・割付・時間・価格等の適合観測入手。未達の終了条件は維持。
+
+- 2026-12-05 [PR306](https://github.com/nomuonji/my-portal/pull/306) merge 504311b8c89b3b5bfd0b63c093ddb80370ee4240、[CI47500499277](https://github.com/nomuonji/my-portal/actions/runs/47500499277) の実ログで市場+社会関連34/34成功。P4固定版投影は実MCP応答を実コード resolvePinnedModel/projectModel に投入して daishu 1.7/rev8（思考10、合成例2、OBSERVED/HYPOTHESIS/COUNTEREVIDENCE）と otaku 0.5/rev5（思考9、合成例4、INFERRED等も保持）を確認。raw voices/provenanceなし、合成例は明示ラベル付き。これは投影と境界の試験で、独立LLMによる行動生成や人間との比較は未実施。
+- 2026-12-05 P3競合選択の独立した公開実測比較: ISLR Orange Juice、実購買1,070件（2ブランドのどちらかを購入した場合のみ）。原典説明 https://intro-stat-learning.github.io/ISLP/datasets/OJ.html 、取得CSV https://github.com/vincentarelbundock/Rdatasets/blob/master/csv/ISLR/OJ.csv 、blob cf2fc1f453fcef121b712b19ddbcf3def2e06a39。事前固定コード d7b8f4294ba1ecb773d1bc02c68e6a74c9463303、functions/worldChoiceModel.js の相対効用logit（切片+2*loyalty-1+競合実売価格差、固定L2=.001、2000回勾配降下、調整なし）、scripts/world-market-oj-choice.js。時系列split: 週227–267で学習793件、268–278で検証277件。単純な学習時ブランドシェアBrier=.23097305280790578、loyaltyのみ=.15038639983412994、価格のみ=.20229115795096378、両者=.11918516352066098。両者のlog loss=.3803354335550921（loyaltyのみ=.4601880992138082）、正答率=.8231046931407943（loyaltyのみ=.7870036101083032）。loyaltyのみからBrier約20.75%改善。観測CHシェア64.62%、joint予測62.94%。係数 [0.018476465563205705,3.115845978097203,1.958106643644682]。実際のコードをV8で全行実行。候補の限定採用: 同じ購買カテゴリでの二者択一、既知の過去選好と当日の競合価格が入力可能な場面の行動機構としてのみ。非購入、在庫・媒体・全市場の需要、価格介入の因果効果、他カテゴリへの係数移植、個人や時間外の再現性は未証明。顧客IDなしのため同一顧客の訓練/検証分離はできない。P3全体は未完了。再現: `node scripts/world-market-oj-choice.js <OJ.csv>`。次: カテゴリ・機会・選好の観測可能性に適合する独立した実案件で予測を事前登録し、強い対照を比較する。P2の任意シナリオの数値に直接流用しない。
