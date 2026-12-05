@@ -23,7 +23,7 @@ async function callCommand(command,args,input,timeoutMs){
       const child=spawn(command,args,{cwd,shell:false,env:{PATH:process.env.PATH||'',HOME:cwd,TMPDIR:cwd,LANG:'C.UTF-8'},stdio:['pipe','pipe','pipe']});
       let chunks=[],size=0,settled=false;
       const finish=(error,result)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(result);};
-      const abort=code=>{child.kill('SIGKILL');finish(Error(code));};
+      const abort=code=>{child.kill('SIGKILL');child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();finish(Error(code));};
       const timer=setTimeout(()=>abort('TIMEOUT'),timeoutMs);
       child.on('error',()=>finish(Error('SPAWN_FAILED')));
       child.stdout.on('data',buf=>{size+=buf.length;if(size>MAX_OUTPUT)abort('OUTPUT_LIMIT');else chunks.push(buf);});
