@@ -122,4 +122,5 @@ function compareMarket(input, variants) {
       profit: run.totals.profit === null || baseline.totals.profit === null ? null : run.totals.profit - baseline.totals.profit } };
   }) };
 }
-module.exports = { ENGINE_VERSION, LABEL, normalizeScenario, simulateMarket, compareMarket };
+module.exports = { ENGINE_VERSION, LABEL, normalizeScenario, simulateMarket, compareMarket,
+  object, integer, identifier, normalizeRef, draw, fail, MAX_PEOPLE, MAX_MONEY };
