@@ -151,7 +151,7 @@ export default async (request: Request) => {
     const url = new URL(request.url);
     // The clipper credential grants POST submission only, never access to the
     // general authenticated API or the receipt/administration operations.
-    if (url.pathname === "/api/agent-ideas/learning-inbox") return json({error:"Learning handoff retired; use the current source research workflow."},410);
+    if (url.pathname === "/api/agent-ideas/learning-inbox") return json(await learningInbox.submitRequest(request));
     // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.
     if (url.pathname === "/api/agent-ideas/self-model/release-initialize") {
       if(request.method !== "POST")return json({error:"Method not allowed"},405);
@@ -167,6 +167,13 @@ export default async (request: Request) => {
       }
     }
     const user = await requireFirebaseUser(request);
+    if (url.pathname === "/api/agent-ideas/learning-source-key") {
+      if (request.method !== "POST") return json({error:"Method not allowed"},405);
+      await selfModel.webOwner(getAuth(ensureFirebaseAdmin()), user);
+      const body=await parseBody(request);
+      if(body.confirm!==true) return json({error:"Confirmation required"},400);
+      return new Response(JSON.stringify(await learningInbox.rotateKey()), {status:200,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+    }
     if (url.pathname === "/api/agent-ideas/self-model") {
       try {
         const uid = await selfModel.webOwner(getAuth(ensureFirebaseAdmin()), user);
