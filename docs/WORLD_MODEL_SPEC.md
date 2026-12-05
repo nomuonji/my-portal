@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / P1 実MCP版固定検証済、CI直接DB失敗・本番ランタイム試験へ修正 / P2 合成実装・CI通過・main統合済 / P3 評価基盤・実観測未取得
+Status: ACTIVE / P1 実MCP版固定検証済、CI直接DB失敗・本番署名試験のCLI引数修正 / P2 合成実装・CI通過・main統合済 / P3 評価基盤・公開実測の対照ベンチマーク取得、世界モデル予測未実証
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -44,9 +44,9 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 | ID | 状態 | 終了条件 |
 |---|---|---|
 | P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
-| P1 | 実MCP版固定検証済／CI直接DB失敗、本番ランタイム試験待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P1 | 実MCP版固定検証済／本番署名試験の再実行待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 合成機構の終了条件達成（実測未校正） | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
-| P3 | 事前固定・held-out評価基盤を実装／実測データと実証未達 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
+| P3 | 事前固定・held-out評価基盤と公開実測対照を取得／世界モデル予測未実証 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
 | P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
 | P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
 | P6 | 未着手 | 価値を実証した利用面だけをMCP/UIに統合。費用、認証、履歴、再現性、公開安全、既存システム回帰を検証 |
@@ -87,3 +87,6 @@ P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユ�
 
 - 2026-12-05 [PR304](https://github.com/nomuonji/my-portal/pull/304) CI 47496929500、Self Model regression 47496929343、Native submarine execution 47496929403 成功、merge 3eacbbda32a531d7ce515dece0bd4676d8141ea6。署名の不一致・期限切れ・余分なパラメータ・別用途の証明を拒否する回帰試験を追加。本番試験の結果は次のログを確認。
 - P3候補生成の実装: functions/worldMarketForecast.js、scripts/world-market-forecast-smoke.js、CLI `node scripts/world-market-eval.js freeze-network <network-input.json> [--live-models]` → bundleを事前保存し `node scripts/world-market-eval.js evaluate <bundle.json> <holdout.json>`。1対象コホート・1商品・全チャネル、全設定期間のユニーク割付買い手を分母として、最大16の固定seedによる取引traceからユニーク購入者数を算出する。複数購入を人数として重複カウントしない。シナリオ/engine版/seed別trace hash/固定モデル参照/予測率を束ね、評価計画へreceiptHashを紐付ける。receipt改変・seed重複・分母不一致・手入力候補・版不一致を拒否。合成の計算標本は実測人数・統計的信頼区間ではない。実測との比較は同じ割付定義・期間・全チャネルであることを独立に確認し、実際の事前登録時刻と出典の確認を要する。市場予測能力は未達。次はCI、実測を取得できる案件の決定、適合分母で事前登録。 
+
+- 2026-12-05 [本番run 47497184034](https://github.com/nomuonji/my-portal/actions/runs/47497184034) build/publish・公開検証成功、署名付き本番試験は Netlify CLI が --release を自身のoptionと解釈し "unknown option '--release'" で試験開始前に終了。DB/署名照合は未実行。npm script test:world-market:release に引数を内包し、既存の実績がある netlify dev:exec --context production npm run ... を利用する修正 125c694b488aaa0f75f87bf6e958e82d3386aa44 / 9ed9e47b7a2a3fd705241b5237f30554c5ce3bc8。PR305のCI後、明示marker付きmergeで再試験。
+- P3公開実測の強い対照（2026-12-05、retrospectiveのみ）: Hillstrom MineThatData E-Mail Analytics Challenge 2008、実際のランダム割付3群、64,000件。原典のダウンロード不能、公開mirror https://github.com/AdityaDabrase/ab-testing-email-marketing/blob/main/data/raw/hillstrom.csv から全64001行を取得（Git blob 083522a43100d6c8a15ae960877a5520a1860bd7、公式原本とbyte同一の検証は未実施）。scripts/world-market-hillstrom-baseline.js の手順をcommit b3d00cc41314e91a587343271bd3a50d15d00d0cで採点前固定。最初の失敗は群の表記不一致、次は引用符付きhistory bucketのカンマ。パーサーのみ修正、予測規則・分割は変更なし（4ea0b7be1eb5bb821edf4f4d19f91e2e513bc578）。最終実コードをV8で全行実行し、訓練51,200件、holdout12,800件、購入121件。分割は行番号mod5=0、割付別訓練購入率がbaseline、recency<=3月/過去支出>=200ドルの層別、20擬似件を群平均に縮約する対照。施策別 Brier=0.009356543616、log loss=0.053116591055、層別 Brier=0.009341934003、log loss=0.052363770372（Brier相対改善約0.156%、log loss約1.417%）。層別の小幅改善は統計的有意差を未検証、世界モデルの性能ではない。全体の実購入率0.9453125%、予測0.8894961%/0.8849144%。No E-Mail 29/4313、Mens E-Mail 57/4221、Womens E-Mail 35/4266。後処置変数visit/spendを使用せず、過去情報と割付のみ。単一キャンペーン・過去の海外小売・行分割のため時間外検証/将来予測/現代日本市場の校正ではない。今後の世界モデル候補は少なくともこのような層別対照を超える必要がある。データは関係・価格・供給の時系列や商品別支払意思を含まないため、P2の相互作用校正に無理に当てはめない。実データ原本はリポジトリに保存しない。再現: CSVを取得し上記blob確認後 `node scripts/world-market-hillstrom-baseline.js <data.csv>`。
