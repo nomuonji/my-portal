@@ -3,6 +3,12 @@ import {Alert,Box,Button,Chip,Dialog,DialogActions,DialogContent,DialogTitle,Pap
 export default function AgentMemoryPanel({api}){
  const [tab,setTab]=useState('memories'),[items,setItems]=useState([]),[cursor,setCursor]=useState(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[detail,setDetail]=useState(null),[query,setQuery]=useState(''),[domain,setDomain]=useState('');
+ const [captureKey,setCaptureKey]=useState(''),[keyOpen,setKeyOpen]=useState(false);
+ const rotateCaptureKey=async()=>{
+  setBusy(true);setError('');setCaptureKey('');
+  try{const result=await api('/learning-source-key',{method:'POST',body:JSON.stringify({confirm:true})});if(!result.key)throw Error('送信キーを取得できません');setCaptureKey(result.key);}
+  catch(e){setError(e.message);setKeyOpen(false);}finally{setBusy(false);}
+ };
  const load=useCallback(async(before)=>{
   setBusy(true);setError('');
   try{
@@ -31,6 +37,7 @@ export default function AgentMemoryPanel({api}){
    <Tabs value={tab} onChange={(_,v)=>{setTab(v);setDetail(null);}} variant="scrollable" scrollButtons="auto" sx={{mt:2}}>
     <Tab value="materials" label="原典教材"/><Tab value="memories" label="研究・経験・仮説"/>
    </Tabs>
+   {tab==='materials'&&<Stack spacing={1} sx={{my:1}}><Typography variant="body2" color="text.secondary">X / Threads の「学」ボタンから原典を直接保存します。定期受領や自動採用は行いません。既存の送信キーはそのまま利用できます。</Typography><Button size="small" disabled={busy} onClick={()=>{setCaptureKey('');setKeyOpen(true);}}>送信キーの再発行</Button></Stack>}
    {tab==='memories'&&<Stack spacing={1} direction={{xs:'column',sm:'row'}} sx={{my:1}}>
     <TextField size="small" label="記憶検索" value={query} onChange={e=>setQuery(e.target.value)}/><TextField size="small" label="分野（完全一致）" value={domain} onChange={e=>setDomain(e.target.value)}/>
    </Stack>}
@@ -54,6 +61,7 @@ export default function AgentMemoryPanel({api}){
    </Stack>
    {cursor&&<Button disabled={busy} onClick={()=>load(cursor)}>さらに表示</Button>}
   </Paper>
+  <Dialog open={keyOpen} onClose={()=>{setKeyOpen(false);setCaptureKey('');}} fullWidth maxWidth="sm"><DialogTitle>手動原典送信キー</DialogTitle><DialogContent dividers>{captureKey?<Stack spacing={1}><Typography variant="body2">以下のキーをViolentmonkeyの学習送信キー設定に貼り付けてください。この画面を閉じると再表示できません。</Typography><TextField value={captureKey} fullWidth InputProps={{readOnly:true}} onFocus={e=>e.target.select()}/></Stack>:<Typography>再発行すると既存の送信キーは無効になります。必要な場合だけ実行してください。</Typography>}</DialogContent><DialogActions>{!captureKey&&<Button disabled={busy} onClick={rotateCaptureKey}>再発行する</Button>}<Button onClick={()=>{setKeyOpen(false);setCaptureKey('');}}>閉じる</Button></DialogActions></Dialog>
   <Dialog open={Boolean(detail)} onClose={()=>setDetail(null)} maxWidth="md" fullWidth>
     <DialogTitle>{detail?.title||'教材原典'}</DialogTitle>
     <DialogContent dividers>
