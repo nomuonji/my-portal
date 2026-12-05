@@ -25,7 +25,7 @@ const TOOLS = [
       terms: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'Mechanism phrases and alternate vocabulary, weighted above incidental query words.' },
       kinds: { type: 'array', minItems: 1, maxItems: 6, uniqueItems: true, items: { type: 'string', enum: ['skill','pack','context','problem','research','memory'] } },
       limit: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
-      memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips memory. With explicit terms and no recent match, at most 200 extra records are queried using the first term. Coverage reports the range and document reads.' },
+      memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips memory. Unmatched explicit terms are searched together in at most 200 extra records. Coverage reports the range and document reads.' },
     }, required: ['query'] },
     annotations: { readOnlyHint: true },
   },

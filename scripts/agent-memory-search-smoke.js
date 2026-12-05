@@ -45,3 +45,15 @@ test('discovery matches beyond preview and respects a bounded read budget',async
  const absent=await list({query:'absent',limit:20},{matchTerms:['absent'],scanBudget:200});
  assert.equal(absent.readCount,200);assert.equal(absent.nextCursor,custom[199].id);
 });
+
+test('one multi-term discovery scan finds distinct older mechanisms past noisy matches',async()=>{
+ const custom=rows.map((x,i)=>({...x,title:i>=50&&i<110?'generic':i===115?'second-mechanism':i===215?'first-mechanism':'other',status:i===115||i===215?'candidate':i===90?'rejected':'candidate',observation:i===90?'first-mechanism':''}));
+ reset(custom);
+ const recent=await list({limit:50,preview:true},{matchTerms:['first-mechanism','second-mechanism','generic']});
+ const deep=await list({before:recent.nextCursor,limit:50,preview:true},{matchTerms:['first-mechanism','second-mechanism','generic'],scanTerms:['first-mechanism','second-mechanism'],scanBudget:200});
+ assert.deepEqual(deep.items.map(x=>x.id),[custom[115].id,custom[215].id]);
+ assert.equal(deep.readCount,200);
+ assert.equal(deep.cursorReads,1);
+ assert.equal(deep.nextCursor,custom[249].id);
+ assert.equal(reads,250);
+});

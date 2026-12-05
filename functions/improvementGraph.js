@@ -108,7 +108,7 @@ async function plan(input){
   const missing=unmetDependencies(s,p.id),external=cross.missing(crossSnapshot,ctx.contextId,p.id);
   for(const m of missing)blockers.set(m.id,{id:m.id,title:m.title,status:m.status,requiredBy:p.id,insideSection:desc.some(x=>x.id===m.id)});
   for(const m of external)blockers.set(m.contextId+':'+m.id,{...m,requiredBy:p.id,insideSection:false});
-  return {id:p.id,title:p.title,criteria:p.criteria,blockedBy:[...missing.map(n=>n.id),...external.map(n=>n.contextId+':'+n.id)],recentAttempts:brief.recentAttempts.filter(a=>a.problemId===p.id).map(a=>({id:a.id,outcome:a.outcome,operationKey:a.operationKey,conditions:a.conditions})),current:p.id===s.activeProblemId,nextAction:p.nextAction};
+  return {id:p.id,title:p.title,criteria:p.criteria,blockedBy:[...missing.map(n=>n.id),...external.map(n=>n.contextId+':'+n.id)],recentAttempts:brief.recentAttempts.filter(a=>a.problemId===p.id).map(a=>({id:a.id,outcome:a.outcome,operationKey:a.operationKey,conditions:a.conditions})),current:p.id===s.activeProblemId,nextAction:p.nextAction,contributions:cross.contributionsFor(crossSnapshot,ctx.contextId,p.id)};
  });
  const ref=st.db().collection('contexts').doc(st.id(input.contextId));
  const hs=(await ref.collection('improvementHypotheses').orderBy('sequence','desc').limit(101).get()).docs.map(d=>d.data());
