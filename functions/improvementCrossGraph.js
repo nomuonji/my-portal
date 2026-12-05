@@ -37,6 +37,17 @@ function missing(snapshot,c,p){
   return graph().childSatisfied(t,n)?[]:[{contextId:e.targetContextId,id:n.id,title:n.title,status:n.status,edgeId:e.id,requiredBy:e.sourceProblemId}];
  });
 }
+// Incoming contributions are advisory references, not prerequisites or proof.
+function contributionsFor(snapshot,c,p){
+  const incoming=snapshot.data.edges.filter(e=>e.targetContextId===c&&e.relation==='contributes_to');
+  if(!incoming.length)return [];
+  const path=new Set(store().pathOf(state(snapshot,c),p).map(n=>n.id));
+  return incoming.filter(e=>path.has(e.targetProblemId)).map(e=>{
+    const source=node(snapshot,e.sourceContextId,e.sourceProblemId);
+    return {edgeId:e.id,contextId:e.sourceContextId,problemId:source.id,title:source.title,status:source.status,appliesTo:e.targetProblemId,reason:e.reason,
+      read:{tool:'improvement_get',args:{contextId:e.sourceContextId}},authority:'advisory contribution; inspect canonical source evidence, not a prerequisite or completion'};
+  });
+}
 function validate(snapshot){
  const {edges}=snapshot.data;
  if(edges.length>200||contextIds(edges).length>50)throw Error('Cross graph capacity exceeded; review scope before expanding');
@@ -110,4 +121,4 @@ async function history(input={}){
  const rows=(await q.orderBy('revision','desc').limit(limit+1).get()).docs.map(d=>d.data());
  return {items:rows.slice(0,limit),nextBeforeRevision:rows.length>limit?rows[limit-1].revision:null};
 }
-module.exports={load,read,missing,validate,validateMutation,assertAction,get,relation,history};
+module.exports={load,read,missing,contributionsFor,validate,validateMutation,assertAction,get,relation,history};
