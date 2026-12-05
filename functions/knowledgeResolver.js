@@ -47,7 +47,7 @@ function rank(entries,terms,limit,explicit=[]){
   const explicitHits=matched.filter(t=>priority.has(t)&&!incidental.test(t));
   const strong=explicitHits.some(t=>id===t||title.includes(t)||summary.includes(t));
   const useful=matched.some(t=>!incidental.test(t)&&(priority.size===0||priority.has(t)||title.includes(t)||id.includes(t)||summary.includes(t)));
-  const rankedScore=!useful?0:score*(priority.size&&!explicitHits.length?0.35:1)*(strong&&['skill','pack'].includes(e.kind)?1.4:1);
+  const rankedScore=!useful?0:score*(priority.size&&!explicitHits.length?0.35:1)*(strong&&['skill','pack'].includes(e.kind)?1.4:1)*(1+0.45*Math.max(0,explicitHits.length-1));
   const {searchText,...safe}=e;
   return {...safe,matchedTerms:matched,score:Math.round(rankedScore*10)/10};
  }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
