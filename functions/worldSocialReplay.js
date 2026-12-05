@@ -19,14 +19,7 @@ async function replaySocial(input,{actorId,round,resolver}={}){
     actions.set(key,row.action);
   }
   if(actions.size!==scenario.actors.length*until)fail('every previous actor requires explicit proposal, including pass');
-  let selected;
-  const result=await runSocial({...scenario,rounds:preview?until+1:until},{resolver,provider:view=>{
-    if(preview&&view.round===until){
-      if(view.actor.id===actorId)selected=view;
-      return {kind:'pass'};
-    }
-    return actions.get(JSON.stringify([view.round,view.actor.id]));
-  }});
-  return preview?{label:'SYNTHETIC_ACTOR_VIEW',view:selected}:result;
+  const result=await runSocial(scenario,{resolver,stopBeforeRound:until,provider:view=>actions.get(JSON.stringify([view.round,view.actor.id]))});
+  return preview?{label:'SYNTHETIC_ACTOR_VIEW',view:result.actors.find(a=>a.actor.id===actorId)}:result;
 }
 module.exports={replaySocial};
