@@ -151,7 +151,11 @@ export default async (request: Request) => {
     const url = new URL(request.url);
     // The clipper credential grants POST submission only, never access to the
     // general authenticated API or the receipt/administration operations.
-    if (url.pathname === "/api/agent-ideas/learning-inbox") return json(await learningInbox.submitRequest(request));
+    if (url.pathname === "/api/agent-ideas/learning-inbox") {
+      if(request.method!=="POST") return json({error:"Method not allowed"},405);
+      ensureFirebaseAdmin();
+      return json(await learningInbox.submitRequest(request));
+    }
     // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.
     if (url.pathname === "/api/agent-ideas/self-model/release-initialize") {
       if(request.method !== "POST")return json({error:"Method not allowed"},405);
