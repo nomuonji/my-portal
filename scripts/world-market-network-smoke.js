@@ -7,7 +7,7 @@ const sample=()=>({seed:17,currency:'JPY',periods:3,
   products:[{id:'a',sellerId:'s1',price:100,initialStock:1,restock:1},
     {id:'b',sellerId:'s2',price:60,initialStock:5,restock:0}],
   cohorts:[{id:'early',population:1,budget:100,attentionSlots:2,willingnessToPay:{a:140,b:60}},
-    {id:'late',population:1,budget:200,attentionSlots:2,willingnessToPay:{a:150,b:70}},
+    {id:'late',population:1,budget:100,attentionSlots:2,willingnessToPay:{a:150,b:70}},
     {id:'later',population:1,budget:100,attentionSlots:2,willingnessToPay:{a:100}}],
   media:[{id:'ad',productId:'a',cohortId:'early',reachBps:10000}],
   relationships:[{from:'early',to:'late',referralBps:10000},{from:'late',to:'later',referralBps:10000}]});
@@ -15,7 +15,7 @@ test('two-hop purchase-driven diffusion takes two periods, restocking and budget
   const x=simulateNetwork(sample());
   assert.deepEqual(x.transactions.map(t=>[t.period,t.cohortId,t.productId]),[[0,'early','a'],[1,'late','a'],[2,'later','a']]);
   assert.deepEqual(x.exposures.map(e=>[e.period,e.kind,e.sourcePeriod]),[[0,'media',undefined],[1,'referral',0],[2,'referral',1]]);
-  assert.equal(x.totals.revenue,300);assert.equal(x.totals.remainingBuyerBudget,100);
+  assert.equal(x.totals.revenue,300);assert.equal(x.totals.remainingBuyerBudget,0);
   assert.equal(x.outcomes[0].stockRemaining,0);assert.equal(x.outcomes[0].supplied,2);
   const noLink=sample();noLink.relationships=[];
   assert.equal(simulateNetwork(noLink).totals.sold,1);
