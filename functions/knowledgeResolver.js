@@ -26,7 +26,7 @@ function project(data){
   }
  }
  for(const x of data.research||[])if(x.status==="active")add("research",x,[x.summary,x.outcome?.statement,x.target?.id,x.lastRun?.objective,x.lastRun?.summary],{tool:"exploration_base_get",args:{id:x.id,view:"brief"}},{authority:"research contract and observations; hypotheses not adopted automatically",targetId:x.target?.id??null});
- for(const x of data.memory||[])if(x.status!=="archived"&&x.status!=="rejected")add("memory",{...x,summary:""},[x.domains,x.preview?.observation,x.preview?.inference,x.preview?.validation],{tool:"agent_memory_get",args:{id:x.id}},{authority:"research candidate only; not approved knowledge"});
+ for(const x of data.memory||[])if(x.status!=="archived"&&x.status!=="rejected")add("memory",{...x,summary:""},[x.domains,x.preview?.observation,x.preview?.inference,x.preview?.validation,x.sourceUrls,x.materialIds,x.matchedTerms],{tool:"agent_memory_get",args:{id:x.id}},{authority:"research candidate only; not approved knowledge"});
  return out;
 }
 
@@ -57,7 +57,37 @@ function createResolver(sources){
   if(kinds.includes("pack"))jobs.push(load("packs",sources.packs,100));
   if(kinds.includes("context")||kinds.includes("problem"))jobs.push(load("contexts",sources.contexts,250));
   if(kinds.includes("research"))jobs.push(load("research",sources.research,200));
-  if(kinds.includes("memory")&&pages>0)jobs.push((async()=>{let before,items=[];try{for(let i=0;i<pages;i++){const r=await sources.memory({limit:50,preview:true,...(before?{before}:{})});if(!Array.isArray(r.items))throw Error("invalid source response");items.push(...r.items);if(!r.nextCursor){before=null;break;}if(r.nextCursor===before)throw Error("repeated cursor");before=r.nextCursor}data.memory=items;coverage.memory={status:before?"bounded_recent_window":"loaded",count:items.length,nextCursor:before??null}}catch{data.memory=items;coverage.memory={status:items.length?"partial":"unavailable",count:items.length}}})());
+  if(kinds.includes("memory")&&pages>0)jobs.push((async()=>{
+    let before,items=[],readCount=0;
+    const explicit=(input.terms||[]).map(normalized);
+    try{
+      for(let i=0;i<pages;i++){
+        const r=await sources.memory({limit:50,preview:true,...(before?{before}:{})},{matchTerms:terms});
+        if(!Array.isArray(r.items))throw Error("invalid source response");
+        items.push(...r.items);readCount+=r.readCount??r.items.length;
+        if(!r.nextCursor){before=null;break;}
+        if(r.nextCursor===before)throw Error("repeated cursor");before=r.nextCursor;
+      }
+      const recentCursor=before??null;
+      const matchesExplicit=e=>explicit.some(t=>normalized(e.title).includes(t)||normalized(e.id).includes(t)||normalized([e.domains,e.sourceUrls,e.materialIds,e.preview?.observation,e.preview?.inference,e.preview?.validation,e.matchedTerms].flat(Infinity).join(" ")).includes(t));
+      // If explicit mechanisms were missed, reuse the existing full-text search
+      // once after the recent window, not an unbounded scan or a second index.
+      let fallback=null;
+      if(before&&explicit.length&&!items.some(matchesExplicit)){
+        const phrase=explicit[0];
+        try{
+          const r=await sources.memory({query:phrase,limit:20,preview:true,before},{matchTerms:terms,scanBudget:200});
+          if(!Array.isArray(r.items))throw Error("invalid source response");
+          items.push(...r.items);readCount+=r.readCount??r.items.length;
+          fallback={query:phrase,status:r.nextCursor?"bounded":"exhausted",count:r.items.length,nextCursor:r.nextCursor??null,readCount:r.readCount??null};
+        }catch{fallback={query:phrase,status:"unavailable"}}
+      }
+      // Explicit mechanism terms outrank incidental words: don't flood the
+      // candidate list with generic-only matches from the recent window.
+      data.memory=explicit.length?items.filter(matchesExplicit):items;
+      coverage.memory={status:recentCursor?"bounded_recent_window":"loaded",count:items.length,matchedCount:data.memory.length,nextCursor:recentCursor,readCount,...(fallback?{fallback}: {})};
+    }catch{data.memory=items;coverage.memory={status:items.length?"partial":"unavailable",count:items.length,readCount}}
+  })());
   else if(kinds.includes("memory"))coverage.memory={status:"not_requested",count:0};
   await Promise.all(jobs);
   const entries=project(data).filter(e=>kinds.includes(e.kind));
@@ -80,5 +110,5 @@ function createResolver(sources){
  };
 }
 
-const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:args=>require('./agentMemoryStore').list(args)});
+const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:(args,discovery)=>require('./agentMemoryStore').list(args,discovery)});
 module.exports={resolve,createResolver,project,rank,searchTerms};
