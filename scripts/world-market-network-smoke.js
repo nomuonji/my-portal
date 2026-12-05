@@ -72,3 +72,9 @@ test('network shares P1 version gate and does not derive numerical parameters fr
   await assert.rejects(()=>runNetwork(s,{resolver:async()=>({model:{...ref,revision:3}})}),/MODEL_MISMATCH/);
   await assert.rejects(()=>runNetwork(s,{resolver:async()=>({model:{...ref,definition:{contrast:{role:'negative_comparison'}}}})}),/CONTRAST_ONLY/);
 });
+
+test('network fixture runs through existing CLI without database',()=>{
+  const {execFileSync}=require('node:child_process'),path=require('node:path');
+  const x=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'world-market.js'),path.join(__dirname,'fixtures/world-market-network-synthetic.json')],{encoding:'utf8'}));
+  assert.equal(x.totals.sold,3);assert.equal(x.exposures.filter(e=>e.kind==='referral').length,2);assert.deepEqual(x.modelRefs,[]);
+});
