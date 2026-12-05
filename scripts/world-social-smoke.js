@@ -97,3 +97,23 @@ test('preview only selected actor at boundary; explicit complete action prefix a
  assert.deepEqual(await replaySocial({scenario,actions:[...complete].reverse()}),x);
  await assert.rejects(()=>replaySocial({scenario,actions:complete},{actorId:'b',round:1}),/beyond requested replay prefix/);
 });
+
+test('exhibition fixture exercises scoped CLI preview and complete replay',()=>{
+ const {execFileSync}=require('node:child_process'),path=require('node:path'),fs=require('node:fs'),os=require('node:os');
+ const cli=path.join(__dirname,'world-social.js'),fixture=path.join(__dirname,'fixtures/world-social-exhibition.json');
+ const result=JSON.parse(execFileSync(process.execPath,[cli,fixture],{encoding:'utf8'}));
+ assert.equal(result.label,'SYNTHETIC_SOCIAL_TRACE');
+ assert.equal(result.pools['venue-fund'],0);
+ assert.equal(result.actors.find(a=>a.actor.id==='vendor').actor.balance,100);
+ assert.equal(result.events.filter(e=>e.kind==='claim-granted').length,1);
+ assert.equal(result.events.filter(e=>e.kind==='rejected').length,1);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'social-preview-'));
+ try{
+  const p=path.join(dir,'prefix.json'),x=JSON.parse(fs.readFileSync(fixture,'utf8'));x.actions=[];
+  fs.writeFileSync(p,JSON.stringify(x));
+  const view=JSON.parse(execFileSync(process.execPath,[cli,p,'--view','collector','0'],{encoding:'utf8'}));
+  assert.deepEqual(Object.keys(view).sort(),['label','view']);
+  assert.equal(view.view.actor.id,'collector');
+  assert.ok(!JSON.stringify(view).includes('署名済み補助許可は主催者だけ'));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
