@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / P1 実装・検証中
+Status: ACTIVE / P1 合成試験・CI通過、実DB接続未検証
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -43,8 +43,8 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 ## 4. 段階別進捗・終了条件
 | ID | 状態 | 終了条件 |
 |---|---|---|
-| P0 | 進行（仕様書先行コミット済み、索引整備中） | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
-| P1 | 実装済み・CI未確認 | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
+| P1 | 合成試験・CI通過／実DB接続未検証 | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 未着手 | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
 | P3 | 未着手 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
 | P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
@@ -63,3 +63,6 @@ P0/P1は本セッションの実装着手範囲。P2以降は削除・終了扱�
 - 2026-12-05: 仕様書先行 commit 066866c325a752c113f77db7f8097ec5406bb760。市場基盤 functions/worldMarketEngine.js、functions/worldMarketService.js、scripts/world-market.js、scripts/fixtures/world-market-synthetic.json、scripts/world-market-smoke.js を実装。既存prebuildへ test:world-market を接続（d50e2b7383f8f9af68e10d5d7196c65aaeb32408）。
 - 再現: `npm run test:world-market` と `node scripts/world-market.js scripts/fixtures/world-market-synthetic.json`。本番参照を含むシナリオは明示的に --live-models を指定する。既存認証済みDB接続環境が必要。モデル本文は数値に変換せず、版固定参照だけを検査する。通常の合成実行はDB無接続。
 - P1残: CIと独立した実行確認。P2以降、実測校正、LLMによる主体反応、UI/MCPは未実装。現在のモデル参照は数値挙動を変えないため、これを消費者モデルによる予測能力と称さない。
+
+- 2026-12-05: P0完了。My Portal Context `world-model-development` revision1 を正本索引として登録し読み戻し確認。Agent Guide metadataRevision148 に条件付きの再開経路を追加。仕様書の目的・段階条件を再開時に読む。
+- 2026-12-05: PR #303、head 49b20a87290674ab1e05233e3ee250e60c4b9121 の CI [47493867012](https://github.com/nomuonji/my-portal/actions/runs/47493867012) 成功。実ログで新規テスト9/9成功、既存build成功を確認。既知期待値（価格100円・在庫30、認知35人、適格20人、購入20人、売上2000円、費用仮定下の利益1150円）と、在庫不足・予算保存・seed再現・価格/認知介入・不正入力・版不一致拒否・CLIを検証。消費者モデル参照の試験は注入resolverを用いた合成試験であり、実DBでのCLI実行は未検証。P1を完了扱いにしない。次の操作は PR/CI状態の確認、既存認証済み実行環境で版固定参照を1件検証し、その後P2に進む。市場予測能力と創作能力は未達。
