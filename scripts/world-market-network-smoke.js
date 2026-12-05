@@ -78,3 +78,32 @@ test('network fixture runs through existing CLI without database',()=>{
   const x=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'world-market.js'),path.join(__dirname,'fixtures/world-market-network-synthetic.json')],{encoding:'utf8'}));
   assert.equal(x.totals.sold,3);assert.equal(x.exposures.filter(e=>e.kind==='referral').length,2);assert.deepEqual(x.modelRefs,[]);
 });
+
+test('observed synthetic non-purchase changes next-period relationship state and later diffusion',()=>{
+  const s=sample();
+  s.cohorts=[{id:'early',population:1,budget:160,attentionSlots:2,willingnessToPay:{a:140,b:60}},
+    {id:'late',population:1,budget:100,attentionSlots:2,willingnessToPay:{b:70}}];
+  s.media.push({id:'ad',productId:'b',cohortId:'early',reachBps:10000});
+  s.relationships=[{from:'early',to:'late',referralBps:10000,feedback:{purchaseGainBps:500,noPurchaseLossBps:10000}}];
+  const x=simulateNetwork(s);
+  assert.deepEqual(x.transactions.map(t=>[t.period,t.cohortId,t.productId]),[[0,'early','a'],[1,'early','b']]);
+  assert.deepEqual(x.relationshipChanges,[{period:1,from:'early',to:'late',exposures:1,purchases:0,previousBps:10000,nextBps:0}]);
+  assert.equal(x.relationships[0].currentBps,0);
+  assert.ok(!x.exposures.some(e=>e.buyerId==='late:0'&&e.productId==='b'));
+  delete s.relationships[0].feedback;
+  const control=simulateNetwork(s);
+  assert.deepEqual(control.transactions.map(t=>[t.period,t.cohortId,t.productId]),[[0,'early','a'],[1,'early','b'],[2,'late','b']]);
+  assert.equal(control.relationships[0].currentBps,10000);
+});
+test('referral purchase reinforces only an exposed directed edge, bounded at 10000',()=>{
+  let observed=0;
+  for(let seed=0;seed<10;seed++){
+    const s=sample();s.seed=seed;
+    s.relationships[0].referralBps=9000;
+    s.relationships[0].feedback={purchaseGainBps:2000,noPurchaseLossBps:500};
+    const x=simulateNetwork(s),v=x.relationshipChanges[0];
+    if(v){observed++;assert.equal(v.period,1);assert.equal(v.purchases,1);assert.equal(v.nextBps,10000);}
+    else assert.equal(x.relationships[0].currentBps,9000);
+  }
+  assert.ok(observed>0);
+});
