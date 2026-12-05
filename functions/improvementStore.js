@@ -155,6 +155,20 @@ function checkRelevance(s,input){
  const localCriterionIds=refs(input.localCriterionIds);if(localCriterionIds.some(k=>!p.criteria.some(c=>c.id===k)))throw Error('Unknown local resolution criterion');
  return {sectionProblemId,targetCriterionIds,localCriterionIds,relevance};
 }
+// Same-condition matches are review candidates, not proof of semantic equivalence.
+// A bounded read uses the existing attempt ledger; no new index or persistence.
+function conditionOverlapCandidates(rows,{problemId,conditions,targetCriterionIds,operationHash}){
+ if(conditions.length<60)return [];
+ return rows.filter(a=>a.problemId===problemId&&a.operationHash!==operationHash&&a.conditions===conditions&&
+  (a.targetCriterionIds||[]).some(k=>targetCriterionIds.includes(k))).slice(0,3);
+}
+async function conditionOverlap(ref,database,tx,input,link,operationHash,conditions){
+ if(conditions.length<60)return [];
+ const q=ref.collection('improvementAttempts').where('sectionProblemId','==',link.sectionProblemId).orderBy('sequence','desc').limit(20);
+ const snapshot=await (tx?tx.get(q):q.get());
+ const matches=conditionOverlapCandidates(snapshot.docs.map(x=>x.data()),{problemId:input.problemId,conditions,targetCriterionIds:link.targetCriterionIds,operationHash});
+ return Promise.all(matches.map(a=>projectAttempt(a,database,tx)));
+}
 async function checkAction(input){
  const contextId=id(input.contextId),ref=db().collection('contexts').doc(contextId),snap=await ref.get();
  if(!snap.exists)throw Error('Context not found');
@@ -164,7 +178,8 @@ async function checkAction(input){
  const operation=norm(input.operationKey),conditions=norm(input.conditions),operationHash=hash(link.sectionProblemId+'|'+operation);
  const pointer=await ref.collection('improvementAttemptKeys').doc(operationHash).get();
  const prior=pointer.exists?await priorAttempt(ref,pointer.data(),db()):null;
- return {contextId,revision:snap.data().revision,crossGraphRevision:crossSnapshot.data.revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior),canStart:!prior||prior.status==='finished',note:'Structural and exact-key check only. Agent must assess causal relevance and semantic duplicates from evidence.'};
+ const candidates=prior?[]:await conditionOverlap(ref,db(),null,input,link,operationHash,conditions);
+ return {contextId,revision:snap.data().revision,crossGraphRevision:crossSnapshot.data.revision,section:problem(state,link.sectionProblemId),link,previousAttempt:prior||null,repeated:Boolean(prior),sameConditions:Boolean(prior&&prior.fingerprint===hash(operationHash+'|'+conditions)),requiresRetryReason:Boolean(prior)||candidates.length>0,canStart:!prior||prior.status==='finished',conditionOverlapCandidates:candidates,conditionOverlapCoverage:prior?'exact_operation':conditions.length<60?'short_conditions_skipped':'recent_section_20',note:'Exact operation matches are confirmed. Same detailed conditions and overlapping criteria are review candidates, not semantic proof. Supply a retry reason explaining changed operation or justified replication; other semantic duplicates still require judgment.'};
 }
 async function startAttempt(input){return mutate(input,async(s,ref,tx,crossSnapshot)=>{
  const p=problem(s,input.problemId);if(pathOf(s,p.id).some(x=>['resolved','parked','blocked','superseded'].includes(x.status)))throw Error('Problem is not actionable');
@@ -177,6 +192,10 @@ async function startAttempt(input){return mutate(input,async(s,ref,tx,crossSnaps
   const prior=old.data(),actual=await priorAttempt(ref,prior,db(),tx);
   if(actual.status!=='finished')throw Error('Same operation already running or source unavailable: '+prior.attemptId);
   if(!input.retryReason)throw Error('Repeated operation; inspect '+prior.attemptId+' and supply changed conditions or justified replication');
+ }
+ if(!old.exists){
+  const candidates=await conditionOverlap(ref,db(),tx,input,link,operationHash,conditions);
+  if(candidates.length&&!input.retryReason)throw Error('Potential repeated operation under the same detailed conditions; inspect '+candidates.map(a=>a.id).join(', ')+' and supply retryReason explaining the distinct intervention or justified replication');
  }
  const hypothesisRef=await verifyHypothesis(s,p,ref,tx,input.hypothesisRef);
  const researchDesign=require('./improvementResearch').design(input.researchDesign);
@@ -401,6 +420,10 @@ async function bindNativeRun(tx,database,run,binding){
   if(prior.status!=='finished')throw Error('Same operation already running or source unavailable: '+prior.id);
   if(!binding.retryReason)throw Error('Repeated operation; inspect '+prior.id+' and supply changed conditions or justified replication');
  }
+ if(!old.exists){
+  const candidates=await conditionOverlap(ref,database,tx,binding,link,operationHash,conditions);
+  if(candidates.length&&!binding.retryReason)throw Error('Potential repeated operation under the same detailed conditions; inspect '+candidates.map(a=>a.id).join(', ')+' and supply retryReason explaining the distinct intervention or justified replication');
+ }
  const attemptId='dojo-'+hash(run.baseId+'|'+run.id).slice(0,32),attempt=ref.collection('improvementAttempts').doc(attemptId);
  if((await tx.get(attempt)).exists)throw Error('Native run binding already exists');
  const a={id:attemptId,kind:'dojo_run_ref',nativeRef:{baseId:run.baseId,runId:run.id},problemId:p.id,originalPath:pathOf(s,p.id).map(n=>n.id),...link,sequence:++s.sequence,operationKey:operation,conditions,operationHash,fingerprint:hash(operationHash+'|'+conditions),action:run.objective,expectedEffect:str(binding.expectedEffect,2000),retryReason:binding.retryReason?str(binding.retryReason,2000):'',previousAttemptId:old.exists?old.data().attemptId:null,sourceRefs:refs(binding.sourceRefs),createdAt:now()};
@@ -425,4 +448,4 @@ async function assessNative(input){return mutate(input,async(s,ref,tx)=>{
  const seq=++s.sequence;tx.set(target,{...a,assessment});tx.set(ref.collection('improvementHistory').doc(String(seq)),{sequence:seq,kind:'native_criterion_assessment',problemId:a.problemId,attemptId:a.id,assessment,createdAt:now()});
  return {continuation:continuation(s,a.sectionProblemId),attempt:{...actual,...assessment,assessment},note:'Criterion interpretation only; canonical dojo run, verdicts and ratings unchanged.'};
 });}
-module.exports={bindNativeRun,projectAttempt,assessNative,mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};
+module.exports={conditionOverlapCandidates,bindNativeRun,projectAttempt,assessNative,mutate,problem,db,id,str,refs,now,stateOf,resume,addHypothesis,changeHypothesis,hypotheses,hypothesisStatuses,link,linkedRecords,resolutionCheck,get,addProblem,changeProblem,activate,startAttempt,finishAttempt,attempts,position,validate,makeProblem,pathOf,statuses,outcomes,checkAction,checkRelevance,defineCriteria,previewLegacy,importLegacy,rollbackActivation,history};

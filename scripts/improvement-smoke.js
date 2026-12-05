@@ -311,3 +311,34 @@ test('operation on a child retains the parent contract and next-action hint',asy
  assert.equal(child.continuation.sectionId,'parent');assert.equal(child.continuation.decision,'parent_unresolved_choose_next_operation');assert.equal(child.continuation.unresolvedCriteria.length,1);assert.equal(child.continuation.currentProblemId,null);
  assert.equal(records.get('contexts/continuation').improvement.problems.find(p=>p.id==='parent').status,'open');
 });
+
+test('reworded failed intervention is surfaced at check and cannot silently start by local or native path',async()=>{
+ records.set('contexts/entropy-regression',{revision:1,status:'active',currentState:'',nextActions:''});
+ const b=()=>({contextId:'entropy-regression',expectedRevision:records.get('contexts/entropy-regression').revision,confirm:true});
+ await s.addProblem({...b(),problem:node('voice')});
+ await s.link({...b(),problemId:'voice',kind:'dojo',linkId:'dojo',reason:'actual native link'});
+ await s.changeProblem({...b(),problemId:'voice',focus:true,reason:'test'});
+ await s.activate({...b(),reason:'verified',migrationEvidence:['test']});
+ const conditions='ss-05 codespace、gpt-6-luna、voice40固定。第2回の同一2題・同一参照資料・既存原稿あり出力を対照とし、弱い原稿の表層を含まない事実カード入力を試す。既存承認版・pack・公開権限は変更しない。';
+ const input={problemId:'voice',targetCriterionIds:['quality'],conditions,operationKey:'remove weak draft surface while retaining concrete scenario and insight, compare exact voice40',action:'compare fact cards with existing draft',expectedEffect:'quality improves',relevance:'same style target'};
+ await s.startAttempt({...b(),...input,attemptId:'prior'});
+ await s.finishAttempt({...b(),attemptId:'prior',outcome:'ineffective',result:'0/2',evidenceRefs:['comparison']});
+ const paraphrase={...input,operationKey:'平板な原稿を渡さず意味と具体的状況だけをカード化しVoice40で独立生成する'};
+ const check=await s.checkAction({...b(),...paraphrase});
+ assert.equal(check.repeated,false,'same conditions are a candidate, not proven semantic identity');
+ assert.equal(check.requiresRetryReason,true);
+ assert.equal(check.conditionOverlapCandidates[0].id,'prior');
+ assert.equal(check.conditionOverlapCandidates[0].outcome,'ineffective');
+ const rev=b().expectedRevision;
+ await assert.rejects(s.startAttempt({...b(),...paraphrase,attemptId:'new'}),/Potential repeated operation.*prior/);
+ assert.equal(b().expectedRevision,rev);
+ assert.ok(!records.has('contexts/entropy-regression/improvementAttempts/new'));
+ const run={id:'R-entropy',baseId:'dojo',status:'open',objective:'native comparison'};
+ const binding={...b(),...paraphrase};
+ await assert.rejects(s.db().runTransaction(tx=>s.bindNativeRun(tx,s.db(),run,binding)),/Potential repeated operation.*prior/);
+ assert.equal(b().expectedRevision,rev);
+ const distinct=await s.startAttempt({...b(),...paraphrase,attemptId:'new',retryReason:'Different intervention: vary the editing objective while keeping comparison controls fixed'});
+ assert.equal(distinct.attempt.status,'running');
+ const changed=await s.checkAction({...b(),...paraphrase,operationKey:'a different design',conditions:conditions+' 独立した別題材を使用'});
+ assert.equal(changed.requiresRetryReason,false);
+});

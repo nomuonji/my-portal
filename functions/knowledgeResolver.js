@@ -3,13 +3,27 @@
 const DEFAULT_KINDS=["skill","pack","context","problem","research","memory"];
 const KINDS=[...DEFAULT_KINDS,"taste"];
 const normalized=v=>String(v??"").normalize("NFKC").toLowerCase().trim();
+// Generic query scaffolding is not evidence of a mechanism match.
+const incidental=/^(?:こと|ため|もの|よう|する|した|です|ます|ない|ある|これ|それ|について|あり|なる|向け|方法|新た|仕組み|お願い|the|and|for|with|how|what|my|portal|agent|os)$/;
 function searchTerms(input){
  const q=normalized(input.query);
  if(!q||q.length>500)throw Error("query must be 1–500 characters");
  if(input.terms!==undefined&&(!Array.isArray(input.terms)||input.terms.length>8||input.terms.some(t=>typeof t!=="string"||!t.trim()||t.length>80)))throw Error("terms must contain at most 8 nonempty phrases, each <=80 characters");
  const explicit=(input.terms||[]).map(normalized);
- const words=Array.from(new Intl.Segmenter("ja",{granularity:"word"}).segment(q)).filter(x=>x.isWordLike).map(x=>x.segment).filter(x=>x.length>=2&&!/^(こと|ため|もの|よう|する|した|です|ます|ない|ある|これ|それ|について|the|and|for|with|how|what)$/.test(x));
- return [...new Set([...explicit,q,...words])].slice(0,20);
+ const segments=Array.from(new Intl.Segmenter("ja",{granularity:"word"}).segment(q));
+ const meaningful=x=>x?.isWordLike&&x.segment.length>=2&&!incidental.test(x.segment);
+ const words=segments.filter(meaningful).map(x=>x.segment);
+ // Preserve adjacent Japanese mechanism phrases and a conservative common
+ // prefix for inflected compound verbs (e.g. 受け渡す / 受け渡し).
+ const compounds=[];
+ for(let i=1;i<segments.length;i++){
+  const a=segments[i-1],b=segments[i];
+  if(!meaningful(a)||!meaningful(b)||a.index+a.segment.length!==b.index||!/\p{Script=Han}/u.test(a.segment)||!/\p{Script=Han}/u.test(b.segment))continue;
+  const pair=a.segment+b.segment;
+  if(/[\p{Script=Hiragana}]$/u.test(b.segment)&&pair.length>=4)compounds.push(pair.slice(0,-1));
+  compounds.push(pair);
+ }
+ return [...new Set([...explicit,q,...compounds.slice(0,6),...words])].slice(0,20);
 }
 
 function project(data){
@@ -20,7 +34,7 @@ function project(data){
  for(const c of data.contexts||[]){
   if(c.status!=="active"||c.id==="life-direction-model"||c.id==="private-agent-context")continue;
   const active=c.improvement?.mode==="active";
-  add("context",c,[c.summary,c.purpose,c.domains,c.projectIds,...(active?[]:[c.decisions,c.currentState,c.nextActions])],{tool:"context_get",args:{id:c.id,includeHistory:false}},{authority:active?"current structured position; legacy prose historical":"current context; verify freshness"});
+  add("context",c,[c.summary,c.purpose,c.domains,c.projectIds,...(active?[]:[c.decisions,c.currentState,c.nextActions])],{tool:"context_get",args:{id:c.id,includeHistory:false}},{authority:active?"current structured position; legacy prose historical":"current context; verify freshness",decisionText:active?"":String(c.decisions||"")});
   if(active)for(const p of c.improvement.problems||[]){
    if(p.status==="resolved"||p.status==="parked")continue;
    add("problem",{id:c.id+":"+p.id,title:p.title,summary:p.goal,revision:c.revision,status:p.status},[p.origin,p.goal,p.criteria?.map(k=>k.text),p.nextAction],{tool:"improvement_get",args:{contextId:c.id}},{contextId:c.id,problemId:p.id,authority:"canonical active problem; not a solution"});
@@ -35,13 +49,21 @@ function project(data){
 function rank(entries,terms,limit,explicit=[]){
  const priority=new Set(explicit.map(normalized));
  const priorityOrder=[...priority];
- const frequencies=new Map([...priority].map(t=>[t,entries.filter(e=>normalized([e.title,e.id,e.summary,e.searchText].join(' ')).includes(t)).length]));
+ const frequencies=new Map(terms.map(t=>[t,entries.filter(e=>normalized([e.title,e.id,e.summary,e.searchText].join(' ')).includes(t)).length]));
+ const rarity=t=>1+Math.log((entries.length+1)/((frequencies.get(t)||0)+1));
  const rows=entries.map(e=>{
-  const title=normalized(e.title),id=normalized(e.id),summary=normalized(e.summary),body=normalized(e.searchText);
+  const title=normalized(e.title),id=normalized(e.id),summary=normalized(e.summary),body=normalized(e.searchText),decision=normalized(e.decisionText);
   const matched=terms.filter(t=>title.includes(t)||id.includes(t)||summary.includes(t)||body.includes(t));
-  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?(2.5+0.5*(priorityOrder.length-priorityOrder.indexOf(t)-1)/Math.max(1,priorityOrder.length-1))*(1+Math.log((entries.length+1)/((frequencies.get(t)||0)+1))):0.6):1),0);
-  const {searchText,...safe}=e;
-  return {...safe,matchedTerms:matched,score:Math.round(score*10)/10};
+  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:decision.includes(t)?3:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?(2.5+0.5*(priorityOrder.length-priorityOrder.indexOf(t)-1)/Math.max(1,priorityOrder.length-1))*rarity(t):0.35):rarity(t)),0);
+  // Explicit terms take precedence over incidental matches in long project descriptions.
+  // Do not hide query-only hits (synonyms may be absent from the explicit list).
+  const explicitHits=matched.filter(t=>priority.has(t)&&!incidental.test(t));
+  const strong=explicitHits.some(t=>id===t||title.includes(t)||summary.includes(t));
+  const useful=matched.some(t=>!incidental.test(t)&&(priority.size===0||priority.has(t)||title.includes(t)||id.includes(t)||summary.includes(t)));
+  const rankedScore=!useful?0:score*(priority.size&&!explicitHits.length?0.35:1)*(strong&&['skill','pack'].includes(e.kind)?1.4:1)*(1+0.45*Math.max(0,explicitHits.length-1));
+  const {searchText,decisionText,...safe}=e;
+  const matchedDecisionTerms=matched.filter(t=>decision.includes(t)&&!incidental.test(t));
+  return {...safe,matchedTerms:matched,...(matchedDecisionTerms.length?{matchedDecisionTerms}:{}),score:Math.round(rankedScore*10)/10};
  }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
  const seen=new Set();
  return rows.filter(x=>{const k=x.kind+":"+x.id;if(seen.has(k))return false;seen.add(k);return true}).slice(0,limit);
@@ -128,8 +150,8 @@ function decisionReads(task,phase){
  const personal=/本人評価|本人の好み|センス|curio|寒い|つまらな|ユーモア|大喜利/i.test(t);
  const editorial=/記事|サイト編集|seo|ランディングページ|lp制作/i.test(t);
  const xSource=/(?:x\/twitter|twitter|x投稿|xの投稿|参考投稿).{0,24}(?:取得|検索|収集|分析|教材化|復元)|(?:取得|検索|収集|分析).{0,24}(?:x投稿|xの投稿|参考投稿)/i.test(t);
- const failure=/スロップ|slop|凡庸|同じ失敗|手戻り|低独自性/i.test(t);
- const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":/改善|改稿|スロップ|slop/.test(t)?"revision":/制作|執筆|作成/.test(t)?"production":"ideation");
+ const failure=/スロップ|slop|凡庸|同じ失敗|手戻り|低独自性/i.test(t)||(creative&&/既視感|ありきたり|独自性.{0,8}(?:ない|不足)|(?:内容|企画|中身).{0,12}薄い|つまらな|退屈/.test(t));
+ const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop/.test(t)||failure)?"revision":/制作|執筆|作成/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
  if(xSource&&!technical)add(skillRead("x-post-retrieval"),"X原典の取得・検証より先");
