@@ -95,6 +95,18 @@ async function list(){
   return {items,count:items.length,kind:'skill_pack',databaseId:DB_ID,
     classification:'Skill Pack is a distinct composite concept; Intelligence is a Skill subtype'};
 }
+// The registry head can be a candidate, while resolve selects an older approved topology.
+function selectionInfo(result,resolved){
+  const registryVersion=result.pack?.currentVersionNumber??null;
+  const selectedVersion=result.definition?.versionNumber??null;
+  return {registryVersion,selectedVersion,entrySkillId:result.definition?.entrySkillId??null,
+    selectedTitle:result.definition?.title??null,versionPolicy:result.versionPolicy,
+    mode:resolved?'execution':'registry_inspection',
+    differsFromRegistry:registryVersion!==null&&selectedVersion!==registryVersion,
+    note:resolved&&registryVersion!==null&&selectedVersion!==registryVersion
+      ?'Execution selected an older authorized topology; do not describe it as the latest registry candidate or silently substitute the candidate.'
+      :'Registry inspection does not authorize execution. Follow the resolved definition and version policy.'};
+}
 function selectMemberSkills(definition,stages){
   const registered=new Set((definition.skills||[]).map(s=>s.stage));
   if(stages!==undefined&&(!Array.isArray(stages)||stages.some(x=>!registered.has(x))))
@@ -174,6 +186,7 @@ async function get(input={},researchCandidate=false){
     historicDojoRetained:definition.dojoBaseId,
     versionPolicy:researchCandidate?'experimental_candidate_topology':approved.length?'latest_dojo_release':(input.resolve===true&&legacyBaseline?'legacy_entry_approved_pack_baseline':'latest_registry_version'),
     dojos:release};
+  result.selection=selectionInfo(result,input.resolve===true&&!researchCandidate);
   if(input.resolve!==true||input.manifestOnly===true)return result;
   const selected=selectMemberSkills(definition,input.stages);
   const resolved=await Promise.all([definition.entrySkillId,...selected.map(s=>s.skillId)]
@@ -243,6 +256,7 @@ async function getLegacyPack(input={}){
   result.executionPolicy='Legacy immutable Intelligence Pack history projected into the composite Skill interface. Skill texts use current dojo releases.';
   result.versionPolicy=release.versionNumber?'latest_dojo_release':'latest_registry_version';
   result.dojos=release.dojos;
+  result.selection=selectionInfo(result,input.resolve===true);
   if(input.resolve!==true||input.manifestOnly===true)return result;
   const stages=result.definition.stages||[];
   if(input.stages!==undefined&&(!Array.isArray(input.stages)||input.stages.some(x=>!stages.some(s=>s.id===x))))
