@@ -1,5 +1,9 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import * as worldMarketReleaseImport from "../../functions/worldMarketRelease.js";
+import * as worldMarketLiveSmokeImport from "../../functions/worldMarketLiveSmoke.js";
+const worldMarketRelease: any = (worldMarketReleaseImport as any).default ?? worldMarketReleaseImport;
+const worldMarketLiveSmoke: any = (worldMarketLiveSmokeImport as any).default ?? worldMarketLiveSmokeImport;
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as selfModelReleaseImport from "../../functions/selfModelRelease.js";
 const selfModelRelease: any = (selfModelReleaseImport as any).default ?? selfModelReleaseImport;
@@ -155,6 +159,18 @@ export default async (request: Request) => {
       if(request.method!=="POST") return json({error:"Method not allowed"},405);
       ensureFirebaseAdmin();
       return json(await learningInbox.submitRequest(request));
+    }
+    // Fixed read-only release check; no model content or caller-selected references.
+    if (url.pathname === "/api/agent-ideas/world-market/release-verify") {
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const proof=await parseBody(request);
+      if(!worldMarketRelease.verifyProof(proof,env))return json({error:"WORLD_MARKET_RELEASE_FORBIDDEN"},403);
+      try {
+        ensureFirebaseAdmin();
+        return json(await worldMarketLiveSmoke.verifyLive());
+      } catch {
+        return json({error:"WORLD_MARKET_RELEASE_UNVERIFIED"},500);
+      }
     }
     // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.
     if (url.pathname === "/api/agent-ideas/self-model/release-initialize") {
