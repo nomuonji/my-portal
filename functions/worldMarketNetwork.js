@@ -26,10 +26,10 @@ function normalizeNetwork(input) {
   if(!products.length)fail('products required');
   const pids=products.map(p=>p.id);
   const cohorts=unique(list(input.cohorts,'cohorts',100,c=>{
-    object(c,'cohort',['id','population','budget','willingnessToPay','modelRef']);
+    object(c,'cohort',['id','population','budget','attentionSlots','willingnessToPay','modelRef']);
     object(c.willingnessToPay,'willingnessToPay',pids);
     return {id:identifier(c.id,'cohort'),population:integer(c.population,'population',1,MAX_PEOPLE),
-      budget:integer(c.budget,'budget',0,MAX_MONEY),
+      budget:integer(c.budget,'budget',0,MAX_MONEY),attentionSlots:integer(c.attentionSlots,'attentionSlots',0,30),
       willingnessToPay:Object.fromEntries(pids.filter(id=>Object.hasOwn(c.willingnessToPay,id))
         .map(id=>[id,integer(c.willingnessToPay[id],'willingnessToPay',0,MAX_MONEY)])),
       modelRef:c.modelRef==null?null:normalizeRef(c.modelRef)};
@@ -71,11 +71,17 @@ function simulateNetwork(input) {
     };
     // Awareness phase before trading: no same-period feedback, even if buyer order changes.
     for(const b of buyers){
-      for(const m of media)if(m.cohortId===b.c.id&&hit(b,t,['media',m.id,m.productId],m.reachBps))
-        exposure(b,m.productId,{kind:'media',mediumId:m.id});
+      const candidates=[];
+      for(const m of media)if(m.cohortId===b.c.id&&!b.aware.has(m.productId)&&hit(b,t,['media',m.id,m.productId],m.reachBps))
+        candidates.push({pid:m.productId,cause:{kind:'media',mediumId:m.id}});
       for(const e of relationships)if(e.to===b.c.id)for(const p of products)
-        if(prior.has(JSON.stringify([e.from,p.id]))&&hit(b,t,['referral',e.from,p.id],e.referralBps))
-          exposure(b,p.id,{kind:'referral',fromCohort:e.from,sourcePeriod:t-1});
+        if(!b.aware.has(p.id)&&prior.has(JSON.stringify([e.from,p.id]))&&hit(b,t,['referral',e.from,p.id],e.referralBps))
+          candidates.push({pid:p.id,cause:{kind:'referral',fromCohort:e.from,sourcePeriod:t-1}});
+      // Competing products share a finite attention budget. Channel duplicates do not consume additional slots.
+      candidates.sort((a,c)=>draw(seed,b.id,JSON.stringify(['attention',t,a.pid]))-draw(seed,b.id,JSON.stringify(['attention',t,c.pid]))
+        ||cmp(a.pid,c.pid)||cmp(JSON.stringify(a.cause),JSON.stringify(c.cause)));
+      let remaining=b.c.attentionSlots;
+      for(const v of candidates){if(!remaining)break;if(b.aware.has(v.pid))continue;exposure(b,v.pid,v.cause);remaining--;}
     }
     const current=new Set();
     const before=transactions.length;
@@ -107,6 +113,6 @@ function simulateNetwork(input) {
     limitations:['Synthetic, uncalibrated assumptions; no population estimates.',
       'One purchase per buyer per period, persistent awareness, no income or consumption replenishment.',
       'Referral is one probability per eligible cohort edge/product, conditional on any prior-period purchase; not observed network topology.',
-      'Choice maximizes explicit product surplus; no demand inference, attention capacity or seller profit model.']};
+      'Choice maximizes explicit product surplus; no demand inference or seller profit model; attention slots are explicit synthetic constraints.']};
 }
 module.exports={normalizeNetwork,simulateNetwork};
