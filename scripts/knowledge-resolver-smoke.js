@@ -93,8 +93,8 @@ test('explicit mechanism miss searches older memory once and excludes generic-on
  const calls=[];
  const resolve=createResolver(sources({memory:async(args,options)=>{
   calls.push({args,options});
-  if(!args.query)return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};
-  assert.equal(args.query,'代理指標');assert.equal(args.before,'recent-end');assert.equal(options.scanBudget,200);
+  if(!options.scanTerms)return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};
+  assert.deepEqual(options.scanTerms,['代理指標']);assert.equal(args.before,'recent-end');assert.equal(options.scanBudget,200);
   return {items:[{id:'old-evidence',title:'過去の研究',status:'candidate',matchedTerms:['代理指標']}],nextCursor:'older-end',readCount:120};
  }}));
  const r=await resolve({query:'代理指標の検証',terms:['代理指標'],kinds:['memory']});
@@ -112,7 +112,27 @@ test('full-text hit in the recent window avoids deeper reads',async()=>{
  assert.equal(calls,1);assert.equal(r.results[0].id,'evidence');assert.equal(r.coverage.memory.fallback,undefined);
 });
 test('failed deeper search reports unavailable, not a complete absence',async()=>{
- const resolve=createResolver(sources({memory:async args=>{if(args.query)throw Error('temporary');return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};}}));
+ const resolve=createResolver(sources({memory:async (args,options)=>{if(options.scanTerms)throw Error('temporary');return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};}}));
  const r=await resolve({query:'代理指標の検証',terms:['代理指標'],kinds:['memory']});
  assert.deepEqual(r.results,[]);assert.equal(r.coverage.memory.fallback.status,'unavailable');assert.equal(r.coverage.memory.status,'bounded_recent_window');
+});
+
+test('generic or rejected recent matches cannot suppress another explicit mechanism',async()=>{
+ const calls=[];
+ const resolve=createResolver(sources({memory:async(args,options)=>{
+  calls.push(options);
+  if(!options.scanTerms)return {items:[
+   {id:'generic',title:'定期検証',status:'candidate',matchedTerms:['検証']},
+   {id:'rejected',title:'HCB',status:'rejected',matchedTerms:['hcb']}
+  ],nextCursor:'recent-end',readCount:50};
+  assert.deepEqual(options.scanTerms,['missing','hcb']);
+  assert.equal(options.scanBudget,200);
+  return {items:[{id:'old',title:'HCB広告画像評価',status:'candidate',matchedTerms:['hcb']}],nextCursor:'older-end',readCount:200};
+ }}));
+ const r=await resolve({query:'HCB検証',terms:['missing','HCB','検証'],kinds:['memory']});
+ assert.equal(calls.length,2);
+ assert.equal(r.results[0].id,'old');
+ assert.ok(!r.results.some(x=>x.id==='rejected'));
+ assert.deepEqual(r.coverage.memory.unmatchedTerms,['missing']);
+ assert.equal(r.coverage.memory.readCount,250);
 });
