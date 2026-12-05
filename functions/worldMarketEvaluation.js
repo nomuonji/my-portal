@@ -42,7 +42,7 @@ function observations(rows,scope,evidence){
   return sorted;
 }
 function freezeForecast(raw){
-  object(raw,'forecast',['id','scope','evidence','registeredAt','holdoutStart','holdoutEnd','candidateRateBps','candidateRunRef','modelRefs','minTrials','minWindows','training']);
+  object(raw,'forecast',['id','scope','evidence','registeredAt','holdoutStart','holdoutEnd','candidateRateBps','candidateRunRef','modelRefs','minTrials','minWindows','minBrierImprovementBps','training']);
   const scope=key(raw.scope),evidence=raw.evidence;
   if(!['OBSERVED','SYNTHETIC'].includes(evidence))fail('evidence class must be explicit');
   const registeredAt=iso(raw.registeredAt,'registeredAt'),holdoutStart=iso(raw.holdoutStart,'holdoutStart'),holdoutEnd=iso(raw.holdoutEnd,'holdoutEnd');
@@ -58,6 +58,7 @@ function freezeForecast(raw){
     candidateRateBps:integer(raw.candidateRateBps,'candidateRateBps',0,10000),
     candidateRunRef:str(raw.candidateRunRef,'candidateRunRef',1000),modelRefs,
     minTrials:integer(raw.minTrials,'minTrials',1,MAX_TRIALS),minWindows:integer(raw.minWindows,'minWindows',1,1000),
+    minBrierImprovementBps:integer(raw.minBrierImprovementBps,'minBrierImprovementBps',1,10000),
     training,baseline:{kind:'pooled_historical_rate',trials,successes,rate:successes/trials}};
   return {...plan,planHash:digest(plan)};
 }
@@ -69,6 +70,8 @@ function evaluateForecast(plan,rawHoldout){
   const holdout=observations(rawHoldout,expected.scope,expected.evidence);
   if(holdout.some(x=>x.start<expected.holdoutStart||x.end>expected.holdoutEnd||
     expected.training.some(t=>t.id===x.id||t.sourceRef===x.sourceRef)))fail('holdout leakage or window mismatch');
+  if(holdout[0].start!==expected.holdoutStart||holdout.at(-1).end!==expected.holdoutEnd||
+    holdout.some((x,i)=>i>0&&holdout[i-1].end!==x.start))fail('holdout must cover the complete preregistered window');
   const trials=holdout.reduce((s,x)=>s+x.trials,0),successes=holdout.reduce((s,x)=>s+x.successes,0);
   const rate=successes/trials;
   const score=p=>({rate:p,absoluteRateError:Math.abs(rate-p),brier:((trials-successes)*p*p+successes*(1-p)*(1-p))/trials,
@@ -77,7 +80,8 @@ function evaluateForecast(plan,rawHoldout){
   const sufficient=trials>=expected.minTrials&&holdout.length>=expected.minWindows;
   return {planHash,evidence:expected.evidence,classification:expected.evidence==='SYNTHETIC'?'SYNTHETIC_METHOD_TEST':'OBSERVATIONS_DECLARED_SOURCE_VERIFICATION_REQUIRED',
     trials,successes,rate,windows:holdout.length,candidate,baseline:control,sufficient,
-    candidateBeatsBaseline:sufficient?candidate.brier<control.brier:null,
+    brierImprovement:control.brier-candidate.brier,
+    candidateBeatsBaseline:sufficient?control.brier-candidate.brier>=expected.minBrierImprovementBps/10000:null,
     marketCapabilityVerified:false,
     limitations:['A hash detects accidental plan mutation, not false timestamps or fabricated provenance.',
       'Registration must be independently time-stamped before the intervention; verify observation sources, population, and nonoverlapping windows.',
