@@ -2,5 +2,5 @@
   "protocol": "siwc-codespace-v1",
   "action": "drain",
   "freeOnlyConfirmed": true,
-  "requestId": "owner-directed-resume-voice-comparison-20261206"
+  "requestId": "voice-implicit-scene-comparison-20261206"
 }
