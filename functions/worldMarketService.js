@@ -1,9 +1,9 @@
 'use strict';
 const { normalizeScenario, compareMarket, simulateMarket } = require('./worldMarketEngine');
+const { normalizeNetwork, simulateNetwork } = require('./worldMarketNetwork');
 
 // The resolver is injectable for tests. The live store is loaded lazily; no DB writes.
-async function resolveModelRefs(input, resolver = (ref) => require('./consumerModelStore').get(ref)) {
-  const scenario = normalizeScenario(input);
+async function resolveRefs(scenario, resolver = (ref) => require('./consumerModelStore').get(ref)) {
   const checked = new Map();
   for (const c of scenario.cohorts) {
     const ref = c.modelRef;
@@ -22,9 +22,16 @@ async function resolveModelRefs(input, resolver = (ref) => require('./consumerMo
   }
   return { scenario, modelRefs: [...checked.values()] };
 }
+async function resolveModelRefs(input, resolver) {
+  return resolveRefs(normalizeScenario(input), resolver);
+}
 async function runMarket(input, { variants, resolver } = {}) {
   const { scenario, modelRefs } = await resolveModelRefs(input, resolver);
   const result = variants === undefined ? simulateMarket(scenario) : compareMarket(scenario, variants);
   return { ...result, modelRefs };
 }
-module.exports = { resolveModelRefs, runMarket };
+async function runNetwork(input, {resolver} = {}) {
+  const {scenario,modelRefs}=await resolveRefs(normalizeNetwork(input),resolver);
+  return {...simulateNetwork(scenario),modelRefs};
+}
+module.exports = { resolveModelRefs, runMarket, runNetwork };
