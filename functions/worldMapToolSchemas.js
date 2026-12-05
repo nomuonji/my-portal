@@ -19,11 +19,11 @@ const ROUTE = {
 const TOOLS = [
   {
     name: 'knowledge_resolve',
-    description: 'Discover existing Skills, Packs, Contexts, active improvement problems, research contracts and recent Agent Memory candidates across domains by problem mechanism. Read-only discovery, not an approval decision. Supply concrete mechanism phrases in terms; follow the returned canonical read pointers. Results are lexical and bounded, not proof of absence.',
+    description: 'Discover existing Skills, Packs, Contexts, active improvement problems, research contracts and recent Agent Memory candidates across domains by problem mechanism. Explicitly select kind taste to search active explicit user judgments; not searched by default. Read-only discovery, not an approval decision. Supply concrete mechanism phrases in terms; follow the returned canonical read pointers. Results are lexical and bounded, not proof of absence.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       query: { type: 'string', minLength: 1, maxLength: 500 },
       terms: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'Mechanism phrases and alternate vocabulary, weighted above incidental query words.' },
-      kinds: { type: 'array', minItems: 1, maxItems: 6, uniqueItems: true, items: { type: 'string', enum: ['skill','pack','context','problem','research','memory'] } },
+      kinds: { type: 'array', minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'string', enum: ['skill','pack','context','problem','research','memory','taste'] } },
       limit: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
       memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips memory. Unmatched explicit terms are searched together in at most 200 extra records. Coverage reports the range and document reads.' },
     }, required: ['query'] },
