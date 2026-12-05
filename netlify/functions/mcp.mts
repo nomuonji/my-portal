@@ -589,9 +589,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "submarine_haul_list") return structured(await submarineStore.haulList(args));
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
-  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
+  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args));
   if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
   if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
+  if (name === "improvement_attempt_start") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
@@ -943,7 +944,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     case "work_item_get_execution_context": return structured(await knowledgeResolver.withExecutionAdvice(await contextStore.workItemGetExecutionContext(args)));
     case "work_item_search": return structured(await contextStore.workItemSearch(args));
     case "work_item_update": return structured(await contextStore.workItemUpdate(args));
-    case "work_item_claim": return structured(await contextStore.workItemClaim(args));
+    case "work_item_claim": return structured(await knowledgeResolver.withClaimAdvice(await contextStore.workItemClaim(args)));
     case "work_item_heartbeat": return structured(await contextStore.workItemHeartbeat(args));
     case "work_item_finish": return structured(await contextStore.workItemFinish(args));
     case "work_item_delegate_to_human": return structured(await contextStore.workItemDelegateToHuman(args));

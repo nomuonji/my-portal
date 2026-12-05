@@ -661,7 +661,7 @@ const TOOLS = [
   },
   {
     name: 'work_item_get_execution_context',
-    description: 'Resolve the Work Item execution contract before claim: Worker Method (pinned version if already started, otherwise current active version), merged runtimeRequirements, and Agent HQ Operating Model.',
+    description: 'Before executing or resuming a Work Item, resolve its contract: pinned/current Worker Method, runtimeRequirements, HQ Operating Model, and applicable executionKnowledge (known rejection and decision-time read pointers). Use relevant reads before acting; do not reload already acquired sources.',
     inputSchema: objectSchema({ id: string('Work item ID.', 160) }, ['id']),
     annotations: { readOnlyHint: true },
   },
@@ -716,7 +716,7 @@ const TOOLS = [
   },
   {
     name: 'work_item_claim',
-    description: 'Atomically claim a work item with a lease before starting. Claiming changes status to running, meaning an agent is actively executing it now. Expired leases may be reclaimed.',
+    description: 'Atomically claim a work item with a lease before starting. Changes status to running. When relevant, returns executionKnowledge even if the earlier context read was skipped; consult before choosing/starting the actual action. Expired leases may be reclaimed.',
     inputSchema: objectSchema({
       id: string('Work item ID.', 160),
       agent: string('Stable agent/worker name.', 120),

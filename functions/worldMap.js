@@ -311,7 +311,17 @@ function compactRoutes(routes) {
 }
 // The startup path reads only the directory; no Skill/Context/project listing,
 // migration of unrelated registries, or truncation of canonical instructions.
-async function getBootstrap() {
+// Task hints reuse existing route keywords, never enumerate registries at startup.
+function taskRouting(routes,task,phase){
+ const q=String(task||"").normalize("NFKC").toLowerCase().trim();
+ if(!q)return {};
+ if(q.length>500)throw Error("task must be at most 500 characters");
+ const norm=s=>String(s||"").normalize("NFKC").toLowerCase();
+ const matched=routes.map(r=>({route:r,score:(r.keywords||[]).filter(k=>norm(k).length>=2&&q.includes(norm(k))).reduce((n,k)=>n+norm(k).length,0)})).filter(r=>r.score>0).sort((a,b)=>b.score-a.score).slice(0,3);
+ const hints=require('./knowledgeResolver').decisionProjection(q,phase);
+ return {taskRouting:{routeCandidates:compactRoutes(matched.map(x=>x.route)),...hints,note:"Candidates for the current decision only. Follow canonical Guide and applicable tool pointers; skip sources already read. No action or approval implied."}};
+}
+async function getBootstrap(input={}) {
   const [result]=await Promise.allSettled([ensureAgentGuide()]);
   const directory=directoryView(result);
   const deferred=['projects','spaces','methods','chatSkills','contexts','explorationBases','submarines','skillPacks'];
@@ -320,6 +330,7 @@ async function getBootstrap() {
     generatedAt:directory.generatedAt,metadataRevision:directory.metadataRevision,
     agentGuide:directory.agentGuide,agentGuideStorage:directory.agentGuideStorage,
     layers:LAYERS,routes:compactRoutes(directory.routes),boundaries:directory.boundaries,
+    ...taskRouting(directory.routes,input.task,input.phase),
     coverage:Object.fromEntries(deferred.map(name=>[name,'not_loaded'])),
     warnings:result.status==='rejected'
       ?[`directory: unavailable (${safeText(result.reason?.message || result.reason,160)})`]
@@ -393,4 +404,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, taskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
