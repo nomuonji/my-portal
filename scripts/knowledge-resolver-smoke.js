@@ -136,3 +136,19 @@ test('generic or rejected recent matches cannot suppress another explicit mechan
  assert.deepEqual(r.coverage.memory.unmatchedTerms,['missing']);
  assert.equal(r.coverage.memory.readCount,250);
 });
+
+test('incoming contribution reaches target descendants without becoming a prerequisite',()=>{
+ const cross=require('../functions/improvementCrossGraph');
+ const root={id:'root',parentId:null,title:'Root',status:'open'};
+ const docs=new Map([
+  ['source',{status:'active',revision:7,improvement:{mode:'active',problems:[root,{id:'skill',parentId:'root',title:'Writing skill',status:'open'}]}}],
+  ['target',{status:'active',revision:2,improvement:{mode:'active',problems:[root,{id:'content',parentId:'root',title:'Content',status:'open'},{id:'leaf',parentId:'content',title:'Copy',status:'open'},{id:'sales',parentId:'root',title:'Sales',status:'open'}]}}]
+ ]);
+ const snapshot={docs,data:{revision:1,edges:[{id:'edge',sourceContextId:'source',sourceProblemId:'skill',targetContextId:'target',targetProblemId:'content',relation:'contributes_to',reason:'reuse evidence only'}]}};
+ const refs=cross.contributionsFor(snapshot,'target','leaf');
+ assert.equal(refs.length,1);assert.equal(refs[0].problemId,'skill');
+ assert.deepEqual(refs[0].read,{tool:'improvement_get',args:{contextId:'source'}});
+ assert.deepEqual(cross.contributionsFor(snapshot,'target','sales'),[]);
+ assert.deepEqual(cross.missing(snapshot,'target','leaf'),[]);
+ assert.deepEqual(cross.contributionsFor(snapshot,'source','skill'),[]);
+});
