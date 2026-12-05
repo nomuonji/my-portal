@@ -222,6 +222,18 @@ async function profile(args={}){
  return summarizeProfile(snapshot.docs.map(view),args);
 }
 
+// Exact canonical target lookup for execution context. No profile scan,
+// seed/bootstrap writes, or inferred verdicts on this path.
+async function findByTargetKeys(keys=[]){
+ const selected=[...new Set(keys.filter(k=>typeof k==='string'&&k.length>0&&k.length<=160))].slice(0,60);
+ const docs=[];
+ for(let i=0;i<selected.length;i+=10){
+  const q=await db().collection(COLLECTION).where('target.key','in',selected.slice(i,i+10)).limit(101).get();
+  docs.push(...q.docs.map(view));
+  if(q.docs.length>=101)return {items:docs,coverage:'bounded',readCount:docs.length};
+ }
+ return {items:docs,coverage:keys.length>60?'bounded':'exact_keys',readCount:docs.length};
+}
 async function get(args={}){
  await bootstrap();const id=trim(args.id,120);if(!safeId(id))throw Error('Invalid taste ID');
  const snap=await db().collection(COLLECTION).doc(id).get();
@@ -286,4 +298,4 @@ async function fromDiscover(args={}){
  return upsert({id,record,expectedRevision:prior.exists?prior.data().revision:undefined,
     changeReason:'Discover feedback='+feedback});
 }
-module.exports={COLLECTION,EVENTS,KINDS,DIRECTIONS,TARGET_KINDS,STARTER,validate,summarizeProfile,profile,list,get,upsert,history,fromDiscover,bootstrap};
+module.exports={COLLECTION,EVENTS,KINDS,DIRECTIONS,TARGET_KINDS,STARTER,validate,summarizeProfile,profile,list,findByTargetKeys,get,upsert,history,fromDiscover,bootstrap};

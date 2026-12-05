@@ -152,3 +152,42 @@ test('incoming contribution reaches target descendants without becoming a prereq
  assert.deepEqual(cross.missing(snapshot,'target','leaf'),[]);
  assert.deepEqual(cross.contributionsFor(snapshot,'source','skill'),[]);
 });
+
+const {withExecutionAdvice}=require('../functions/knowledgeResolver');
+const rejected={id:'taste-resort-cashflow-slop-20261205',revision:1,status:'active',evidenceKind:'explicit_user',direction:'dislike',title:'リゾートバイト初給料資金計算コンテンツを不採用',detail:'本人評価 slopだな',target:{kind:'item',key:'20261205-resort-cashflow-utility',label:'リゾートバイト資金計算コンテンツと回答'},appliesTo:['ideas'],caveat:'計算機一般の否定ではない'};
+test('taste discovery is explicit opt-in and never promotes inference or archived verdicts',async()=>{
+ let calls=0;
+ const resolve=createResolver(sources({taste:async()=>{calls++;return {items:[rejected,{...rejected,id:'inferred',evidenceKind:'expression_inference'},{...rejected,id:'old',status:'archived'}]}}}));
+ await resolve({query:'リゾートバイト'});assert.equal(calls,0);
+ const r=await resolve({query:'リゾートバイト資金計算',terms:['リゾートバイト','資金計算'],kinds:['taste']});
+ assert.equal(calls,1);assert.deepEqual(r.results.map(x=>x.id),[rejected.id]);
+ assert.equal(r.results[0].direction,'dislike');
+ assert.equal(r.results[0].read.tool,'taste_evidence_get');
+});
+test('actual failed resumption: planning surfaces explicit rejection and skill refs, not a new blocking prerequisite',async()=>{
+ const result={brief:{section:{title:'売れる商材と集客コンテンツの発見・実証'},recentAttempts:[{id:rejected.target.key,operationKey:'初回給与前資金の判定'}]},candidates:[{id:'parent',blockedBy:[]}]};
+ const r=await withExecutionAdvice(result,async keys=>{assert.deepEqual(keys,[rejected.target.key]);return {items:[rejected,{...rejected,id:'unrelated',target:{...rejected.target,key:'another-attempt'}},{...rejected,id:'superseded',status:'superseded'}],coverage:'exact_keys',readCount:3}});
+ assert.deepEqual(r.executionKnowledge.negative.map(x=>x.evidenceId),[rejected.id]);
+ assert.ok(r.executionKnowledge.skillRefs.some(x=>x.args.id==='human-md-creative-intelligence'));
+ assert.deepEqual(r.candidates,result.candidates);
+ assert.match(r.executionKnowledge.note,/do not generalize/i);
+});
+test('linked Work Item retains scope of negative verdict, unrelated routine task reads nothing',async()=>{
+ const w={workItem:{id:'work',title:'錬金：集客コンテンツ',metadata:{relatedAttemptIds:[rejected.target.key]}}};
+ const r=await withExecutionAdvice(w,async keys=>{assert.ok(keys.includes(rejected.target.key));return {items:[rejected],coverage:'exact_keys'}});
+ assert.equal(r.executionKnowledge.negative[0].target.key,rejected.target.key);
+ const technical={workItem:{id:'technical',title:'エントロピー抑制：実行入口の技術修正',objective:'企画の評価参照を修復'}};
+ assert.equal(await withExecutionAdvice(technical,async()=>{throw Error('must not read')}),technical);
+});
+test('missing taste store is explicit and cannot become approval',async()=>{
+ const r=await withExecutionAdvice({workItem:{id:'work',title:'創作企画'}},async()=>{throw Error('private failure')});
+ assert.equal(r.executionKnowledge.coverage.status,'unavailable');assert.deepEqual(r.executionKnowledge.negative,[]);
+ assert.match(r.executionKnowledge.note,/do not infer approval/);assert.ok(!JSON.stringify(r).includes('private failure'));
+});
+test('MCP integrates the execution advice at both existing entry points',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../netlify/functions/mcp.mts'),'utf8');
+ assert.match(src,/name === "improvement_plan"\) return structured\(await knowledgeResolver\.withExecutionAdvice/);
+ assert.match(src,/case "work_item_get_execution_context": return structured\(await knowledgeResolver\.withExecutionAdvice/);
+ const schema=TOOLS.find(x=>x.name==='knowledge_resolve').inputSchema.properties.kinds;
+ assert.ok(schema.items.enum.includes('taste'));assert.equal(schema.maxItems,7);
+});
