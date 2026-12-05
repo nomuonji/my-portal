@@ -32,11 +32,12 @@ function project(data){
 
 function rank(entries,terms,limit,explicit=[]){
  const priority=new Set(explicit.map(normalized));
+ const priorityOrder=[...priority];
  const frequencies=new Map([...priority].map(t=>[t,entries.filter(e=>normalized([e.title,e.id,e.summary,e.searchText].join(' ')).includes(t)).length]));
  const rows=entries.map(e=>{
   const title=normalized(e.title),id=normalized(e.id),summary=normalized(e.summary),body=normalized(e.searchText);
   const matched=terms.filter(t=>title.includes(t)||id.includes(t)||summary.includes(t)||body.includes(t));
-  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?2.5*(1+Math.log((entries.length+1)/((frequencies.get(t)||0)+1))):0.6):1),0);
+  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?(2.5+0.5*(priorityOrder.length-priorityOrder.indexOf(t)-1)/Math.max(1,priorityOrder.length-1))*(1+Math.log((entries.length+1)/((frequencies.get(t)||0)+1))):0.6):1),0);
   const {searchText,...safe}=e;
   return {...safe,matchedTerms:matched,score:Math.round(score*10)/10};
  }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
