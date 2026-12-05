@@ -60,3 +60,21 @@ test('observed benchmark counts positive-offer rejections and does not claim wor
  assert.equal(r.worldModelCapabilityVerified,false);
  assert.throws(()=>benchmark([{offer:110,accept:1},{offer:20,accept:0},{offer:30,accept:1}]),/invalid ultimatum/);
 });
+
+test('prefix views retain full scenario horizon and agree with live actor views',async()=>{
+ const s=scenario();s.rounds=3;
+ const views={};const r=await runSocial(s,{provider:v=>{
+   views[v.round+v.actor.id]=v;
+   if(v.round===0&&v.actor.id==='a')return {kind:'offer',to:'b',pot:100,share:20};
+   if(v.round===1&&v.actor.id==='b')return {kind:'respond',offerId:v.pendingOffers[0].id,accept:true};
+   return pass;
+ }});
+ for(let round=0;round<s.rounds;round++){
+   const actions=r.actionJournal.filter(x=>x.round<round);
+   for(const a of s.actors){
+     const p=await replaySocial({scenario:s,actions},{actorId:a.id,round});
+     assert.equal(p.view.roundsRemaining,s.rounds-round);
+     assert.deepEqual(p.view,views[round+a.id]);
+   }
+ }
+});
