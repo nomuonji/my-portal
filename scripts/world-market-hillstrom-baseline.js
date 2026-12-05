@@ -6,7 +6,7 @@
 function benchmark(csv){
  const lines=csv.trim().split(/\r?\n/);
  if(lines[0]!=='recency,history_segment,history,mens,womens,zip_code,newbie,channel,segment,visit,conversion,spend'||lines.length!==64001)throw Error('unexpected source dataset');
- const arms=new Set(["Men's E-Mail","Women's E-Mail","No E-Mail"]);
+ const arms=new Set(["Mens E-Mail","Womens E-Mail","No E-Mail"]);
  const pooled=new Map(),strata=new Map(),test=[];
  const add=(map,k,y)=>{const r=map.get(k)||{n:0,y:0};r.n++;r.y+=y;map.set(k,r);};
  for(let i=1;i<lines.length;i++){
