@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {freezeNetworkForecast}=require('../functions/worldMarketForecast');
+const {freezeNetworkForecast,evaluateNetworkForecast}=require('../functions/worldMarketForecast');
 const {evaluateForecast}=require('../functions/worldMarketEvaluation');
 const scope={metric:'purchase',denominator:'unique_assigned_buyers_per_window',population:'buyers',offer:'p',channel:'all_channels'};
 function fixture(){
@@ -18,6 +18,8 @@ test('candidate counts unique assigned people not transactions, and binds actual
  const h={...f.plan.training[0],id:'test-held',sourceRef:'synthetic:held',start:f.plan.holdoutStart,end:f.plan.holdoutEnd,observedAt:f.plan.holdoutEnd,successes:4};
  assert.equal(evaluateForecast(result.plan,[h]).candidateBeatsBaseline,true);
  assert.equal(evaluateForecast(result.plan,[h]).marketCapabilityVerified,false);
+ assert.equal(evaluateNetworkForecast(result,[h]).candidateReceiptHash,result.receiptHash);
+ assert.throws(()=>evaluateNetworkForecast({...result,receipt:{...result.receipt,candidateRateBps:10}},[h]),/receipt mismatch/);
  f.network.products[0].price=101;
  const changed=await freezeNetworkForecast(f);
  assert.equal(changed.plan.candidateRateBps,0);
