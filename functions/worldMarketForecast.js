@@ -5,7 +5,7 @@ const {createHash}=require('node:crypto');
 const {object,integer,fail}=require('./worldMarketEngine');
 const {normalizeNetwork,simulateNetwork}=require('./worldMarketNetwork');
 const {runNetwork}=require('./worldMarketService');
-const {freezeForecast}=require('./worldMarketEvaluation');
+const {freezeForecast,evaluateForecast}=require('./worldMarketEvaluation');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 async function freezeNetworkForecast(raw,{resolver}={}){
   object(raw,'network forecast',['network','seeds','productId','cohortId','plan']);
@@ -47,4 +47,12 @@ async function freezeNetworkForecast(raw,{resolver}={}){
     'Candidate is an uncalibrated scenario; actual source, mapping and registration time require independent verification.'
   ]};
 }
-module.exports={freezeNetworkForecast};
+function evaluateNetworkForecast(bundle,holdout){
+  object(bundle,'network forecast receipt',['plan','receipt','receiptHash','limitations']);
+  if(!bundle.receipt||!bundle.plan||digest(bundle.receipt)!==bundle.receiptHash||
+    bundle.plan.candidateRunRef!=='world-market-network:sha256:'+bundle.receiptHash||
+    bundle.plan.candidateRateBps!==bundle.receipt.candidateRateBps||
+    JSON.stringify(bundle.plan.scope)!==JSON.stringify(bundle.receipt.scope))fail('network forecast receipt mismatch');
+  return {...evaluateForecast(bundle.plan,holdout),candidateReceiptHash:bundle.receiptHash,candidateLabel:bundle.receipt.label};
+}
+module.exports={freezeNetworkForecast,evaluateNetworkForecast};
