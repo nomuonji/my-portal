@@ -109,7 +109,7 @@ function createResolver(sources){
       e.authority="candidate discovery only; no verified executable topology";
     }
   }));
-  return {query:input.query,terms,results,coverage,...(input.phase?{decisionReads:decisionReads(input.query,input.phase)}:{}),method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
+  return {query:input.query,terms,results,coverage,...decisionProjection(input.query,input.phase),method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
  };
 }
 
@@ -124,7 +124,7 @@ function decisionReads(task,phase){
  const t=normalized(task);
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
  const creative=CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
- const market=/集客|市場探索|市場調査|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
+ const market=/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
  const personal=/本人評価|本人の好み|センス|curio|寒い|つまらな|ユーモア|大喜利/i.test(t);
  const editorial=/記事|サイト編集|seo|ランディングページ|lp制作/i.test(t);
  const xSource=/(?:x\/twitter|twitter|x投稿|xの投稿|参考投稿).{0,24}(?:取得|検索|収集|分析|教材化|復元)|(?:取得|検索|収集|分析).{0,24}(?:x投稿|xの投稿|参考投稿)/i.test(t);
@@ -147,12 +147,14 @@ function decisionReads(task,phase){
   add(skillRead("personal-taste-and-media-accounts"),"本人評価の対象範囲を解釈");
   add({tool:"taste_evidence_list",args:{domain:"ideas",evidenceKind:"explicit_user",limit:30}},"実物の選定・評価より先に関連する本人評価を確認");
  }
- if(market&&creative&&["ideation","production","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・視聴者を理解する判断時。実測とは区別");
+ if(creative&&selected==="production")add(skillRead("primary-source-writing-gate"),"着手する本文・制作物の素材と独自価値を確認");
+ if(market&&(creative||/市場探索|市場調査|購買市場|購買動機/.test(t))&&["ideation","production","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・視聴者を理解する判断時。実測とは区別");
  if(editorial)add(skillRead("editorial-quality"),"企画・完成稿・公開可否の編集判断");
  if(/マネタイズ案|収益化案/.test(t)&&["ideation","revision"].includes(selected))add({tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},"承認済みの収益企画Packを先に解決");
- if(selected==="publication"&&/公開|掲載|配信|投稿/.test(t))add(skillRead("public-content-publishing"),"公開操作より先に既存権限・審査・正本を照合");
+ if(selected==="publication"&&(editorial||/public cms|公開記事/.test(t)))add(skillRead("public-content-publishing"),"公開操作より先に既存権限・審査・正本を照合");
  return reads.slice(0,8);
 }
+function decisionProjection(task,phase){const reads=decisionReads(task,phase);return reads.length?{decisionReads:reads}:{};}
 function executionScope(result){
  const b=result.brief, w=result.workItem, a=result.attempt;
  if(!b&&!w&&!a)return null;
@@ -184,19 +186,23 @@ async function executionAdvice(result,loadTaste=keys=>require("./personalTasteSt
  const linked=!!result.brief?.recentAttempts?.length||!!result.workItem?.metadata?.relatedAttemptIds?.length||!!result.attempt?.previousAttemptId;
  const nextReads=decisionReads(scope.decisionTask);
  if(!scope.creative&&!linked)return nextReads.length?{decisionReads:nextReads,note:"Use relevant read pointers at the indicated decision before acting; skip already read sources."}:null;
- const skillIds=scope.creative?["primary-source-writing-gate","human-md-creative-intelligence","personal-taste-and-media-accounts","editorial-quality"]:[];
- const skillRefs=skillIds.map(id=>({tool:"chat_skill_get",args:{id}}));
+ const skillRefs=nextReads.map(x=>x.read).filter(x=>x.tool==="chat_skill_get");
  try{
   const r=await loadTaste([...scope.keys]);
   if(!Array.isArray(r.items))throw Error("invalid taste response");
   const negative=matchExecutionTaste(scope,r.items);
+  if(negative.length&&scope.creative)for(const id of ["primary-source-writing-gate","human-md-creative-intelligence","personal-taste-and-media-accounts","editorial-quality"])if(!skillRefs.some(x=>x.args.id===id))skillRefs.push(skillRead(id));
   return {skillRefs,decisionReads:nextReads,negative,coverage:{status:r.coverage??"exact_keys",readCount:r.readCount??null,count:r.items.length},note:negative.length?"Known explicit rejection of a related item: do not treat its prior completion as permission to resume production. Reassess the actual target; diagnostic or materially different work may continue. Do not generalize the verdict to the parent problem.":"No exact related rejection found among referenced targets. This is not approval. Read relevant Skill bodies before creative decisions; retain all existing gates."};
  }catch{
   return {skillRefs,decisionReads:nextReads,negative:[],coverage:{status:"unavailable"},note:"Taste evidence unavailable; do not infer approval. Use canonical reads when available."};
  }
 }
+async function withClaimAdvice(item,loadTaste){
+ const advice=await executionAdvice({workItem:item},loadTaste);
+ return advice?{executionKnowledge:advice,...item}:item;
+}
 async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,decisionReads,DECISION_PHASES};
+module.exports={resolve,createResolver,project,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,DECISION_PHASES};
