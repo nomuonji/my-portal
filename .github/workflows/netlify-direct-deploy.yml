@@ -78,3 +78,9 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: netlify dev:exec --context production node scripts/migrate-self-model.js
+
+      - name: Verify frozen Consumer Model refs after explicit world model release
+        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[world-model-live-smoke]')
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: netlify dev:exec --context production npm run test:world-market:live

@@ -1,0 +1,82 @@
+# World Model — 進捗・実装仕様書
+Status: ACTIVE / P1 実MCP→版固定処理検証済、直接DB試験待ち / P2 合成実装・初期CI通過、拡張CI待ち / P3 評価基盤・実観測未取得
+Updated: 2026-12-05 JST
+正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
+
+## 0. 原点と最終目的（変更時は理由と本人の承認を記録）
+消費者モデルを蓄積して、まず市場の主体間相互作用をモデル化し、マーケティングのシミュレーションに用いる。その後、社会・文化・制度・人間関係に広げ、コンテンツ制作に活用できる多声的な世界モデルへ発展させる。
+ポリフォニーの設計上の意味：複数の登場人物を一つの作者の思想・結論に従属させず、独立した関心・語彙・知識・利害・信念・美意識・矛盾から判断させる。全員が同じ説明口調、同じ価値判断、同じ情報を持つ状態は退行。対立や誤解を安易に解決しない。単なるペルソナ数・長文生成量を進捗と数えない。
+本書の world model は社会・市場の作業モデルを意味し、物理世界の予測モデルや実在個人のデジタルツインではない。
+
+## 1. 既存資産と設計判断
+- functions/consumerModelStore.js: DocumentDB上のconsumerModels、immutable versions、alias、revision、承認付きsave。これを主体の消費・認識・嗜好の既存正本として利用し、改名・全移行・コピーをしない。
+- functions/selfModelStore.js / personalTasteStore.js: 本人の自己理解・評価の別正本。世界モデルへ本人の機微値を混ぜない。私的な正負例は本人向けの創作評価時に限定参照し、公開データや市場実測に転記しない。
+- Keywords/Tweets/Sites/Affiliate Operator: 実測・収益・投稿・承認の正本。シミュレーションは操作権限を得ない。
+- Context/Work Item: 復元索引・実行管理。進捗の詳細を二重保存しない。
+ADR-001: 既存consumer modelを版固定参照する薄い主体アダプタから開始する。一般的なグラフDB、embedding、別の永続DBを先に追加しない。
+ADR-002: 数量・金額・在庫・時間・取引の制約は決定論的コード、解釈・発話・判断仮説は将来LLMで生成し、コードで許容性を検査。LLM出力を実測や独立した人間サンプルと数えない。
+ADR-003: 校正済み市場推定と創作モードを分離する。未測定のパラメータはunknownまたは明示的シナリオ仮定。生成した人物・出来事は合成データ。予測・創作の評価指標は別。
+ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値が確認できてから既存認証を用いるMCP/UI/永続化。新定期ジョブ・有料API・外部送信を初期実装に含めない。
+
+## 2. 論理モデル（段階的に実装する）
+| entity | 主な要素 |
+|---|---|
+| ActorModel | id/version、根拠・適用範囲・反例、資源、欲望、認識、美意識、言語、倫理、葛藤、行動仮説。既存Consumer Modelへの版付き参照。人間は複数モデルの性質を持ち、固定属性で分類しない。 |
+| ActorInstance | 合成主体ID、model refs、状況ごとの資源・知識・役割・状態・履歴。未観測を数値に自動変換しない。 |
+| Relationship | from/to、関係種別、方向、条件、時間、観測/仮説、根拠。売買、依存、承認、対立、所属等。 |
+| Environment | 市場、商品、価格、在庫、制度、情報経路、時間、外生イベント。 |
+| Mechanism | 適用条件、入力、行動候補、状態遷移、制約、反証、版。 |
+| Scenario / Run | 入力・固定モデル版・seed/engine版・介入・初期状態・trace・結果・証拠区分。 |
+| Observation / Calibration | 実測の出典・時期・母集団・分母・限界、対応する予測、誤差、未観測、反証。 |
+| Creative Projection | 主体ごとの知識・独立した目的・語彙・行動ログと矛盾。作者の意図を全員へ強制しない。創作であり予測ではない。 |
+
+出典ラベル: OBSERVED, REPORTED, INFERRED, HYPOTHESIS, COUNTEREVIDENCE, UNKNOWN, SYNTHETIC。本文・状態・行動ルール・数値の由来を別々に扱う。モデル改訂は既存changeGateと本人承認。対照モデルの好みは市場需要の実証ではない。
+モデル間の関係は観測可能な仮説として保存する。主体の属性や動機を機微情報から推定しない。実在の個人をターゲティングした政治的説得、差別的選別、詐欺・不安増幅、個人監視に使わない。
+
+## 3. 市場シミュレーションMVP契約
+初期実装: functions/worldMarketEngine.js。合成の売り手1、商品1、買い手コホート複数。各コホートは人口・予算・最大支払意思・認知率（全て明示的な仮定）と、任意の版固定Consumer Model参照を持つ。モデル本文から数値を捏造しない。
+同一seed・同一入力で同一結果。整数の最小通貨単位で計算、1人最大1個/回、在庫・予算制約、認知と購入を分離。価格/認知/在庫の介入比較を同じseedで行い、取引ログとコホート別結果を返す。売り手の売上≠利益。費用が未入力なら利益はunknown。売上、販売数、残在庫、認知数、購入者数、予算残高を検証。コホート順による割当偏りを避けるためseed付き順序を使用。初期版は単一期間、単一商品、競合・広告費・口コミ・価格弾力性の実測は未対応。
+モデル参照アダプタは既存consumerModelStore.getで指定版を解決し、参照不能・版不一致・対照類型の数値化を黙認しない。CLIの合成試験に本番データを要求しない。モデル参照は市場挙動の仮定を自動で真にしない。
+受入: ①在庫・金の保存 ②購入不能条件の拒否 ③seed再現 ④価格介入の既知方向（在庫無制約の同一仮定）⑤未知/不正入力を拒否 ⑥モデル版固定と欠落の拒否 ⑦既存テストを壊さない。テストは実際の誤実装を検出すること。
+出力は「SYNTHETIC / uncalibrated」であり、市場予測値として利用しない。
+
+## 4. 段階別進捗・終了条件
+| ID | 状態 | 終了条件 |
+|---|---|---|
+| P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
+| P1 | 実MCP版固定検証済／認証済CLI直接DB試験待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P2 | 合成実装・初期CI通過／関係変化拡張のCI待ち | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
+| P3 | 事前固定・held-out評価基盤を実装／実測データと実証未達 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
+| P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
+| P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
+| P6 | 未着手 | 価値を実証した利用面だけをMCP/UIに統合。費用、認証、履歴、再現性、公開安全、既存システム回帰を検証 |
+
+P0/P1は初期セッションの実装着手範囲。P2以降は削除・終了扱いしない。順番は実証上の必要性に応じ理由を記録して調整可。既存モデルの内容蓄積は並行できるが一般則の改訂ゲートを維持する。
+定量評価: P3では購入数/率、売上、需要変化、校正誤差・不確実性を実測と照合。P5では声・利害・知識の独立性、会話の自然さ、予想外だが必然性のある帰結、本文の品質を対照評価。両者を共通の総合スコアにしない。
+
+## 4a. P2 市場ネットワーク（合成・未校正）
+functions/worldMarketNetwork.js (0.2.0)、worldMarketService.runNetwork、既存CLIの {network} 形式。複数売り手・商品・媒体・コホート、個別の合成買い手ID、予算・在庫・認知状態を持つ。期間内は媒体・前期の購入に起因する有向口コミ→有限の新規認知枠→一人一購入（明示支払意思と価格差による合成選択、在庫切れは代替可）→関係率の任意の更新→次期状態の順。認知は持続、予算は補充しない、供給は明示のrestockのみ。未知の支払意思は対象外でゼロとしない。口コミは前期に発信コホートの購入があった場合のみ、受信者単位で抽選。関係feedbackは実際の合成口コミ認知が生じた期にのみ、同一期の当該買い手・商品購入の有無で次期の率を更新するオプション（信頼や現実因果の実測ではない）。明示の数値、seed付きの買い手別ストリーム、入力順不変、全取引・認知・関係変化のtraceを維持。利益は費用モデル未定義のためunknown。P1と同じ版参照ゲートを再利用し、本文から数値を生成しない。
+再現: `node scripts/world-market.js scripts/fixtures/world-market-network-synthetic.json`。基準合成例は3期で初期買い手→口コミ→さらに口コミの2段階伝播、3件購入/売上300。関係を除去すると1件のみ。競合・有限注意・在庫・関係の仮説的状態変化の試験は scripts/world-market-network-smoke.js。現実の予測力、人口分布、価格弾力性、口コミ率、LLM主体の独立した解釈は未実証。
+
+## 4b. P3 事前固定・実測照合契約
+functions/worldMarketEvaluation.js、scripts/world-market-eval.js。購入・クリック・到達を分け、分母/母集団/商品/媒体の同一scope、非重複期間、観測時刻、出典、成功数/分母を要求。候補確率、固定モデル参照、run参照、holdout期間、必要サンプル・窓数・Brier改善幅を観測前に固定。単純対照は事前の同scope観測をpoolした実測率。freezeはplanHashを付け、evaluateは計画変更・訓練/holdoutの混入・期間欠落・異scope・合成/実測の混在を拒否し、Brier、絶対率誤差、平均絶対件数誤差を比較する。
+再現: `node scripts/world-market-eval.js freeze plan-input.json > frozen-plan.json`、`node scripts/world-market-eval.js evaluate frozen-plan.json holdout.json`。実際の事前登録は既存の実験正本または観測前の不変commitを用い、実測原典と取得時刻を別途独立に検証する。自己申告のOBSERVEDやハッシュだけでは実測の真正性・事前登録時刻・因果・統計的有意差を証明しないため、engineはmarketCapabilityVerifiedをtrueにしない。テスト例はSYNTHETICのみ。
+P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユニークな有効購入機会/購入数を実測し、事前固定したworld-model予測と過去率を比較。実測を持たない検索数・閲覧数・いいね・売上ゼロだけを購入率の代理にしない。2026-12-05 Tweets Operator get_product_performance_work: trackedProducts=0, trackedPosts=0; Sites Operator distribution_experiment_list(state=observed): 0件。確認した2経路では実証用の訓練・holdoutデータがまだない。A8成果データはこの操作で未取得。勝手な投稿・取引・データ捏造をしない。モデルの内容改訂は既存changeGateを維持。8件を確認したうちculture/comedy-nerdの対照類型を購買母集団にしない。既存daishu/otaku等の検索証拠と購買実測は区別する。
+
+## 5. 再開・風化防止
+新セッションでは本書の原点・進捗表・最終ログ・関連ファイルを読む。直近commit/PR/CIの実状態を照合し、旧ログを現状と混同しない。実装前に次の終了条件と検証方法を固定。施策の成功/失敗・根拠・残作業が変化したときだけ本書の進捗を更新する。検証していないことをDONEにしない。既往の失敗は削除せず、棄却理由と置換先を記録する。全モデル全文を毎回ロードしない。Contextは本書への索引のみ。
+## 6. 進捗ログ
+- 2026-12-05: 既存consumerModelStore、package.jsonのprebuild、Self Model設計契約を確認。既存保存方式を保つ設計を採用。仕様書をコードより先にコミットする。
+- 未解決: 実市場の校正対象、LLM主体の実行契約・費用、関係の永続化、UI。初期の合成実験の成功を解消とみなさない。
+
+- 2026-12-05: 仕様書先行 commit 066866c325a752c113f77db7f8097ec5406bb760。市場基盤 functions/worldMarketEngine.js、functions/worldMarketService.js、scripts/world-market.js、scripts/fixtures/world-market-synthetic.json、scripts/world-market-smoke.js を実装。既存prebuildへ test:world-market を接続（d50e2b7383f8f9af68e10d5d7196c65aaeb32408）。
+- 再現: `npm run test:world-market` と `node scripts/world-market.js scripts/fixtures/world-market-synthetic.json`。本番参照を含むシナリオは明示的に --live-models を指定する。既存認証済みDB接続環境が必要。モデル本文は数値に変換せず、版固定参照だけを検査する。通常の合成実行はDB無接続。
+- P1残: CIと独立した実行確認。P2以降、実測校正、LLMによる主体反応、UI/MCPは未実装。現在のモデル参照は数値挙動を変えないため、これを消費者モデルによる予測能力と称さない。
+
+- 2026-12-05: P0完了。My Portal Context `world-model-development` revision1 を正本索引として登録し読み戻し確認。Agent Guide metadataRevision148 に条件付きの再開経路を追加。仕様書の目的・段階条件を再開時に読む。
+- 2026-12-05: PR #303、head 49b20a87290674ab1e05233e3ee250e60c4b9121 の CI [47493867012](https://github.com/nomuonji/my-portal/actions/runs/47493867012) 成功。実ログで新規テスト9/9成功、既存build成功を確認。既知期待値（価格100円・在庫30、認知35人、適格20人、購入20人、売上2000円、費用仮定下の利益1150円）と、在庫不足・予算保存・seed再現・価格/認知介入・不正入力・版不一致拒否・CLIを検証。消費者モデル参照の試験は注入resolverを用いた合成試験であり、実DBでのCLI実行は未検証。P1を完了扱いにしない。次の操作は PR/CI状態の確認、既存認証済み実行環境で版固定参照を1件検証し、その後P2に進む。市場予測能力と創作能力は未達。
+
+- 2026-12-05 継続実装: PR303未統合、mainに仕様書なし、開始head 1b56d304ebccb8d71e02a5d4f9b142b1dedbfc80 のCI 47494110228成功を確認。HQ既存Work Item lv5esGBhCYCgsoaZCmhb をclaim。Contextは既存索引を利用。
+- 2026-12-05 P1実MCP検証: consumer_model_listで8件。リポジトリの実コード worldMarketService.resolveModelRefs（head 44599d099c3683ac0064c4060185839c03957c94）を実際のMCP consumer_model_get応答を返すresolverで実行。daishu 1.7/rev8, 1.6/rev7, otaku 0.5/rev5受入、誤revision拒否、culture-nerd 0.1/rev1のnegative_comparison拒否。存在しない版の初回試行はMCP maxLength超過で無効、12字以内の99999.99999でVersion not foundを確認。実StoreのMCPルートはmain netlify/functions/mcp.mtsのconsumerModels.getを参照。これはMCP経由での実DB参照契約試験であり、CLI既定resolverの直接認証環境試験とは区別する。sandboxはGitHub DNS/認証なし、GitHub MCPにworkflow_dispatch機能なし。既存main deploy workflowの明示的なcommit markerとnetlify dev:exec既存認証経路を再利用する読み取り専用テスト `npm run test:world-market:live` を追加（703d9a1d242741512c38cec232c3d02dcb9a12ff、07bb48166a914ebfed0163154c0cf0c5ee35d59e）。通常CIでは実行せず、mainの明示marker [world-model-live-smoke] のみ、既存の本番検証後に実施。次にCI成功を確認し、統合可能ならmarker付merge、本番workflowの該当stepログで直接試験を確認する。個人情報本文・認証情報は保存/出力しない。
+- 2026-12-05 P2初期合成実装: head 703d9a1d242741512c38cec232c3d02dcb9a12ff の [CI 47495626271](https://github.com/nomuonji/my-portal/actions/runs/47495626271) 成功。ログでP1 9/9・P2 7/7（計16/16）、既存build成功。2段階口コミ、競合代替、注意競合、seed/order不変、予算・在庫保存、版参照、CLIを検証。続いて静的edgeだけではP2の関係変化に不足と判断し、明示的な合成関係feedbackと静的対照を実装（ef786d07edf9d3f406cb5233a962d117103533be、d4ef4e69cc71a64f4304c2b889fd8b07233a6e39）。この拡張のCIは本記録時未確認。
+- 2026-12-05 P3評価基盤を実装（d546ce7de6fa8df34d111669b586655b239ed2e1）。候補を予測前に固定し、過去率とのheld-out比較を機械化。実測無しのため合成試験のみ、性能未達。次は上記headのCI確認、直接DB試験の結果記録、実案件の観測パイプラインと事前登録。P4/P5の独立主体・多声的創作はまだ未実装。

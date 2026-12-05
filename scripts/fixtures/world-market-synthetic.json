@@ -1,0 +1,52 @@
+{
+  "scenario": {
+    "seed": 412,
+    "currency": "JPY",
+    "product": {
+      "id": "example-book",
+      "price": 1200,
+      "stock": 60,
+      "unitCost": 400,
+      "fixedCost": 10000
+    },
+    "cohorts": [
+      {
+        "id": "budget-limited",
+        "population": 40,
+        "budget": 900,
+        "willingnessToPay": 1000,
+        "awarenessBps": 7500
+      },
+      {
+        "id": "regular-readers",
+        "population": 60,
+        "budget": 2500,
+        "willingnessToPay": 1500,
+        "awarenessBps": 5000
+      },
+      {
+        "id": "committed-readers",
+        "population": 20,
+        "budget": 4000,
+        "willingnessToPay": 2500,
+        "awarenessBps": 10000
+      }
+    ]
+  },
+  "variants": [
+    {
+      "id": "lower-price",
+      "price": 900
+    },
+    {
+      "id": "higher-awareness",
+      "awarenessBps": {
+        "regular-readers": 10000
+      }
+    },
+    {
+      "id": "less-stock",
+      "stock": 15
+    }
+  ]
+}
