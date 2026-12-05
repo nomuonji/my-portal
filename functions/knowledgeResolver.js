@@ -132,16 +132,14 @@ function matchExecutionTaste(scope,items){
  return items.filter(x=>x.status==="active"&&x.evidenceKind==="explicit_user"&&x.target?.kind==="item"&&x.direction==="dislike").flatMap(x=>{
   const key=x.target.key;
   const exact=key&&(scope.keys.has(key)||(key.length>=12&&hay.includes(normalized(key))));
-  const label=normalized(x.target.label);
-  const named=label.length>=8&&hay.includes(label);
-  if(!exact&&!named)return [];
-  return [{evidenceId:x.id,revision:x.revision,title:x.title,direction:x.direction,target:x.target,caveat:x.caveat||"",match:exact?"exact_reference":"exact_label",read:{tool:"taste_evidence_get",args:{id:x.id}}}];
+  if(!exact)return [];
+  return [{evidenceId:x.id,revision:x.revision,title:x.title,direction:x.direction,target:x.target,caveat:x.caveat||"",match:"exact_reference",read:{tool:"taste_evidence_get",args:{id:x.id}}}];
  }).slice(0,8);
 }
 async function readTaste(){
  return require('./personalTasteStore').list({limit:300,scanLimit:450,evidenceKind:"explicit_user"});
 }
-async function executionAdvice(result,loadTaste=readTaste){
+async function executionAdvice(result,loadTaste=keys=>require("./personalTasteStore").findByTargetKeys(keys)){
  const scope=executionScope(result);
  if(!scope||(!scope.creative&&!scope.keys.size))return null;
  // Technical and routine work with no linked attempt must not receive private
@@ -151,10 +149,10 @@ async function executionAdvice(result,loadTaste=readTaste){
  const skillIds=scope.creative?["primary-source-writing-gate","human-md-creative-intelligence","personal-taste-and-media-accounts","editorial-quality"]:[];
  const skillRefs=skillIds.map(id=>({tool:"chat_skill_get",args:{id}}));
  try{
-  const r=await loadTaste();
+  const r=await loadTaste([...scope.keys]);
   if(!Array.isArray(r.items))throw Error("invalid taste response");
   const negative=matchExecutionTaste(scope,r.items);
-  return {skillRefs,negative,coverage:{status:r.scanned>=450||r.items.length>=300?"bounded":"loaded",scanned:r.scanned??null,count:r.items.length},note:negative.length?"Known explicit rejection of a related item: do not treat its prior completion as permission to resume production. Reassess the actual target; diagnostic or materially different work may continue. Do not generalize the verdict to the parent problem.":"No exact related rejection found in the scanned window. This is not approval. Read relevant Skill bodies before creative decisions; retain all existing gates."};
+  return {skillRefs,negative,coverage:{status:r.coverage??"exact_keys",readCount:r.readCount??null,count:r.items.length},note:negative.length?"Known explicit rejection of a related item: do not treat its prior completion as permission to resume production. Reassess the actual target; diagnostic or materially different work may continue. Do not generalize the verdict to the parent problem.":"No exact related rejection found among referenced targets. This is not approval. Read relevant Skill bodies before creative decisions; retain all existing gates."};
  }catch{
   return {skillRefs,negative:[],coverage:{status:"unavailable"},note:"Taste evidence unavailable; do not infer approval. Use canonical reads when available."};
  }
