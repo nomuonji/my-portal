@@ -277,8 +277,9 @@ try {
     assert.match(mcp,/world_map_get/);
     const server=fs.readFileSync(path.join(__dirname,'../netlify/functions/agent-ideas-api.mts'),'utf8');
     assert.match(server,/agentGuide: body.agentGuide/);
-    assert.match(server,/learning-inbox.*410/);
+    assert.match(server,/learning-inbox.*learningInbox\.submitRequest\(request\)/);
     assert.doesNotMatch(server,/learningInbox\.(enqueue|receive|setKey)\(/);
+    assert.match(server,/learning-source-key[\s\S]*?require|learning-source-key[\s\S]*?selfModel\.webOwner/);
     assert.doesNotMatch(mcp,/learning_inbox_receive/);
     const memoryPanel=fs.readFileSync(path.join(__dirname,'../src/components/AgentMemoryPanel.js'),'utf8');
     assert.doesNotMatch(memoryPanel,/learning_inbox_(receive|set_key)/);
