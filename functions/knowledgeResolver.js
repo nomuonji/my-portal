@@ -1,6 +1,7 @@
 'use strict';
 // Read federation; no new persistence, embeddings, or release authority.
-const KINDS=["skill","pack","context","problem","research","memory"];
+const DEFAULT_KINDS=["skill","pack","context","problem","research","memory"];
+const KINDS=[...DEFAULT_KINDS,"taste"];
 const normalized=v=>String(v??"").normalize("NFKC").toLowerCase().trim();
 function searchTerms(input){
  const q=normalized(input.query);
@@ -27,6 +28,7 @@ function project(data){
  }
  for(const x of data.research||[])if(x.status==="active")add("research",x,[x.summary,x.outcome?.statement,x.target?.id,x.lastRun?.objective,x.lastRun?.summary],{tool:"exploration_base_get",args:{id:x.id,view:"brief"}},{authority:"research contract and observations; hypotheses not adopted automatically",targetId:x.target?.id??null});
  for(const x of data.memory||[])if(x.status!=="archived"&&x.status!=="rejected")add("memory",{...x,summary:""},[x.domains,x.preview?.observation,x.preview?.inference,x.preview?.validation,x.sourceUrls,x.materialIds,x.matchedTerms],{tool:"agent_memory_get",args:{id:x.id}},{authority:"research candidate only; not approved knowledge"});
+ for(const x of data.taste||[])if(x.status==="active"&&x.evidenceKind==="explicit_user")add("taste",{...x,summary:x.detail},[x.target?.key,x.target?.label,x.facets,x.topicKey],{tool:"taste_evidence_get",args:{id:x.id}},{authority:"explicit user evidence; applies only to recorded target and scope",direction:x.direction,target:x.target??null,caveat:x.caveat??"",appliesTo:x.appliesTo??[]});
  return out;
 }
 
@@ -50,7 +52,7 @@ function createResolver(sources){
   const terms=searchTerms(input);
   const limit=input.limit??12,pages=input.memoryPages??1;
   if(!Number.isInteger(limit)||limit<1||limit>30||!Number.isInteger(pages)||pages<0||pages>4)throw Error("invalid limit or memoryPages");
-  const kinds=input.kinds??KINDS;
+  const kinds=input.kinds??DEFAULT_KINDS;
   if(!Array.isArray(kinds)||!kinds.length||kinds.some(k=>!KINDS.includes(k)))throw Error("invalid kinds");
   const data={},coverage={};
   const load=async(key,fn,cap)=>{try{const r=await fn();if(!Array.isArray(r.items))throw Error("invalid source response");data[key]=r.items;coverage[key]={status:cap&&r.items.length>=cap?"possibly_truncated":"loaded",count:r.items.length}}catch{coverage[key]={status:"unavailable"}}};
@@ -59,6 +61,7 @@ function createResolver(sources){
   if(kinds.includes("pack"))jobs.push(load("packs",sources.packs,100));
   if(kinds.includes("context")||kinds.includes("problem"))jobs.push(load("contexts",sources.contexts,250));
   if(kinds.includes("research"))jobs.push(load("research",sources.research,200));
+  if(kinds.includes("taste"))jobs.push(load("taste",sources.taste,300));
   if(kinds.includes("memory")&&pages>0)jobs.push((async()=>{
     let before,items=[],readCount=0;
     const explicit=(input.terms||[]).map(normalized);
@@ -109,5 +112,55 @@ function createResolver(sources){
  };
 }
 
-const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:(args,discovery)=>require('./agentMemoryStore').list(args,discovery)});
-module.exports={resolve,createResolver,project,rank,searchTerms};
+const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:(args,discovery)=>require('./agentMemoryStore').list(args,discovery),taste:()=>readTaste()});
+// Reuse at existing execution reads. No verdict inference, automatic state
+// transition, new persistence, or requirement to load every Skill.
+const CREATIVE_RE=/企画|創作|集客コンテンツ|投稿作成|商品発掘|動画制作|コンテンツ制作|記事制作|creative|content creation/i;
+function executionScope(result){
+ const b=result.brief, w=result.workItem;
+ if(!b&&!w)return null;
+ const attempts=b?.recentAttempts||[];
+ const metadata=w?.metadata||{};
+ const keys=new Set([...attempts.map(a=>a.id),w?.id,...(Array.isArray(metadata.relatedAttemptIds)?metadata.relatedAttemptIds:[])].filter(Boolean));
+ const title=[b?.section?.title,b?.current?.title,w?.title,w?.objective].filter(Boolean).join(" ");
+ const text=[title,w?.resultSummary,...(w?.nextActions||[]),...attempts.map(a=>a.operationKey)].filter(Boolean).join(" ");
+ const technical=w&&/エントロピー|再発防止|実装基盤|システム修復|技術修正|technical fix/i.test(w.title||"");
+ return {keys,text,title,creative:!technical&&CREATIVE_RE.test(title)};
+}
+function matchExecutionTaste(scope,items){
+ const hay=normalized(scope.text);
+ return items.filter(x=>x.status==="active"&&x.evidenceKind==="explicit_user"&&x.target?.kind==="item"&&x.direction==="dislike").flatMap(x=>{
+  const key=x.target.key;
+  const exact=key&&(scope.keys.has(key)||(key.length>=12&&hay.includes(normalized(key))));
+  const label=normalized(x.target.label);
+  const named=label.length>=8&&hay.includes(label);
+  if(!exact&&!named)return [];
+  return [{evidenceId:x.id,revision:x.revision,title:x.title,direction:x.direction,target:x.target,caveat:x.caveat||"",match:exact?"exact_reference":"exact_label",read:{tool:"taste_evidence_get",args:{id:x.id}}}];
+ }).slice(0,8);
+}
+async function readTaste(){
+ return require('./personalTasteStore').list({limit:300,scanLimit:450,evidenceKind:"explicit_user"});
+}
+async function executionAdvice(result,loadTaste=readTaste){
+ const scope=executionScope(result);
+ if(!scope||(!scope.creative&&!scope.keys.size))return null;
+ // Technical and routine work with no linked attempt must not receive private
+ // taste records. A linked attempt or creative scope justifies a bounded read.
+ const linked=!!result.brief?.recentAttempts?.length||!!result.workItem?.metadata?.relatedAttemptIds?.length;
+ if(!scope.creative&&!linked)return null;
+ const skillIds=scope.creative?["primary-source-writing-gate","human-md-creative-intelligence","personal-taste-and-media-accounts","editorial-quality"]:[];
+ const skillRefs=skillIds.map(id=>({tool:"chat_skill_get",args:{id}}));
+ try{
+  const r=await loadTaste();
+  if(!Array.isArray(r.items))throw Error("invalid taste response");
+  const negative=matchExecutionTaste(scope,r.items);
+  return {skillRefs,negative,coverage:{status:r.scanned>=450||r.items.length>=300?"bounded":"loaded",scanned:r.scanned??null,count:r.items.length},note:negative.length?"Known explicit rejection of a related item: do not treat its prior completion as permission to resume production. Reassess the actual target; diagnostic or materially different work may continue. Do not generalize the verdict to the parent problem.":"No exact related rejection found in the scanned window. This is not approval. Read relevant Skill bodies before creative decisions; retain all existing gates."};
+ }catch{
+  return {skillRefs,negative:[],coverage:{status:"unavailable"},note:"Taste evidence unavailable; do not infer approval. Use canonical reads when available."};
+ }
+}
+async function withExecutionAdvice(result,loadTaste){
+ const advice=await executionAdvice(result,loadTaste);
+ return advice?{executionKnowledge:advice,...result}:result;
+}
+module.exports={resolve,createResolver,project,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice};
