@@ -591,6 +591,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap());
   if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
+  if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
@@ -939,7 +940,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     case "work_item_push_to_linear": return structured(await contextStore.workItemPushToLinear(args));
     case "work_item_create": return structured(await contextStore.workItemCreate(args));
     case "work_item_get": return structured(await contextStore.workItemGet(args));
-    case "work_item_get_execution_context": return structured(await contextStore.workItemGetExecutionContext(args));
+    case "work_item_get_execution_context": return structured(await knowledgeResolver.withExecutionAdvice(await contextStore.workItemGetExecutionContext(args)));
     case "work_item_search": return structured(await contextStore.workItemSearch(args));
     case "work_item_update": return structured(await contextStore.workItemUpdate(args));
     case "work_item_claim": return structured(await contextStore.workItemClaim(args));
