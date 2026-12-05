@@ -46,7 +46,7 @@ function rank(entries,terms,limit,explicit=[]){
   // Do not hide query-only hits (synonyms may be absent from the explicit list).
   const explicitHits=matched.filter(t=>priority.has(t)&&!incidental.test(t));
   const strong=explicitHits.some(t=>id===t||title.includes(t)||summary.includes(t));
-  const useful=matched.some(t=>!incidental.test(t));
+  const useful=matched.some(t=>!incidental.test(t)&&(priority.size===0||priority.has(t)||title.includes(t)||id.includes(t)||summary.includes(t)));
   const rankedScore=!useful?0:score*(priority.size&&!explicitHits.length?0.35:1)*(strong&&['skill','pack'].includes(e.kind)?1.4:1);
   const {searchText,...safe}=e;
   return {...safe,matchedTerms:matched,score:Math.round(rankedScore*10)/10};
