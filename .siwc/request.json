@@ -1,6 +1,6 @@
 {
   "protocol": "siwc-codespace-v1",
-  "action": "drain",
+  "action": "probe",
   "freeOnlyConfirmed": true,
-  "requestId": "voice-predicate-resume-20261204"
+  "requestId": "voice-predicate-guard-status-20261206"
 }
