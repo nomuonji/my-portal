@@ -44,9 +44,15 @@ function normalizeNetwork(input) {
       reachBps:integer(m.reachBps,'reachBps',0,10000)};
   }),m=>JSON.stringify([m.id,m.productId,m.cohortId]),'media route').sort((a,b)=>cmp(JSON.stringify(a),JSON.stringify(b)));
   const relationships=unique(list(input.relationships,'relationships',200,e=>{
-    object(e,'relationship',['from','to','referralBps']);
+    object(e,'relationship',['from','to','referralBps','feedback']);
     if(!cids.includes(e.from)||!cids.includes(e.to)||e.from===e.to)fail('invalid relationship endpoint');
-    return {from:e.from,to:e.to,referralBps:integer(e.referralBps,'referralBps',0,10000)};
+    let feedback=null;
+    if(e.feedback!==undefined&&e.feedback!==null){
+      object(e.feedback,'relationship feedback',['purchaseGainBps','noPurchaseLossBps']);
+      feedback={purchaseGainBps:integer(e.feedback.purchaseGainBps,'purchaseGainBps',0,10000),
+        noPurchaseLossBps:integer(e.feedback.noPurchaseLossBps,'noPurchaseLossBps',0,10000)};
+    }
+    return {from:e.from,to:e.to,referralBps:integer(e.referralBps,'referralBps',0,10000),feedback};
   }),e=>JSON.stringify([e.from,e.to]),'relationship').sort((a,b)=>cmp(JSON.stringify(a),JSON.stringify(b)));
   if(population*periods*(media.length+relationships.length*products.length)>2000000)fail('exposure workload');
   return {seed,currency:input.currency,periods,products,cohorts,media,relationships};
@@ -61,10 +67,14 @@ function simulateNetwork(input) {
   const byProduct=new Map(products.map(p=>[p.id,{id:p.id,sellerId:p.sellerId,initialStock:p.initialStock,supplied:0,sold:0,revenue:0}]));
   const initialBudget=buyers.reduce((s,b)=>s+b.budget,0);
   let prior=new Set();
+  const edgeKey=e=>JSON.stringify([e.from,e.to]);
+  const edgeRates=new Map(relationships.map(e=>[edgeKey(e),e.referralBps]));
+  const relationshipChanges=[];
   const history=[], transactions=[], exposures=[];
   const hit=(b,t,source,rate)=>draw(seed,b.id,JSON.stringify([t,source]))/0x100000000<rate/10000;
   for(let t=0;t<periods;t++){
     if(t>0)for(const p of products){stocks.set(p.id,stocks.get(p.id)+p.restock);byProduct.get(p.id).supplied+=p.restock;}
+    const exposureStart=exposures.length;
     const exposure=(b,pid,cause)=>{
       if(b.aware.has(pid))return;
       b.aware.add(pid);exposures.push({period:t,buyerId:b.id,productId:pid,...cause});
@@ -75,7 +85,7 @@ function simulateNetwork(input) {
       for(const m of media)if(m.cohortId===b.c.id&&!b.aware.has(m.productId)&&hit(b,t,['media',m.id,m.productId],m.reachBps))
         candidates.push({pid:m.productId,cause:{kind:'media',mediumId:m.id}});
       for(const e of relationships)if(e.to===b.c.id)for(const p of products)
-        if(!b.aware.has(p.id)&&prior.has(JSON.stringify([e.from,p.id]))&&hit(b,t,['referral',e.from,p.id],e.referralBps))
+        if(!b.aware.has(p.id)&&prior.has(JSON.stringify([e.from,p.id]))&&hit(b,t,['referral',e.from,p.id],edgeRates.get(edgeKey(e))))
           candidates.push({pid:p.id,cause:{kind:'referral',fromCohort:e.from,sourcePeriod:t-1}});
       // Competing products share a finite attention budget. Channel duplicates do not consume additional slots.
       candidates.sort((a,c)=>draw(seed,b.id,JSON.stringify(['attention',t,a.pid]))-draw(seed,b.id,JSON.stringify(['attention',t,c.pid]))
@@ -98,6 +108,21 @@ function simulateNetwork(input) {
       transactions.push({period:t,buyerId:b.id,cohortId:b.c.id,productId:p.id,sellerId:p.sellerId,amount:p.price});
       current.add(JSON.stringify([b.c.id,p.id]));
     }
+    // Synthetic feedback: only actual referral exposures can change the following period's edge rate.
+    // No attribution claim is made about real-world causation.
+    const referrals=exposures.slice(exposureStart).filter(e=>e.kind==='referral');
+    const purchasedNow=new Set(transactions.slice(before).map(t=>JSON.stringify([t.buyerId,t.productId])));
+    const byBuyer=new Map(buyers.map(b=>[b.id,b.c.id]));
+    for(const e of relationships){
+      if(!e.feedback)continue;
+      const related=referrals.filter(v=>v.fromCohort===e.from&&byBuyer.get(v.buyerId)===e.to);
+      if(!related.length)continue;
+      const purchases=related.filter(v=>purchasedNow.has(JSON.stringify([v.buyerId,v.productId]))).length;
+      const key=edgeKey(e),previous=edgeRates.get(key);
+      const next=Math.max(0,Math.min(10000,previous+(purchases>0?e.feedback.purchaseGainBps:-e.feedback.noPurchaseLossBps)));
+      edgeRates.set(key,next);
+      relationshipChanges.push({period:t,from:e.from,to:e.to,exposures:related.length,purchases,previousBps:previous,nextBps:next});
+    }
     prior=current;
     history.push({period:t,sold:transactions.length-before,stock:Object.fromEntries(stocks),
       remainingBuyerBudget:buyers.reduce((s,b)=>s+b.budget,0)});
@@ -106,13 +131,14 @@ function simulateNetwork(input) {
   const sellers=[...new Set(products.map(p=>p.sellerId))].sort(cmp).map(id=>({id,
     revenue:outcomes.filter(p=>p.sellerId===id).reduce((s,p)=>s+p.revenue,0),
     sold:outcomes.filter(p=>p.sellerId===id).reduce((s,p)=>s+p.sold,0),profit:null}));
-  return {engineVersion:VERSION,label:LABEL,scenario,history,transactions,exposures,outcomes,sellers,
+  return {engineVersion:VERSION,label:LABEL,scenario,history,transactions,exposures,relationshipChanges,relationships:relationships.map(e=>({...e,currentBps:edgeRates.get(edgeKey(e))})),outcomes,sellers,
     buyers:buyers.map(b=>({id:b.id,cohortId:b.c.id,budgetRemaining:b.budget,aware:[...b.aware].sort(cmp)})),
     totals:{sold:transactions.length,revenue:outcomes.reduce((s,p)=>s+p.revenue,0),initialBuyerBudget:initialBudget,
       remainingBuyerBudget:buyers.reduce((s,b)=>s+b.budget,0)},
     limitations:['Synthetic, uncalibrated assumptions; no population estimates.',
       'One purchase per buyer per period, persistent awareness, no income or consumption replenishment.',
       'Referral is one probability per eligible cohort edge/product, conditional on any prior-period purchase; not observed network topology.',
+      'Optional relationship feedback is an uncalibrated exposure/purchase heuristic, not measured trust.',
       'Choice maximizes explicit product surplus; no demand inference or seller profit model; attention slots are explicit synthetic constraints.']};
 }
 module.exports={normalizeNetwork,simulateNetwork};
