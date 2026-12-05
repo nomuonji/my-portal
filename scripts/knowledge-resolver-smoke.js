@@ -244,3 +244,37 @@ test('MCP wiring covers direct start and claim in addition to plan and context',
  assert.match(src,/case "work_item_claim": return structured\(await knowledgeResolver\.withClaimAdvice/);
  assert.match(src,/worldMap\.getBootstrap\(args\)/);
 });
+
+test('regression: implicit slop symptoms in SNS planning route to prior failure knowledge before ideation',async()=>{
+ const r=await createResolver(sources())({query:'SNS向けの企画がどれも既視感があり薄い。一次情報に基づいた独自の切り口にしたい',terms:['既視感','一次情報','独自性','スロップ'],memoryPages:0});
+ assert.ok(r.decisionReads.some(x=>x.read.args.id==='primary-source-writing-gate'));
+ assert.ok(r.decisionReads.some(x=>x.read.args.id==='XqUO9k5sELcRiiVTnsZr'));
+ assert.ok(r.decisionReads.every(x=>x.when==='revision'));
+ assert.deepEqual(decisionReads('CSSの背景色が薄い'),[]);
+});
+test('regression: unrelated body-only JavaScript mention and generic method match do not swamp a simple question',async()=>{
+ const contexts=[ctx('other','別の制作プロジェクト','動画制作',{currentState:'JavaScriptによる方法'})];
+ const r=await createResolver(sources({contexts:async()=>({items:contexts})}))({query:'JavaScriptの配列を逆順にする方法',terms:['配列','逆順'],kinds:['context'],memoryPages:0});
+ assert.deepEqual(r.results,[]);
+ assert.equal(r.decisionReads,undefined);
+});
+test('regression: actual cross-domain retirement decision beats incidental learning-project matches',async()=>{
+ const contexts=[
+  ctx('school','会社運営学習の体系化','学習教材',{currentState:'My Portal'}),
+  ctx('bible','英語学習ショート制作','英語教材',{currentState:'My Portal'}),
+  ctx('self','Agent自己研鑽','学習原典と候補の正本はAgent Memory',{decisions:'本人決定：Agent学習受け渡し（learning handoff）は廃止。PR #275で書込機構を撤去。本人の明示なしに新設・再稼働しない。'})
+ ];
+ const r=await createResolver(sources({contexts:async()=>({items:contexts})}))({query:'学習OSで作った教材をMy Portal経由で受け渡す仕組みを新たに整備したい',terms:['学習','受け渡し','廃止'],kinds:['context'],memoryPages:0});
+ assert.equal(r.results[0].id,'self');
+ assert.deepEqual(r.results[0].read,{tool:'context_get',args:{id:'self',includeHistory:false}});
+});
+test('regression: reworded operation with identical detailed conditions surfaces prior failure without declaring semantic identity',()=>{
+ const {conditionOverlapCandidates}=require('../functions/improvementStore');
+ const conditions='ss-05 codespace、gpt-6-luna、voice40固定。第2回の同一2題・同一参照資料・既存原稿あり出力を対照とし、弱い原稿の表層を含まない事実カード入力を試す。既存承認版・pack・公開権限は変更しない。';
+ const a={id:'20261204-voice-surface-anchor-factcards',problemId:'1.3.5',operationHash:'original',conditions,targetCriterionIds:['creator-quality-intervention'],outcome:'ineffective'};
+ const input={problemId:'1.3.5',conditions,targetCriterionIds:['creator-quality-intervention'],operationHash:'rewritten-japanese'};
+ const rows=[{...a,id:'other-problem',problemId:'1.4'},{...a,id:'other-criterion',targetCriterionIds:['other']},{...a,id:'other-conditions',conditions:conditions+' 追加条件'},a];
+ assert.deepEqual(conditionOverlapCandidates(rows,input),[a]);
+ assert.deepEqual(conditionOverlapCandidates(rows,{...input,operationHash:'original'}),[]);
+ assert.deepEqual(conditionOverlapCandidates([{...a,conditions:'same'}],{...input,conditions:'same'}),[]);
+});
