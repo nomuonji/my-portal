@@ -64,13 +64,14 @@ async function list(input={},discovery={}){
   }
   // Preserve the original first-page cost. Only skip empty filtered pages,
   // with a finite scan budget and a cursor at the last consumed document.
-  const defaultBudget=domain||search?1000:limit;
+  const scanTerms=Array.isArray(discovery.scanTerms)?discovery.scanTerms.slice(0,8):[];
+  const defaultBudget=domain||search||scanTerms.length?1000:limit;
   const budget=Number.isInteger(discovery.scanBudget)?Math.min(defaultBudget,Math.max(1,discovery.scanBudget)):defaultBudget;
   const terms=Array.isArray(discovery.matchTerms)?discovery.matchTerms.slice(0,20):[];
   const normalize=s=>String(s??'').normalize('NFKC').toLowerCase();
   const items=[];
   let scanned=0, reads=0, exhausted=false;
-  while(scanned<budget&&items.length===0){
+  while(scanned<budget&&(scanTerms.length||items.length===0)){
     const size=Math.min(scanned===0?limit:100,budget-scanned);
     const q=cursor?base.startAfter(cursor.data().createdAt,cursor.id):base;
     const snap=await q.limit(size).get();
@@ -81,14 +82,15 @@ async function list(input={},discovery={}){
       cursor=doc;scanned++;consumed++;
       const v=serialize(doc);
       const full=[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ');
-      if((!domain||v.domains.includes(domain))&&(!search||normalize(full).includes(normalize(search)))){
+      const hay=normalize(full);
+      if((!domain||v.domains.includes(domain))&&(!search||hay.includes(normalize(search)))&&(!scanTerms.length||(!['archived','rejected'].includes(v.status)&&scanTerms.some(t=>hay.includes(normalize(t)))))){
         const {id,kind,title,domains,status,createdAt,materialIds,sourceUrls}=v;
-        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{}),...(terms.length?{matchedTerms:terms.filter(t=>normalize(full).includes(normalize(t)))}:{})});
+        items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{}),...(terms.length?{matchedTerms:terms.filter(t=>hay.includes(normalize(t)))}:{})});
       }
-      if(items.length===limit)break;
+      if(!scanTerms.length&&items.length===limit)break;
     }
     if(consumed===snap.docs.length&&snap.docs.length<size){exhausted=true;break;}
   }
-  return {items,count:items.length,nextCursor:exhausted?null:cursor?.id||null,...(terms.length||discovery.scanBudget!==undefined?{readCount:reads}: {})};
+  return {items,count:items.length,nextCursor:exhausted?null:cursor?.id||null,...(terms.length||discovery.scanBudget!==undefined?{readCount:reads,cursorReads:input.before?1:0}: {})};
 }
 module.exports={save,get,list};
