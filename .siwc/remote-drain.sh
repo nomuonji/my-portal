@@ -859,6 +859,38 @@ else:
     print('NO ACTIVE DRAIN GUARD')
 PY
 fi
+# One-time owner-directed resumption following a prior provider rejection.
+# 47308370961: usage-limit rejection, failed queue preserved, VM stopped.
+# 47550959275: exact guard 2026-12-04T09:39:02.016Z, journal absent, shutdown verified.
+# Normal server reserve reconciles the expired lease for a different queued request.
+# Never replay the failed request or suppress a new provider rejection.
+if [[ "$mode" == "drain" ]]; then
+python3 - "$root" <<'PY'
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+import stat, sys
+root=Path(sys.argv[1])
+guard=root/'siwc-drain.guard'
+archive=root/'siwc-drain.guard.reviewed-provider-rejection-47308370961'
+expected='2026-12-04T09:39:02.016Z'
+def eligible(stamp, now, pending, archived, regular):
+    return regular and stamp==expected and not pending and not archived and now>=datetime.fromisoformat('2026-12-04T09:39:27.396+00:00')+timedelta(minutes=30)
+now=datetime.now(timezone.utc)
+assert eligible(expected,datetime.fromisoformat('2026-12-05T18:01:01+00:00'),False,False,True)
+assert not eligible(expected,datetime.fromisoformat('2026-12-04T09:40:00+00:00'),False,False,True)
+assert not eligible(expected+'x',now,False,False,True)
+assert not eligible(expected,now,True,False,True)
+assert not eligible(expected,now,False,True,True)
+assert not eligible(expected,now,False,False,False)
+if guard.exists() or guard.is_symlink():
+    info=guard.lstat()
+    regular=stat.S_ISREG(info.st_mode) and not guard.is_symlink() and info.st_size<=64
+    stamp=guard.read_text(encoding='utf-8').strip() if regular else None
+    if eligible(stamp,now,any(root.glob('pending-*.enc')),archive.exists() or archive.is_symlink(),regular):
+        guard.rename(archive)
+        print('OWNER REVIEWED PROVIDER REJECTION GUARD ARCHIVED; NORMAL QUEUE RESUMPTION')
+PY
+fi
 # Diagnostic snapshot after exclusive ownership and existing reviewed recovery.
 # Missing launch evidence never proves that an interrupted inference did not run.
 observe_guard "$root"
