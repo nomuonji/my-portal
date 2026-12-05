@@ -3,6 +3,17 @@
 // baseline benchmark, NOT a simulation forecast or a prospective P3 result.
 // Fixed file-order split: every fifth row held out. Only pre-treatment history,
 // recency and randomized treatment used; never visit, spend or other outcomes.
+function parseLine(line){
+ const fields=[];let field='',quoted=false;
+ for(let i=0;i<line.length;i++){
+  const ch=line[i];
+  if(ch==='"'){if(quoted&&line[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}
+  else if(ch===','&&!quoted){fields.push(field);field='';}
+  else field+=ch;
+ }
+ if(quoted)throw Error('unterminated quoted field');
+ fields.push(field);return fields;
+}
 function benchmark(csv){
  const lines=csv.trim().split(/\r?\n/);
  if(lines[0]!=='recency,history_segment,history,mens,womens,zip_code,newbie,channel,segment,visit,conversion,spend'||lines.length!==64001)throw Error('unexpected source dataset');
@@ -10,7 +21,7 @@ function benchmark(csv){
  const pooled=new Map(),strata=new Map(),test=[];
  const add=(map,k,y)=>{const r=map.get(k)||{n:0,y:0};r.n++;r.y+=y;map.set(k,r);};
  for(let i=1;i<lines.length;i++){
-  const p=lines[i].split(',');
+  const p=parseLine(lines[i]);
   const rec=Number(p[0]),history=Number(p[2]),arm=p[8],y=Number(p[10]);
   if(p.length!==12||!Number.isInteger(rec)||rec<1||rec>12||!Number.isFinite(history)||history<0||!arms.has(arm)||!['0','1'].includes(p[10]))throw Error('invalid source row '+i);
   const group=JSON.stringify([arm,rec<=3,history>=200]);
