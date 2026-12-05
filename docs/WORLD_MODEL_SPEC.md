@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / P1 実MCP→版固定処理検証済、直接DB試験待ち / P2 合成実装・初期CI通過、拡張CI待ち / P3 評価基盤・実観測未取得
+Status: ACTIVE / P1 実MCP版固定検証済、CI直接DB失敗・本番ランタイム試験へ修正 / P2 合成実装・CI通過・main統合済 / P3 評価基盤・実観測未取得
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -44,8 +44,8 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 | ID | 状態 | 終了条件 |
 |---|---|---|
 | P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
-| P1 | 実MCP版固定検証済／認証済CLI直接DB試験待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
-| P2 | 合成実装・初期CI通過／関係変化拡張のCI待ち | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
+| P1 | 実MCP版固定検証済／CI直接DB失敗、本番ランタイム試験待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P2 | 合成機構の終了条件達成（実測未校正） | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
 | P3 | 事前固定・held-out評価基盤を実装／実測データと実証未達 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
 | P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
 | P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
@@ -80,3 +80,7 @@ P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユ�
 - 2026-12-05 P1実MCP検証: consumer_model_listで8件。リポジトリの実コード worldMarketService.resolveModelRefs（head 44599d099c3683ac0064c4060185839c03957c94）を実際のMCP consumer_model_get応答を返すresolverで実行。daishu 1.7/rev8, 1.6/rev7, otaku 0.5/rev5受入、誤revision拒否、culture-nerd 0.1/rev1のnegative_comparison拒否。存在しない版の初回試行はMCP maxLength超過で無効、12字以内の99999.99999でVersion not foundを確認。実StoreのMCPルートはmain netlify/functions/mcp.mtsのconsumerModels.getを参照。これはMCP経由での実DB参照契約試験であり、CLI既定resolverの直接認証環境試験とは区別する。sandboxはGitHub DNS/認証なし、GitHub MCPにworkflow_dispatch機能なし。既存main deploy workflowの明示的なcommit markerとnetlify dev:exec既存認証経路を再利用する読み取り専用テスト `npm run test:world-market:live` を追加（703d9a1d242741512c38cec232c3d02dcb9a12ff、07bb48166a914ebfed0163154c0cf0c5ee35d59e）。通常CIでは実行せず、mainの明示marker [world-model-live-smoke] のみ、既存の本番検証後に実施。次にCI成功を確認し、統合可能ならmarker付merge、本番workflowの該当stepログで直接試験を確認する。個人情報本文・認証情報は保存/出力しない。
 - 2026-12-05 P2初期合成実装: head 703d9a1d242741512c38cec232c3d02dcb9a12ff の [CI 47495626271](https://github.com/nomuonji/my-portal/actions/runs/47495626271) 成功。ログでP1 9/9・P2 7/7（計16/16）、既存build成功。2段階口コミ、競合代替、注意競合、seed/order不変、予算・在庫保存、版参照、CLIを検証。続いて静的edgeだけではP2の関係変化に不足と判断し、明示的な合成関係feedbackと静的対照を実装（ef786d07edf9d3f406cb5233a962d117103533be、d4ef4e69cc71a64f4304c2b889fd8b07233a6e39）。この拡張のCIは本記録時未確認。
 - 2026-12-05 P3評価基盤を実装（d546ce7de6fa8df34d111669b586655b239ed2e1）。候補を予測前に固定し、過去率とのheld-out比較を機械化。実測無しのため合成試験のみ、性能未達。次は上記headのCI確認、直接DB試験の結果記録、実案件の観測パイプラインと事前登録。P4/P5の独立主体・多声的創作はまだ未実装。
+- 2026-12-05: [CI 47496274632](https://github.com/nomuonji/my-portal/actions/runs/47496274632) head d137f6a8262108d438b084034259d3669dc4c7fa 成功。実ログでP1 9/9、P2 9/9、P3 4/4（計22/22）と既存build成功（警告あり）を確認。[PR303](https://github.com/nomuonji/my-portal/pull/303) merge 19c2fb94176be23f746989ab21bed4671c5f459b。P2の合成機構の終了条件を達成、P3性能は未達。
+- 2026-12-05: [本番run 47496439946](https://github.com/nomuonji/my-portal/actions/runs/47496439946) build/publish及び既存公開検証成功。しかし netlify dev:exec の直接DB接続試験で HTTP 400。原因をDB内容や版不一致とは断定しない。既存scripts/migrate-self-model.jsにCIランナーから直接Tursoへ接続せず本番ランタイムで認証済み固定処理を実行する先例を確認。別用途の署名領域を利用し、固定の読み取り専用runMarket試験（5チェック）、本文・任意パラメータ・書込不可、未署名403の確認、詳細エラー非公開へ修正。新しいキーやDB権限、定期ジョブを作らない。直接CLIは明示した既存DB認証環境でのみ実行可能。修正PRのCI、本番runnerの署名付き試験のログが次の終了判定。
+- 2026-12-05 消費者モデル改善候補（未承認、数値パラメータに転用しない）: 既存の大衆モデルの低摩擦・価格判断、オタクモデルの関与/同一性等を比較し、単一の固定支払意思では購買反応の異質性・時系列変化を表しきれないと判断。独立研究: NRI 2026年7月関東調査（n=2,988、自己申告、値上げ時の代替・継続と理由説明への反応） https://www.nri.com/jp/knowledge/report/20260820_1.html ; 2026 EC利用実態アンケート（全国20–69歳、自己申告のレビュー・リピート利用） https://ec.kwlg-box.jp/ec-usage-survey-2026/ ; 日替わり取引の観測・実験で極端な割引が品質不安を通じ販売を抑える可能性 https://pubsonline.informs.org/doi/10.1287/isre.2017.0772 ; Alibaba大規模ランダム化実験の価格プロモーション後の行動・他売り手波及 https://pubsonline.informs.org/doi/10.1287/mnsc.2019.3316 。仮説: 情報・参照価格・品質信念・信頼・過去購入の状態が価格反応を変える。反例: 割引で販売が増える通常の状況もあり、極端割引による減少を一般化しない。次の実証では価格のみ対照と、同じ対象・事前固定された信頼/情報介入と時間差の比較を検討。既存モデル版はchangeGateと本人承認が必要なので無断更新しない。
+- 次のP3具体作業: runNetworkの取引ログから事前固定の対象コホート/商品/期間のユニーク購入者率を算出し、複数固定seed・run digestを評価planと結ぶ。現在のcandidateRateBpsは手入力可能で実世界モデル出力との結合が未完成。scopeの分母（割付人数、露出人数、取引機会）とチャネル帰属を混同しない。実測取得後に対象を選び、訓練/holdoutの独立性と事前登録時刻を確認する。P4/P5は市場性能とは別の評価を維持。
