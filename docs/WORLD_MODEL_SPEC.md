@@ -47,7 +47,7 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 | P1 | 完了（本番ランタイム実DB・固定版・拒否系検証済） | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 合成機構の終了条件達成（実測未校正） | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
 | P3 | 条件付き競合選択の実測改善／全市場・介入前予測能力未実証 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
-| P4 | 主体状態・知識境界・制度・行動replay・個別command実行を実装／独立LLM生成・実例評価は未達 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
+| P4 | 主体状態・知識境界・制度・交渉・個別command実行を実装／独立LLM生成・一般的実例評価は未達 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
 | P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
 | P6 | 未着手 | 価値を実証した利用面だけをMCP/UIに統合。費用、認証、履歴、再現性、公開安全、既存システム回帰を検証 |
 
@@ -106,3 +106,7 @@ P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユ�
 
 - P4実例・反例の次の試験（結果算出前に固定）: 最後通牒ゲームを制度的な交渉の反例とする。CRAN games の student_offers は大学院生による実試行（出典 https://rdrr.io/cran/games/man/student_offers.html 、https://github.com/cran/games/blob/master/data/student_offers.rda 、blob d5c663003983e9a6e8f22d650a5fbe026a0d46de）。使う列はoffer（最大100）とacceptのみ。性別等は使用しない。金銭最大化の正の提案を常に受諾する対照（ゼロは無差別として0.5）と、leave-one-row-outの訓練全体受諾率、訓練時のoffer/100だけの正則化logitをBrierで比較する。取得・スキーマ確認後の探索的試験で、独立した事前登録実験ではない。少数標本・個人IDなし、規範や公平性の因果効果の識別は不可。拒否が生じれば金銭のみの決定論的モデルの反例となるが、LLMの実人間再現能力とは別。
   - kernelの追加契約: 明示的なultimatum規則を選ぶシナリオでのみ、当事者間のoffer（potを期首資源からescrowへ、shareを提案）とrespond（受諾/拒否）を許可。受諾はpotを分割、拒否・期限切れはpotを失効台帳へ。提案は次期から受諾可能、当事者にだけ通知、他人や同期期首に未知のoffer IDは拒否。期限は次期末、最終期には新規提案不可。actor balances+institution pools+pending escrow+forfeitedの保存を検査。これは選好の数値仮定ではなく、明示された合成の交渉制度。非ultimatumシナリオの従来挙動を維持する。実測ベンチマークは独立LLM評価の代替にしない。
+
+- 2026-12-05 PR309 [CI 47501596315](https://github.com/nomuonji/my-portal/actions/runs/47501596315) 市場・社会試験38/38、build成功。merge 3054f8ac2900a6dd8f7e22ba98acf0d019bbc461。実子プロセスの個別view/拒否replay検証成功。PR308本番run47501082747 deploy成功。
+- P4最後通牒ゲーム観測の検証: 事前固定 e18e8cadd08b7bb8d9c57bf088f3efb0bbdc4d09。CRAN games student_offers.rda のgzip/XDR REALSXP 4列、32行からoffer/acceptだけ抽出し、元ファイルのGit blob SHA d5c663003983e9a6e8f22d650a5fbe026a0d46deを再計算一致確認。正の提示30件のうち拒否7件、全体受諾25/32、ゼロ提示2件（両方受諾）。金銭のみの決定論的受諾規則は実例の反例により棄却。leave-one-row-outのBrierは material=.234375、pooled=.1821019771071801、offerLogit=.18374705136962982。offerだけのlogitはpooledに負けたため予測機構として棄却。拒否可能な制度は採用するが、公平性動機を実測に帰属させず、受諾確率の係数も本番主体へ移植しない。32行の探索的再解析で独立個人/時間/実験間の検証ではない。再現用スクリプト scripts/world-social-ultimatum-benchmark.js は元データのoffer/acceptだけのJSON配列を入力とする。R環境では games::student_offers の当該2列をJSON出力し node で実行。元データや他の属性を本repoに再収録しない。
+- P4交渉機構実装（worldSocialEngine 0.3.0）: bargaining:'ultimatum' を明示した場合のみ offer/respond。資源をescrowへ、recipientに次期の選択権、拒否/失効はforfeitedへ、受諾は配分。関係がないoffer・他人のoffer・同期期首に未知のoffer・最終期の新規offer拒否、資源保存。worldSocialCommandのpacketにも当該シナリオの制度のみ追加。scripts/world-social-bargaining-smoke.js の対照・反例・replay試験を追加。既存worldChoiceModelのlogit optimizerを共有化し、ISLR OJ元CSV全1070件で旧/新版の全予測集計・係数がJSON完全一致した。CI確認は次のログ。独立LLM実行・P5創作品質は未達。次は既存の実行可能なモデルadapterを接続して異題材で対照比較、P3実案件のデータ取得と事前登録。
