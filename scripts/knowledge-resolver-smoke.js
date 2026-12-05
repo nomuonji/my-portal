@@ -191,3 +191,56 @@ test('MCP integrates the execution advice at both existing entry points',()=>{
  const schema=TOOLS.find(x=>x.name==='knowledge_resolve').inputSchema.properties.kinds;
  assert.ok(schema.items.enum.includes('taste'));assert.equal(schema.maxItems,7);
 });
+
+const {decisionReads,withClaimAdvice}=require('../functions/knowledgeResolver');
+const readIds=reads=>reads.filter(x=>x.read.tool==='chat_skill_get').map(x=>x.read.args.id);
+test('a new creative market plan routes to creative, source and consumer skills before production',()=>{
+ const r=decisionReads('バズ投稿の企画、集客コンテンツを選定','ideation');
+ for(const id of ['human-md-creative-intelligence','primary-source-writing-gate','consumer-model-context'])assert.ok(readIds(r).includes(id),id);
+ assert.ok(r.some(x=>x.read.args.id==='personal-edge-inventory'));
+ assert.ok(r.every(x=>x.when==='ideation'));
+ assert.ok(!readIds(r).includes('public-content-publishing'));
+});
+test('publication and production do not replay ideation, technical and ordinary tasks stay light',()=>{
+ const t='記事制作、公開記事';
+ const prod=readIds(decisionReads(t,'production')),pub=readIds(decisionReads(t,'publication'));
+ assert.ok(prod.includes('primary-source-writing-gate'));assert.ok(!prod.includes('human-md-creative-intelligence'));
+ assert.ok(pub.includes('public-content-publishing'));assert.ok(!pub.includes('human-md-creative-intelligence'));
+ assert.deepEqual(decisionReads('技術修正：動画制作ツールのCI/CD','production'),[]);
+ assert.deepEqual(decisionReads('2+2は？'),[]);
+ assert.ok(readIds(decisionReads('X投稿を取得して分析')).includes('x-post-retrieval'));
+});
+test('legacy knowledge query also exposes next reads without loading extra registries',async()=>{
+ const r=await createResolver(sources())({query:'バズ投稿の企画と集客',kinds:['skill'],memoryPages:0});
+ assert.ok(readIds(r.decisionReads).includes('human-md-creative-intelligence'));
+ assert.deepEqual(Object.keys(r.coverage),['skills']);
+});
+test('direct claim keeps flat response and presents existing rejection before actual execution',async()=>{
+ const item={id:'work',status:'running',revision:7,title:'集客コンテンツの企画',metadata:{relatedAttemptIds:[rejected.target.key]}};
+ const r=await withClaimAdvice(item,async keys=>({items:[rejected],coverage:'exact_keys',readCount:1}));
+ assert.equal(r.id,item.id);assert.equal(r.status,'running');assert.equal(r.revision,7);
+ assert.equal(r.executionKnowledge.negative[0].evidenceId,rejected.id);
+ assert.ok(readIds(r.executionKnowledge.decisionReads).includes('human-md-creative-intelligence'));
+});
+test('new attempt routing uses actual action, not the broad parent; retry sees previous rejected target',async()=>{
+ const a={id:'fresh',action:'集客コンテンツ企画の再試作',operationKey:'別案の企画',previousAttemptId:rejected.target.key};
+ const result={attempt:a,revision:8};
+ const r=await withExecutionAdvice(result,async keys=>{assert.ok(keys.includes(rejected.target.key));return {items:[rejected],coverage:'exact_keys'}});
+ assert.equal(r.attempt,a);
+ assert.equal(r.executionKnowledge.negative[0].evidenceId,rejected.id);
+ assert.ok(readIds(r.executionKnowledge.decisionReads).includes('human-md-creative-intelligence'));
+});
+test('bootstrap task routing uses canonical route keywords and no registry reads',()=>{
+ const {taskRouting}=require('../functions/worldMap');
+ const routes=[{id:'sns',title:'SNS',keywords:['バズ投稿','SNS'],tools:['Tweets Operator']},{id:'unrelated',title:'Unrelated',keywords:['司法書士'],tools:[]}];
+ const r=taskRouting(routes,'バズ投稿の企画','ideation');
+ assert.deepEqual(r.taskRouting.routeCandidates.map(x=>x.id),['sns']);
+ assert.ok(readIds(r.taskRouting.decisionReads).includes('human-md-creative-intelligence'));
+ assert.deepEqual(taskRouting(routes),{});
+});
+test('MCP wiring covers direct start and claim in addition to plan and context',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../netlify/functions/mcp.mts'),'utf8');
+ assert.match(src,/name === "improvement_attempt_start"\) return structured\(await knowledgeResolver\.withExecutionAdvice/);
+ assert.match(src,/case "work_item_claim": return structured\(await knowledgeResolver\.withClaimAdvice/);
+ assert.match(src,/worldMap\.getBootstrap\(args\)/);
+});
