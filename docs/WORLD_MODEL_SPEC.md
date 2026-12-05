@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / P1 実MCP版固定検証済、CI直接DB失敗・本番署名試験のCLI引数修正 / P2 合成実装・CI通過・main統合済 / P3 評価基盤・公開実測の対照ベンチマーク取得、世界モデル予測未実証
+Status: ACTIVE / P1 完了（本番署名付き実DB試験成功） / P2 合成実装・CI通過・main統合済 / P3 評価基盤・公開実測の対照ベンチマーク取得、世界モデル予測未実証
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -44,10 +44,10 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 | ID | 状態 | 終了条件 |
 |---|---|---|
 | P0 | 完了 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
-| P1 | 実MCP版固定検証済／本番署名試験の再実行待ち | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P1 | 完了（本番ランタイム実DB・固定版・拒否系検証済） | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 合成機構の終了条件達成（実測未校正） | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
 | P3 | 事前固定・held-out評価基盤と公開実測対照を取得／世界モデル予測未実証 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
-| P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
+| P4 | 主体状態・知識境界・制度・行動replayの合成実装／独立主体生成・実例評価は未達 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
 | P5 | 未着手 | 多声的創作の試作（投稿、場面、キャラクター等）。単一プロンプト対照と本文の独立blind評価・本人評価、異題材への転移。登場人物の声が作者の説明へ収束しないか検証 |
 | P6 | 未着手 | 価値を実証した利用面だけをMCP/UIに統合。費用、認証、履歴、再現性、公開安全、既存システム回帰を検証 |
 
@@ -90,3 +90,9 @@ P3実証対象候補: 商品と実投稿の明示リンク→同一媒体のユ�
 
 - 2026-12-05 [本番run 47497184034](https://github.com/nomuonji/my-portal/actions/runs/47497184034) build/publish・公開検証成功、署名付き本番試験は Netlify CLI が --release を自身のoptionと解釈し "unknown option '--release'" で試験開始前に終了。DB/署名照合は未実行。npm script test:world-market:release に引数を内包し、既存の実績がある netlify dev:exec --context production npm run ... を利用する修正 125c694b488aaa0f75f87bf6e958e82d3386aa44 / 9ed9e47b7a2a3fd705241b5237f30554c5ce3bc8。PR305のCI後、明示marker付きmergeで再試験。
 - P3公開実測の強い対照（2026-12-05、retrospectiveのみ）: Hillstrom MineThatData E-Mail Analytics Challenge 2008、実際のランダム割付3群、64,000件。原典のダウンロード不能、公開mirror https://github.com/AdityaDabrase/ab-testing-email-marketing/blob/main/data/raw/hillstrom.csv から全64001行を取得（Git blob 083522a43100d6c8a15ae960877a5520a1860bd7、公式原本とbyte同一の検証は未実施）。scripts/world-market-hillstrom-baseline.js の手順をcommit b3d00cc41314e91a587343271bd3a50d15d00d0cで採点前固定。最初の失敗は群の表記不一致、次は引用符付きhistory bucketのカンマ。パーサーのみ修正、予測規則・分割は変更なし（4ea0b7be1eb5bb821edf4f4d19f91e2e513bc578）。最終実コードをV8で全行実行し、訓練51,200件、holdout12,800件、購入121件。分割は行番号mod5=0、割付別訓練購入率がbaseline、recency<=3月/過去支出>=200ドルの層別、20擬似件を群平均に縮約する対照。施策別 Brier=0.009356543616、log loss=0.053116591055、層別 Brier=0.009341934003、log loss=0.052363770372（Brier相対改善約0.156%、log loss約1.417%）。層別の小幅改善は統計的有意差を未検証、世界モデルの性能ではない。全体の実購入率0.9453125%、予測0.8894961%/0.8849144%。No E-Mail 29/4313、Mens E-Mail 57/4221、Womens E-Mail 35/4266。後処置変数visit/spendを使用せず、過去情報と割付のみ。単一キャンペーン・過去の海外小売・行分割のため時間外検証/将来予測/現代日本市場の校正ではない。今後の世界モデル候補は少なくともこのような層別対照を超える必要がある。データは関係・価格・供給の時系列や商品別支払意思を含まないため、P2の相互作用校正に無理に当てはめない。実データ原本はリポジトリに保存しない。再現: CSVを取得し上記blob確認後 `node scripts/world-market-hillstrom-baseline.js <data.csv>`。
+
+- 2026-12-05: [PR305](https://github.com/nomuonji/my-portal/pull/305) CI [47497628281](https://github.com/nomuonji/my-portal/actions/runs/47497628281) 26/26成功、main merge 30e4407a40fad8be494489cab4123c608c83bcf3。本番 [47499829381](https://github.com/nomuonji/my-portal/actions/runs/47499829381) デプロイ・公開検証成功。job145611110324 の2026-12-05T08:37:35.1235938Zに `PASS: live pinned current/historical versions, wrong revision, contrast and missing version; no writes` を確認。未署名拒否後に本番固定試験5件成功。P1終了条件達成。CIランナー直接DBアクセスは採用しない。
+- P3機構比較（仮説棄却）: functions/worldMarketFunnel.js、scripts/world-market-hillstrom-funnel.js、同じ公開mirror blob 083522a43100d6c8a15ae960877a5520a1860bd7、同一split。事前固定 commit 6713eede535437fb68f56d578ad2c91e3ad4121b。割付×履歴層→来訪確率、履歴層→来訪後購入確率（割付間で共有）、各20擬似件で縮約、積で購入確率。holdoutのvisit/purchaseを予測入力に使わない。51,200学習、12,800検証。候補Brier 0.009343082753433141、log loss 0.05238245491175124、予測来訪14.5659%/実来訪14.7891%、予測購入0.886787%/実購入0.945313%。施策別率には勝つが履歴層別（Brier 0.009341934002997144、log loss 0.052363770371989526）には負ける。予測精度の採用仮説として棄却。来訪・購買分離は診断用機構、因果媒介を証明しない。既に対照に使ったholdoutの再使用であり独立検証ではない。次は新しい事前固定案件と独立データを用い、価格・供給・関係の機構を含む対象を選ぶ。実測条件に適合しないデータへP2を無理に当てはめない。
+- P4並行着手（P3実測待ちを理由にP3完了とはしない）: functions/worldSocialEngine.js、worldSocialReplay.js、scripts/world-social.js、scripts/world-social-smoke.js、scripts/fixtures/world-social-exhibition.json。主体ごとのgoal/voice/資源/知識/信念/過去の観測可能イベント/有向関係/参加制度。モデル参照はworldMarketService.resolvePinnedModelを共用し、主体別に固定版の要約、根拠ラベル付き思考、嗜好、合成人物例の語彙を投影。生のvoice引用、個人Taste、provenance等をコピーしない。各期の最初に全主体のviewを分離、providerは個別viewからaction提案のみ、決定論的kernelが証拠・宛先・制度資格・資源制約を確認してseed順に処理。伝聞はREPORTED_CLAIM、信念はSUBJECTIVE_BELIEF、世界内の事実はWORLD_FACT（全て合成）。受信は翌期から利用可、制度は許可された主体に限りgrantし、移転は期首資源のみ使用。全体traceは内部評価用でactorには渡さない。複数主体で同じprovider内部状態を共有すれば独立性は保証できない。意味的な捏造・秘密の推測は検出不能、引用可能IDの境界と実世界の事実の区別を担保するのみ。
+  - CLI: `node scripts/world-social.js <scenario-and-actions.json> [--live-models]` で完全な手動action replay、`node scripts/world-social.js <prefix.json> [--live-models] --view <actor> <round>` で当該主体のviewだけ出力。過去全主体の明示提案（pass含む）を要求、未来の提案を混入させない。未接続のLLM APIを作らず、個別生成を後から接続できる。展覧会fixtureは合成・手動提案であって創作品質・人間行動の実証ではない。
+  - 次の条件: P4実装CI、実MCPデータを個別投影へ通した試験、独立コンテキストのproviderで複数題材の行動実験、実例・反例で機構を検証する。P5は単一プロンプト対照とのblind評価が必要。P3に戻る条件は購入・割付・時間・価格等の適合観測入手。未達の終了条件は維持。

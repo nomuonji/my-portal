@@ -1,0 +1,169 @@
+{
+  "scenario": {
+    "seed": 17,
+    "rounds": 3,
+    "actors": [
+      {
+        "id": "organizer",
+        "goal": "会場を失わず、展示会を次回も開催する",
+        "voice": "具体的な費用と手続を話す。",
+        "balance": 0,
+        "modelRefs": []
+      },
+      {
+        "id": "collector",
+        "goal": "作品を雑に扱わせず、活動の正統性を守る",
+        "voice": "作品・来歴・順番にこだわる。",
+        "balance": 0,
+        "modelRefs": []
+      },
+      {
+        "id": "vendor",
+        "goal": "出店の赤字を避け、次回の参加費を確保する",
+        "voice": "必要な金額と条件を確認する。",
+        "balance": 0,
+        "modelRefs": []
+      }
+    ],
+    "facts": [
+      {
+        "id": "permit",
+        "text": "会場側の署名済み補助許可は主催者だけに交付された。",
+        "audience": [
+          "organizer"
+        ]
+      },
+      {
+        "id": "notice",
+        "text": "出店補助は1枠のみ。",
+        "audience": "public"
+      }
+    ],
+    "relations": [
+      {
+        "from": "organizer",
+        "to": "collector",
+        "kind": "colleague"
+      },
+      {
+        "from": "organizer",
+        "to": "vendor",
+        "kind": "colleague"
+      },
+      {
+        "from": "collector",
+        "to": "vendor",
+        "kind": "colleague"
+      }
+    ],
+    "institutions": [
+      {
+        "id": "venue-fund",
+        "members": [
+          "organizer",
+          "vendor"
+        ],
+        "rule": "署名済み許可を持つ構成員だけに補助を交付する。",
+        "pool": 100,
+        "grant": 100,
+        "perRound": 1,
+        "requiresFact": "permit"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "round": 0,
+      "actor": "organizer",
+      "action": {
+        "kind": "message",
+        "to": "collector",
+        "text": "会場から補助の許可が来た。次回の会場費に回したい。",
+        "evidence": [
+          "fact:permit"
+        ]
+      }
+    },
+    {
+      "round": 0,
+      "actor": "collector",
+      "action": {
+        "kind": "pass"
+      }
+    },
+    {
+      "round": 0,
+      "actor": "vendor",
+      "action": {
+        "kind": "interpret",
+        "text": "補助が一枠なら、経費の大きい出店者を優先するべきだ。",
+        "evidence": [
+          "fact:notice"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "actor": "organizer",
+      "action": {
+        "kind": "claim",
+        "institutionId": "venue-fund",
+        "evidence": [
+          "fact:permit"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "actor": "collector",
+      "action": {
+        "kind": "message",
+        "to": "vendor",
+        "text": "主催者は補助を会場費に回すつもりらしい。出店者への補助とは違う。",
+        "evidence": []
+      }
+    },
+    {
+      "round": 1,
+      "actor": "vendor",
+      "action": {
+        "kind": "claim",
+        "institutionId": "venue-fund",
+        "evidence": [
+          "fact:notice"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "actor": "organizer",
+      "action": {
+        "kind": "transfer",
+        "to": "vendor",
+        "amount": 100
+      }
+    },
+    {
+      "round": 2,
+      "actor": "collector",
+      "action": {
+        "kind": "interpret",
+        "text": "展示の中身を守る資金と運営の赤字を埋める資金は別のものだ。",
+        "evidence": [
+          "fact:notice"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "actor": "vendor",
+      "action": {
+        "kind": "interpret",
+        "text": "出店補助が制度として受け取れないなら、主催者との直接交渉になる。",
+        "evidence": [
+          "fact:notice"
+        ]
+      }
+    }
+  ]
+}

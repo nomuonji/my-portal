@@ -3,6 +3,12 @@ const { normalizeScenario, compareMarket, simulateMarket } = require('./worldMar
 const { normalizeNetwork, simulateNetwork } = require('./worldMarketNetwork');
 
 // The resolver is injectable for tests. The live store is loaded lazily; no DB writes.
+async function resolvePinnedModel(ref,resolver=(input)=>require('./consumerModelStore').get(input)) {
+  const {model}=await resolver({id:ref.id,version:ref.version});
+  if(!model||model.id!==ref.id||model.version!==ref.version||model.revision!==ref.revision)throw new Error('WORLD_MARKET_MODEL_MISMATCH: '+ref.id);
+  if(model.definition?.contrast?.role==='negative_comparison')throw new Error('WORLD_MARKET_CONTRAST_ONLY: '+ref.id);
+  return model;
+}
 async function resolveRefs(scenario, resolver = (ref) => require('./consumerModelStore').get(ref)) {
   const checked = new Map();
   for (const c of scenario.cohorts) {
@@ -10,14 +16,7 @@ async function resolveRefs(scenario, resolver = (ref) => require('./consumerMode
     if (!ref) continue;
     const key = JSON.stringify([ref.id, ref.version, ref.revision]);
     if (checked.has(key)) continue;
-    const { model } = await resolver({ id: ref.id, version: ref.version });
-    if (!model || model.id !== ref.id || model.version !== ref.version || model.revision !== ref.revision) {
-      throw new Error('WORLD_MARKET_MODEL_MISMATCH: ' + ref.id);
-    }
-    // Negative comparison models are not observed population segments.
-    if (model.definition?.contrast?.role === 'negative_comparison') {
-      throw new Error('WORLD_MARKET_CONTRAST_ONLY: ' + ref.id);
-    }
+    const model = await resolvePinnedModel(ref,resolver);
     checked.set(key, { ...ref, name: model.name, role: 'qualitative_context', numericBasis: 'explicit_synthetic_assumption' });
   }
   return { scenario, modelRefs: [...checked.values()] };
@@ -34,4 +33,4 @@ async function runNetwork(input, {resolver} = {}) {
   const {scenario,modelRefs}=await resolveRefs(normalizeNetwork(input),resolver);
   return {...simulateNetwork(scenario),modelRefs};
 }
-module.exports = { resolveModelRefs, runMarket, runNetwork };
+module.exports = { resolvePinnedModel, resolveModelRefs, runMarket, runNetwork };

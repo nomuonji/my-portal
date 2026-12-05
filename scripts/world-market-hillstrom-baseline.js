@@ -46,7 +46,7 @@ function benchmark(csv){
   byArm:Object.fromEntries(Object.entries(byArm).map(([k,v])=>[k,summarizePair(v)])),
   worldModelCapabilityVerified:false};
 }
-module.exports={benchmark};
+module.exports={benchmark,parseLine};
 if(require.main===module){
  try{if(process.argv.length!==3)throw Error('Usage: node scripts/world-market-hillstrom-baseline.js <original.csv>');console.log(JSON.stringify(benchmark(require('node:fs').readFileSync(process.argv[2],'utf8')),null,2));}
  catch(e){console.error(e.message);process.exitCode=1;}
