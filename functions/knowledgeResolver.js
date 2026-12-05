@@ -32,10 +32,11 @@ function project(data){
 
 function rank(entries,terms,limit,explicit=[]){
  const priority=new Set(explicit.map(normalized));
+ const frequencies=new Map([...priority].map(t=>[t,entries.filter(e=>normalized([e.title,e.id,e.summary,e.searchText].join(' ')).includes(t)).length]));
  const rows=entries.map(e=>{
   const title=normalized(e.title),id=normalized(e.id),summary=normalized(e.summary),body=normalized(e.searchText);
   const matched=terms.filter(t=>title.includes(t)||id.includes(t)||summary.includes(t)||body.includes(t));
-  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?2.5:0.6):1),0);
+  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?2.5*(1+Math.log((entries.length+1)/((frequencies.get(t)||0)+1))):0.6):1),0);
   const {searchText,...safe}=e;
   return {...safe,matchedTerms:matched,score:Math.round(score*10)/10};
  }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
@@ -69,23 +70,20 @@ function createResolver(sources){
         if(r.nextCursor===before)throw Error("repeated cursor");before=r.nextCursor;
       }
       const recentCursor=before??null;
-      const matchesExplicit=e=>explicit.some(t=>normalized(e.title).includes(t)||normalized(e.id).includes(t)||normalized([e.domains,e.sourceUrls,e.materialIds,e.preview?.observation,e.preview?.inference,e.preview?.validation,e.matchedTerms].flat(Infinity).join(" ")).includes(t));
-      // If explicit mechanisms were missed, reuse the existing full-text search
-      // once after the recent window, not an unbounded scan or a second index.
+      const eligible=e=>!['archived','rejected'].includes(e.status);
+      const matches=(e,t)=>normalized(e.title).includes(t)||normalized(e.id).includes(t)||normalized([e.domains,e.sourceUrls,e.materialIds,e.preview?.observation,e.preview?.inference,e.preview?.validation,e.matchedTerms].flat(Infinity).join(" ")).includes(t);
+      const missing=explicit.filter(t=>!items.some(e=>eligible(e)&&matches(e,t)));
       let fallback=null;
-      if(before&&explicit.length&&!items.some(matchesExplicit)){
-        const phrase=explicit[0];
+      if(before&&missing.length){
         try{
-          const r=await sources.memory({query:phrase,limit:20,preview:true,before},{matchTerms:terms,scanBudget:200});
+          const r=await sources.memory({limit:50,preview:true,before},{matchTerms:terms,scanTerms:missing,scanBudget:200});
           if(!Array.isArray(r.items))throw Error("invalid source response");
           items.push(...r.items);readCount+=r.readCount??r.items.length;
-          fallback={query:phrase,status:r.nextCursor?"bounded":"exhausted",count:r.items.length,nextCursor:r.nextCursor??null,readCount:r.readCount??null};
-        }catch{fallback={query:phrase,status:"unavailable"}}
+          fallback={terms:missing,status:r.nextCursor?"bounded":"exhausted",count:r.items.length,nextCursor:r.nextCursor??null,readCount:r.readCount??null,cursorReads:r.cursorReads??null};
+        }catch{fallback={terms:missing,status:"unavailable"}}
       }
-      // Explicit mechanism terms outrank incidental words: don't flood the
-      // candidate list with generic-only matches from the recent window.
-      data.memory=explicit.length?items.filter(matchesExplicit):items;
-      coverage.memory={status:recentCursor?"bounded_recent_window":"loaded",count:items.length,matchedCount:data.memory.length,nextCursor:recentCursor,readCount,...(fallback?{fallback}: {})};
+      data.memory=items.filter(e=>eligible(e)&&(!explicit.length||explicit.some(t=>matches(e,t))));
+      coverage.memory={status:recentCursor?"bounded_recent_window":"loaded",count:items.length,matchedCount:data.memory.length,nextCursor:recentCursor,readCount,unmatchedTerms:explicit.filter(t=>!data.memory.some(e=>matches(e,t))),...(fallback?{fallback}: {})};
     }catch{data.memory=items;coverage.memory={status:items.length?"partial":"unavailable",count:items.length,readCount}}
   })());
   else if(kinds.includes("memory"))coverage.memory={status:"not_requested",count:0};
