@@ -76,7 +76,7 @@ async function runSocial(raw,{provider,resolver}={}){
     beliefs:new Map(),events:[]}]));
   const pools=new Map(institutions.map(i=>[i.id,i.pool]));
   const initialTotal=actors.reduce((s,a)=>s+a.balance,0)+institutions.reduce((s,i)=>s+i.pool,0);
-  const events=[],proposals=[];
+  const events=[],proposals=[],actionJournal=[];
   function record(round,kind,actor,detail,recipients){
     const e={id:'event:'+events.length,round,kind,actor,...detail};events.push(e);
     for(const id of new Set(recipients))state.get(id).events.push(e);
@@ -138,6 +138,7 @@ async function runSocial(raw,{provider,resolver}={}){
     pending.sort((a,b)=>draw(seed,a.a.id,'social:'+round)-draw(seed,b.a.id,'social:'+round)||cmp(a.a.id,b.a.id));
     for(const {a,p,error} of pending){
       const s=state.get(a.id);
+      actionJournal.push({round,actor:a.id,action:error?null:p});
       if(error){record(round,'rejected',a.id,{reason:error},[a.id]);continue;}
       proposals.push({round,actor:a.id,action:p});
       if(p.kind==='pass')continue;
@@ -165,7 +166,7 @@ async function runSocial(raw,{provider,resolver}={}){
     const total=[...state.values()].reduce((t,s)=>t+s.balance,0)+[...pools.values()].reduce((t,n)=>t+n,0);
     if(total!==initialTotal||[...state.values()].some(s=>s.balance<0))throw Error('SOCIAL_RESOURCE_INVARIANT');
   }
-  return {label:'SYNTHETIC_SOCIAL_TRACE',engineVersion:'0.1.0',scenario,proposals,events,
+  return {label:'SYNTHETIC_SOCIAL_TRACE',engineVersion:'0.2.0',scenario,proposals,actionJournal,events,
     actors:actors.map(a=>view(a,rounds)),pools:Object.fromEntries(pools),initialTotal,
     limitations:['All actors, world facts, relationships and institutional rules are scenario constructions.',
       'Provider must isolate actor calls; input isolation does not guarantee independence of the provider or prevent guessed information.',
