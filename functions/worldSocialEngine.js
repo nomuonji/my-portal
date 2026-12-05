@@ -41,13 +41,21 @@ function normalizeSocial(raw){
   return {seed,rounds,actors,facts,relations,institutions};
 }
 const pickText=v=>typeof v==='string'?v.slice(0,2000):undefined;
+const strings=v=>Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,20).map(pickText):[];
 function projectModel(model){
   // Do not expose source voice quotes, private taste cross-links, raw data or
   // other actor models. Existing definition is qualitative evidence, not a person.
   return {id:model.id,version:model.version,revision:model.revision,name:pickText(model.name),
     summary:pickText(model.summary),definition:pickText(model.definition?.model),
     notAssumed:Array.isArray(model.definition?.notAssumed)?model.definition.notAssumed.filter(x=>typeof x==='string').slice(0,20).map(pickText):[],
-    objectives:Array.isArray(model.objectives)?model.objectives.filter(x=>typeof x==='string').slice(0,20).map(pickText):[],
+    objectives:{reach:strings(model.objectives?.reach),conversion:strings(model.objectives?.conversion),separationRule:pickText(model.objectives?.separationRule)},
+    preferences:{like:strings(model.preferences?.like),avoid:strings(model.preferences?.avoid)},
+    thinking:Array.isArray(model.thinking)?model.thinking.slice(0,30).filter(x=>typeof x?.statement==='string').map(x=>({
+      statement:pickText(x.statement),label:typeof x.label==='string'?x.label:'UNKNOWN',evidenceRefs:strings(x.evidenceRefs)})):[],
+    compositeExamples:Array.isArray(model.personas)?model.personas.filter(p=>p.isComposite===true).slice(0,8).map(p=>({
+      key:pickText(p.key),situation:pickText(p.situation),phrases:strings(p.phrases),wants:strings(p.wants),avoids:strings(p.avoids),
+      label:'SYNTHETIC_COMPOSITE_NOT_OBSERVED_PERSON'})):[],
+    antiPatterns:strings(model.antiPatterns),
     label:'QUALITATIVE_MODEL_NOT_PERSON_OR_MEASURED_PROBABILITY'};
 }
 async function runSocial(raw,{provider,resolver}={}){
