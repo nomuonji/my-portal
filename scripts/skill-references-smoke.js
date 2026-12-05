@@ -74,7 +74,7 @@ test('registry writes preserve old manifests, honor approved release, and reject
   // A body-only rewrite must not erase discovery metadata or reactivate a paused Skill.
   const rich={id:'metadata-example',title:'Metadata example',summary:'Unique searchable knowledge',triggers:['unique-query'],status:'paused',skillType:'intelligence',body:'Original instructions '.repeat(5)};
   await registry.upsertSkill({skill:rich,expectedRevision:0,confirm:true});
-  const rewritten='Rewritten instructions '.repeat(4);
+  const rewritten='Rewritten instructions '.repeat(4).trim();
   const kept=await registry.upsertSkill({skill:{id:rich.id,body:rewritten},expectedRevision:1,confirm:true});
   assert.equal(kept.title,rich.title);
   assert.equal(kept.summary,rich.summary);
