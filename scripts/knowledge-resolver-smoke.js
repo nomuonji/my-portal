@@ -88,3 +88,31 @@ test('matching Pack candidates identify actual older authorization and unresolve
  assert.match(p.authority,/do not execute it as the candidate/);
  assert.equal(r.results.find(x=>x.id==='topic-pack').executionSelection.status,'unreleased');
 });
+
+test('explicit mechanism miss searches older memory once and excludes generic-only recent results',async()=>{
+ const calls=[];
+ const resolve=createResolver(sources({memory:async(args,options)=>{
+  calls.push({args,options});
+  if(!args.query)return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};
+  assert.equal(args.query,'代理指標');assert.equal(args.before,'recent-end');assert.equal(options.scanBudget,200);
+  return {items:[{id:'old-evidence',title:'過去の研究',status:'candidate',matchedTerms:['代理指標']}],nextCursor:'older-end',readCount:120};
+ }}));
+ const r=await resolve({query:'代理指標の検証',terms:['代理指標'],kinds:['memory']});
+ assert.equal(calls.length,2);
+ assert.deepEqual(r.results.map(x=>x.id),['old-evidence']);
+ assert.ok(r.results[0].matchedTerms.includes('代理指標'));
+ assert.equal(r.coverage.memory.readCount,170);
+ assert.equal(r.coverage.memory.fallback.status,'bounded');
+ assert.equal(r.coverage.memory.fallback.nextCursor,'older-end');
+});
+test('full-text hit in the recent window avoids deeper reads',async()=>{
+ let calls=0;
+ const resolve=createResolver(sources({memory:async()=>{calls++;return {items:[{id:'evidence',title:'研究',status:'candidate',matchedTerms:['代理指標']}],nextCursor:'recent-end',readCount:50};}}));
+ const r=await resolve({query:'代理指標の検証',terms:['代理指標'],kinds:['memory']});
+ assert.equal(calls,1);assert.equal(r.results[0].id,'evidence');assert.equal(r.coverage.memory.fallback,undefined);
+});
+test('failed deeper search reports unavailable, not a complete absence',async()=>{
+ const resolve=createResolver(sources({memory:async args=>{if(args.query)throw Error('temporary');return {items:[{id:'generic',title:'検証',status:'candidate'}],nextCursor:'recent-end',readCount:50};}}));
+ const r=await resolve({query:'代理指標の検証',terms:['代理指標'],kinds:['memory']});
+ assert.deepEqual(r.results,[]);assert.equal(r.coverage.memory.fallback.status,'unavailable');assert.equal(r.coverage.memory.status,'bounded_recent_window');
+});

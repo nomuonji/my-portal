@@ -29,3 +29,19 @@ test('original source URL search works',async()=>{reset();const r=await list({qu
 test('cursor validation',async()=>{reset();await assert.rejects(list({before:'bad'}),/Invalid cursor/);await assert.rejects(list({before:'f'.repeat(64)}),/Cursor not found/);});
 test('matching first page does not read deeper to fill limit',async()=>{reset();const r=await list({query:'target',limit:20});assert.equal(r.count,2);assert.equal(reads,20);assert.equal(calls,1);});
 test('limit mid-batch does not skip matches',async()=>{reset(rows.map((x,i)=>({...x,title:i>=100&&i<150?'burst':'other'})));const r=await list({query:'burst',limit:3});assert.deepEqual(r.items.map(x=>x.id),rows.slice(100,103).map(x=>x.id));assert.equal(r.nextCursor,rows[102].id);const second=await list({query:'burst',limit:3,before:r.nextCursor});assert.deepEqual(second.items.map(x=>x.id),rows.slice(103,106).map(x=>x.id));});
+
+test('discovery matches beyond preview and respects a bounded read budget',async()=>{
+ const custom=rows.map((x,i)=>({...x,observation:i===115?'前置き'.repeat(200)+'代理指標を成果と混同':'',sourceUrls:i===115?['https://example.com/evidence']:[]}));
+ reset(custom);
+ const recent=await list({limit:50,preview:true},{matchTerms:['代理指標']});
+ assert.equal(recent.readCount,50);
+ assert.ok(recent.items.every(x=>x.matchedTerms.length===0));
+ const deep=await list({query:'代理指標',before:recent.nextCursor,limit:20,preview:true},{matchTerms:['代理指標','example.com/evidence'],scanBudget:200});
+ assert.equal(deep.items[0].id,custom[115].id);
+ assert.deepEqual(deep.items[0].matchedTerms,['代理指標','example.com/evidence']);
+ assert.ok(!deep.items[0].preview.observation.includes('代理指標'));
+ assert.ok(deep.readCount<=200);
+ reset(custom);
+ const absent=await list({query:'absent',limit:20},{matchTerms:['absent'],scanBudget:200});
+ assert.equal(absent.readCount,200);assert.equal(absent.nextCursor,custom[199].id);
+});
