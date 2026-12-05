@@ -1,5 +1,5 @@
 # World Model — 進捗・実装仕様書
-Status: ACTIVE / 初期設計
+Status: ACTIVE / P1 実装・検証中
 Updated: 2026-12-05 JST
 正本: 本書（設計・受入条件・実装進捗）。実際のモデル内容は既存Consumer Models、実験証拠は担当データ/実験記録が正本。本書に私的な本人情報・実際の嗜好本文・認証情報を転載しない。
 
@@ -43,8 +43,8 @@ ADR-004: まずローカルで実行可能な純粋関数とCLI。利用価値�
 ## 4. 段階別進捗・終了条件
 | ID | 状態 | 終了条件 |
 |---|---|---|
-| P0 | 進行 | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
-| P1 | 未着手 | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
+| P0 | 進行（仕様書先行コミット済み、索引整備中） | 仕様書先行コミット、正本索引、初期実装の根拠を記録 |
+| P1 | 実装済み・CI未確認 | 既存モデルを版固定参照できる市場MVP、合成反実仮想、制約テスト、再現可能なCLI |
 | P2 | 未着手 | 複数売り手/商品/媒体、競合・供給・注意・関係の変化、複数期。状態遷移と制約の退行試験 |
 | P3 | 未着手 | 実案件の観測・介入前予測・結果照合。単純baseline（実測率・前回値等）とheld-out評価、誤差・限界、適用範囲。市場予測能力はbaselineを実証的に上回るまで未達 |
 | P4 | 未着手 | 社会・文化・制度・関係の主体モデル。複数の独立した解釈・知識制約・二次帰結を保存し、実例と反例で評価 |
@@ -59,3 +59,7 @@ P0/P1は本セッションの実装着手範囲。P2以降は削除・終了扱�
 ## 6. 進捗ログ
 - 2026-12-05: 既存consumerModelStore、package.jsonのprebuild、Self Model設計契約を確認。既存保存方式を保つ設計を採用。仕様書をコードより先にコミットする。
 - 未解決: 実市場の校正対象、LLM主体の実行契約・費用、関係の永続化、UI。初期の合成実験の成功を解消とみなさない。
+
+- 2026-12-05: 仕様書先行 commit 066866c325a752c113f77db7f8097ec5406bb760。市場基盤 functions/worldMarketEngine.js、functions/worldMarketService.js、scripts/world-market.js、scripts/fixtures/world-market-synthetic.json、scripts/world-market-smoke.js を実装。既存prebuildへ test:world-market を接続（d50e2b7383f8f9af68e10d5d7196c65aaeb32408）。
+- 再現: `npm run test:world-market` と `node scripts/world-market.js scripts/fixtures/world-market-synthetic.json`。本番参照を含むシナリオは明示的に --live-models を指定する。既存認証済みDB接続環境が必要。モデル本文は数値に変換せず、版固定参照だけを検査する。通常の合成実行はDB無接続。
+- P1残: CIと独立した実行確認。P2以降、実測校正、LLMによる主体反応、UI/MCPは未実装。現在のモデル参照は数値挙動を変えないため、これを消費者モデルによる予測能力と称さない。
