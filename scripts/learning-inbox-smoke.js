@@ -31,8 +31,8 @@ function historical(post, collection='learningMaterials') {
  docs.set(collection+'/'+id,{id,raw,postKey:post.platform+':'+post.postId,sourceUrl:post.url,truncated:!!post.truncated,space:'agent-memory',learningStatus:'unverified',receivedAt:new Date()});
  return id;
 }
-test('retired handoff has no write operations and historical material integrity is preserved',async()=>{
- assert.deepEqual(Object.keys(store).sort(),['getMaterial','list','materials']);
+test('manual capture has no inbox enqueue or receive operations; historical integrity is preserved',async()=>{
+ assert.deepEqual(Object.keys(store).sort(),['getMaterial','list','materials','rotateKey','submitRequest']);
  const post={platform:'x',postId:'123',url:'https://x.com/example/status/123',text:'観測原典🙂'.repeat(1800),author:{handle:'@example'},media:[{type:'image',url:'https://pbs.twimg.com/media/example'}],quoted:{text:'quote'},truncated:true};
  const id=historical(post);
  const pending=historical({...post,postId:'pending'},'learningInbox');
@@ -59,4 +59,38 @@ test('research memory retains evidence link and cannot self-promote',async()=>{
  assert.equal((await memory.get({id:first.id})).observation,'Observed');
  await assert.rejects(memory.save({...entry,materialIds:['a'.repeat(64)]}),/not found/);
  await assert.rejects(memory.save({...entry,materialIds:[]}),/requires source/);
+});
+
+test('manual clipper accepts the existing scoped key, saves source immediately, and never enqueues',async()=>{
+ const key='learn-existing-test-key-12345';
+ docs.set('learningInboxConfig/sender',{keyHash:crypto.createHash('sha256').update(key).digest('hex')});
+ const submit=(body,token=key,method='POST')=>store.submitRequest(new Request('https://example.test/api/agent-ideas/learning-inbox',{method,headers:{Authorization:'Bearer '+token},...(method==='POST'?{body:JSON.stringify(body)}:{})}));
+ const post={platform:'x',postId:'1234567890',url:'https://x.com/example/status/1234567890',text:'Manual source\n原文',truncated:false,author:{handle:'@example'}};
+ const before=[...docs.entries()];
+ await assert.rejects(submit(post,'wrong'),e=>e.status===401);
+ await assert.rejects(submit(post,key,'GET'),e=>e.status===405);
+ assert.deepEqual(await submit({ping:true}),{ok:true,scope:'learning-inbox-submit'});
+ await assert.rejects(submit({...post,truncated:true}),e=>e.status===400);
+ await assert.rejects(submit({...post,articleIncomplete:true}),e=>e.status===400);
+ await assert.rejects(submit({...post,url:'https://example.test/status/1234567890'}),e=>e.status===400);
+ await assert.rejects(submit({...post,text:'x'.repeat(160001)}),e=>e.status===413);
+ assert.deepEqual([...docs.entries()],before);
+ failCommit=true;
+ try{await assert.rejects(submit(post),/simulated commit failure/);}finally{failCommit=false;}
+ assert.deepEqual([...docs.entries()],before);
+ const first=await submit(post);
+ assert.equal(first.ok,true);
+ assert.equal(first.status,'received');
+ assert.equal(first.duplicate,false);
+ const item=await store.getMaterial({id:first.id});
+ assert.equal(item.post.text,post.text);
+ assert.equal(item.sourceUrl,post.url);
+ assert.equal(item.learningStatus,'unverified');
+ assert.deepEqual(await submit(post),{...first,duplicate:true});
+ assert.deepEqual([...docs.keys()].filter(k=>k.startsWith('learningInbox/')),before.map(([k])=>k).filter(k=>k.startsWith('learningInbox/')));
+ const rotated=await store.rotateKey();
+ assert.match(rotated.key,/^learn-[a-f0-9]{64}$/);
+ assert.equal(docs.get('learningInboxConfig/sender').keyHash,crypto.createHash('sha256').update(rotated.key).digest('hex'));
+ await assert.rejects(submit({ping:true}),e=>e.status===401);
+ assert.equal((await submit({ping:true},rotated.key)).ok,true);
 });
