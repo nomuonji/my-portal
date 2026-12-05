@@ -20,7 +20,7 @@ async function main() {
   await assert.rejects(()=>runMarket(scenario(contrast)),/CONTRAST_ONLY/);
   // A real missing historical version must be rejected by the backing store.
   const {versions} = await get({id:ref.id,version:ref.version});
-  const missing = '999999.999999';
+  const missing = '99999.99999';
   assert.ok(!versions.some(v=>v.version===missing),'missing-version fixture no longer missing');
   await assert.rejects(()=>runMarket(scenario({...ref,version:missing})),/Version not found/);
   console.log('PASS: live pinned current/historical versions, wrong revision, contrast and missing version; no writes');
