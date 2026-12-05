@@ -47,6 +47,8 @@ jobs:
       - run: node --check scripts/dojo-skill-first-review.js # mirror Netlify build prerequisite
       - run: npx --yes esbuild@0.24.0 netlify/functions/mcp.mts --bundle --platform=node --target=node22 --format=esm --outfile=/tmp/my-portal-mcp.mjs --external:firebase-admin --external:@tursodatabase/serverless --external:fast-xml-parser --external:strnum
       - run: npx --yes esbuild@0.24.0 netlify/functions/agent-ideas-api.mts --bundle --platform=node --target=node22 --format=esm --outfile=/tmp/my-portal-agent-ideas-api.mjs --external:firebase-admin --external:@tursodatabase/serverless --external:fast-xml-parser --external:strnum
+      # Keep frozen world-engine regression tests in the existing CI gate, not every app build.
+      - run: npm run test:world-market
       - run: CI=false npm run build
       - run: node --check functions/managerRunRecovery.js
       - run: node --check functions/hqDispatcher.js
