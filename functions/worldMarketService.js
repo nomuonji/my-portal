@@ -1,0 +1,30 @@
+'use strict';
+const { normalizeScenario, compareMarket, simulateMarket } = require('./worldMarketEngine');
+
+// The resolver is injectable for tests. The live store is loaded lazily; no DB writes.
+async function resolveModelRefs(input, resolver = (ref) => require('./consumerModelStore').get(ref)) {
+  const scenario = normalizeScenario(input);
+  const checked = new Map();
+  for (const c of scenario.cohorts) {
+    const ref = c.modelRef;
+    if (!ref) continue;
+    const key = JSON.stringify([ref.id, ref.version, ref.revision]);
+    if (checked.has(key)) continue;
+    const { model } = await resolver({ id: ref.id, version: ref.version });
+    if (!model || model.id !== ref.id || model.version !== ref.version || model.revision !== ref.revision) {
+      throw new Error('WORLD_MARKET_MODEL_MISMATCH: ' + ref.id);
+    }
+    // Negative comparison models are not observed population segments.
+    if (model.definition?.contrast?.role === 'negative_comparison') {
+      throw new Error('WORLD_MARKET_CONTRAST_ONLY: ' + ref.id);
+    }
+    checked.set(key, { ...ref, name: model.name, role: 'qualitative_context', numericBasis: 'explicit_synthetic_assumption' });
+  }
+  return { scenario, modelRefs: [...checked.values()] };
+}
+async function runMarket(input, { variants, resolver } = {}) {
+  const { scenario, modelRefs } = await resolveModelRefs(input, resolver);
+  const result = variants === undefined ? simulateMarket(scenario) : compareMarket(scenario, variants);
+  return { ...result, modelRefs };
+}
+module.exports = { resolveModelRefs, runMarket };
