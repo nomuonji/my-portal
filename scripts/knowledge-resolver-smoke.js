@@ -267,6 +267,11 @@ test('regression: actual cross-domain retirement decision beats incidental learn
  const r=await createResolver(sources({contexts:async()=>({items:contexts})}))({query:'学習OSで作った教材をMy Portal経由で受け渡す仕組みを新たに整備したい',terms:['学習','受け渡し','廃止'],kinds:['context'],memoryPages:0});
  assert.equal(r.results[0].id,'self');
  assert.deepEqual(r.results[0].read,{tool:'context_get',args:{id:'self',includeHistory:false}});
+ const natural=await createResolver(sources({contexts:async()=>({items:contexts})}))({query:'学習OSで作った教材をMy Portal経由で受け渡す仕組みを新たに整備したい',kinds:['context'],memoryPages:0});
+ assert.ok(natural.terms.includes('受け渡'));
+ assert.ok(natural.results.some(x=>x.id==='self'&&x.matchedDecisionTerms?.includes('受け渡')));
+ assert.ok(!natural.results.some(x=>'decisionText' in x));
+
 });
 test('regression: reworded operation with identical detailed conditions surfaces prior failure without declaring semantic identity',()=>{
  const {conditionOverlapCandidates}=require('../functions/improvementStore');
