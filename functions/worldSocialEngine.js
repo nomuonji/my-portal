@@ -10,7 +10,7 @@ function arr(v,n,max,fn){if(!Array.isArray(v)||v.length>max)fail(n+' size');retu
 function unique(v,key,n){if(new Set(v.map(key)).size!==v.length)fail('duplicate '+n);return v;}
 function ids(v,n,max){return unique(arr(v,n,max,x=>identifier(x,n)),x=>x,n).sort(cmp);}
 function normalizeSocial(raw){
-  object(raw,'social',['seed','rounds','actors','facts','relations','institutions']);
+  object(raw,'social',['seed','rounds','actors','facts','relations','institutions','bargaining']);
   const seed=integer(raw.seed,'seed',0,0xffffffff),rounds=integer(raw.rounds,'rounds',1,20);
   const actors=unique(arr(raw.actors,'actors',20,a=>{
     object(a,'actor',['id','goal','voice','balance','modelRefs']);
@@ -38,7 +38,8 @@ function normalizeSocial(raw){
       pool:integer(i.pool,'pool',0,MAX_MONEY),grant:integer(i.grant,'grant',1,MAX_MONEY),
       perRound:integer(i.perRound,'perRound',1,20),requiresFact:i.requiresFact};
   }),i=>i.id,'institution').sort((a,b)=>cmp(a.id,b.id));
-  return {seed,rounds,actors,facts,relations,institutions};
+  if(raw.bargaining!==undefined&&raw.bargaining!=='ultimatum')fail('unsupported bargaining rule');
+  return {seed,rounds,actors,facts,relations,institutions,...(raw.bargaining?{bargaining:raw.bargaining}:{})};
 }
 const pickText=v=>typeof v==='string'?v.slice(0,2000):undefined;
 const strings=v=>Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,20).map(pickText):[];
@@ -58,9 +59,10 @@ function projectModel(model){
     antiPatterns:strings(model.antiPatterns),
     label:'QUALITATIVE_MODEL_NOT_PERSON_OR_MEASURED_PROBABILITY'};
 }
-async function runSocial(raw,{provider,resolver}={}){
+async function runSocial(raw,{provider,resolver,stopBeforeRound}={}){
   if(typeof provider!=='function')fail('actor action provider required');
   const scenario=normalizeSocial(raw),{seed,rounds,actors,facts,relations,institutions}=scenario;
+  const cutoff=stopBeforeRound===undefined?rounds:integer(stopBeforeRound,'stopBeforeRound',0,rounds);
   const profiles=new Map(),cache=new Map();
   for(const a of actors){
     const p=[];
@@ -76,7 +78,8 @@ async function runSocial(raw,{provider,resolver}={}){
     beliefs:new Map(),events:[]}]));
   const pools=new Map(institutions.map(i=>[i.id,i.pool]));
   const initialTotal=actors.reduce((s,a)=>s+a.balance,0)+institutions.reduce((s,i)=>s+i.pool,0);
-  const events=[],proposals=[],actionJournal=[];
+  const events=[],proposals=[],actionJournal=[],escrow=new Map();
+  let forfeited=0;
   function record(round,kind,actor,detail,recipients){
     const e={id:'event:'+events.length,round,kind,actor,...detail};events.push(e);
     for(const id of new Set(recipients))state.get(id).events.push(e);
@@ -84,13 +87,13 @@ async function runSocial(raw,{provider,resolver}={}){
   }
   const view=(a,round)=>{
     const s=state.get(a.id);
-    return copy({round,actor:{id:a.id,goal:a.goal,voice:a.voice,balance:s.balance,models:profiles.get(a.id)},
+    return copy({round,roundsRemaining:rounds-round,actor:{id:a.id,goal:a.goal,voice:a.voice,balance:s.balance,models:profiles.get(a.id)},
       knowledge:[...s.knowledge.values()],beliefs:[...s.beliefs.values()],
       relations:relations.filter(r=>r.from===a.id||r.to===a.id),
       institutions:institutions.filter(i=>i.members.includes(a.id)).map(({id,rule,grant,perRound})=>({id,rule,grant,perRound})),
-      events:s.events});
+      events:s.events,...(scenario.bargaining?{bargaining:scenario.bargaining,pendingOffers:[...escrow.values()].filter(o=>o.from===a.id||o.to===a.id)}:{})});
   };
-  function validate(a,s,p){
+  function validate(a,s,p,round){
     if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid proposal');
     const known=[...s.knowledge.keys(),...s.beliefs.keys()];
     const refs=v=>{
@@ -117,6 +120,19 @@ async function runSocial(raw,{provider,resolver}={}){
       if(i.requiresFact&&!evidence.includes('fact:'+i.requiresFact))fail('institution evidence required');
       return {kind:p.kind,institutionId:i.id,evidence};
     }
+    if(p.kind==='offer'){
+      object(p,'offer',['kind','to','pot','share']);
+      if(scenario.bargaining!=='ultimatum'||round>=rounds-1)fail('bargaining unavailable');
+      if(!relations.some(r=>r.from===a.id&&r.to===p.to))fail('no directed offer relation');
+      const pot=integer(p.pot,'pot',1,MAX_MONEY);
+      return {kind:p.kind,to:p.to,pot,share:integer(p.share,'share',0,pot)};
+    }
+    if(p.kind==='respond'){
+      object(p,'respond',['kind','offerId','accept']);
+      const o=escrow.get(p.offerId);
+      if(scenario.bargaining!=='ultimatum'||!o||o.to!==a.id||o.respondRound!==round||typeof p.accept!=='boolean')fail('invalid offer response');
+      return {kind:p.kind,offerId:p.offerId,accept:p.accept};
+    }
     if(p.kind==='transfer'){
       object(p,'transfer',['kind','to','amount']);
       if(!relations.some(r=>r.from===a.id&&r.to===p.to))fail('no directed transfer relation');
@@ -124,12 +140,12 @@ async function runSocial(raw,{provider,resolver}={}){
     }
     fail('unknown action');
   }
-  for(let round=0;round<rounds;round++){
+  for(let round=0;round<cutoff;round++){
     // Snapshot all actor views before any proposal is applied. Provider gets a
     // detached copy; cross-actor isolation inside the provider is its contract.
     const views=actors.map(a=>view(a,round));
     const pending=await Promise.all(actors.map(async (a,i)=>{
-      try{return {a,p:validate(a,state.get(a.id),await provider(views[i]))};}
+      try{return {a,p:validate(a,state.get(a.id),await provider(views[i]),round)};}
       catch(e){return {a,error:'PROPOSAL_REJECTED'};}
     }));
     // No same-round use of newly received transfers/claims or newly heard facts.
@@ -157,20 +173,36 @@ async function runSocial(raw,{provider,resolver}={}){
         }
         pools.set(i.id,pools.get(i.id)-i.grant);granted.set(i.id,granted.get(i.id)+1);
         s.balance+=i.grant;record(round,'claim-granted',a.id,{institutionId:i.id,amount:i.grant},[a.id]);
+      }else if(p.kind==='offer'){
+        if(spendable.get(a.id)<p.pot){record(round,'offer-denied',a.id,{reason:'insufficient opening balance'},[a.id]);continue;}
+        spendable.set(a.id,spendable.get(a.id)-p.pot);s.balance-=p.pot;
+        const o={id:'offer:'+round+':'+a.id,from:a.id,to:p.to,pot:p.pot,share:p.share,respondRound:round+1};
+        escrow.set(o.id,o);
+        record(round,'offer-created',a.id,{offer:{...o}},[a.id,p.to]);
+      }else if(p.kind==='respond'){
+        const o=escrow.get(p.offerId);
+        escrow.delete(o.id);
+        if(p.accept){state.get(o.from).balance+=o.pot-o.share;s.balance+=o.share;}
+        else forfeited+=o.pot;
+        record(round,p.accept?'offer-accepted':'offer-rejected',a.id,{offerId:o.id,from:o.from,to:o.to,pot:o.pot,share:o.share},[o.from,o.to]);
       }else if(p.kind==='transfer'){
         if(spendable.get(a.id)<p.amount){record(round,'transfer-denied',a.id,{reason:'insufficient opening balance'},[a.id]);continue;}
         spendable.set(a.id,spendable.get(a.id)-p.amount);s.balance-=p.amount;state.get(p.to).balance+=p.amount;
         record(round,'transfer',a.id,{to:p.to,amount:p.amount},[a.id,p.to]);
       }
     }
-    const total=[...state.values()].reduce((t,s)=>t+s.balance,0)+[...pools.values()].reduce((t,n)=>t+n,0);
+    for(const o of escrow.values())if(o.respondRound===round){
+      escrow.delete(o.id);forfeited+=o.pot;
+      record(round,'offer-expired',o.from,{offerId:o.id,from:o.from,to:o.to,pot:o.pot,share:o.share},[o.from,o.to]);
+    }
+    const total=[...state.values()].reduce((t,s)=>t+s.balance,0)+[...pools.values()].reduce((t,n)=>t+n,0)+[...escrow.values()].reduce((t,o)=>t+o.pot,0)+forfeited;
     if(total!==initialTotal||[...state.values()].some(s=>s.balance<0))throw Error('SOCIAL_RESOURCE_INVARIANT');
   }
-  return {label:'SYNTHETIC_SOCIAL_TRACE',engineVersion:'0.2.0',scenario,proposals,actionJournal,events,
-    actors:actors.map(a=>view(a,rounds)),pools:Object.fromEntries(pools),initialTotal,
+  return {label:'SYNTHETIC_SOCIAL_TRACE',engineVersion:'0.3.0',scenario,proposals,actionJournal,events,
+    actors:actors.map(a=>view(a,cutoff)),pools:Object.fromEntries(pools),initialTotal,...(scenario.bargaining?{forfeited,pendingOffers:[...escrow.values()]}:{}),
     limitations:['All actors, world facts, relationships and institutional rules are scenario constructions.',
       'Provider must isolate actor calls; input isolation does not guarantee independence of the provider or prevent guessed information.',
       'Claims and beliefs are not verified facts, and recorded private trace is not a public actor view.',
-      'This fixed grant/transfer mechanism is not a general social model or validated human behavior.']};
+      'These limited grant/transfer/bargaining mechanisms are not a general social model or validated human behavior.']};
 }
 module.exports={normalizeSocial,projectModel,runSocial};
