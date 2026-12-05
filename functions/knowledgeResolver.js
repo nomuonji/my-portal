@@ -30,11 +30,12 @@ function project(data){
  return out;
 }
 
-function rank(entries,terms,limit){
+function rank(entries,terms,limit,explicit=[]){
+ const priority=new Set(explicit.map(normalized));
  const rows=entries.map(e=>{
   const title=normalized(e.title),id=normalized(e.id),summary=normalized(e.summary),body=normalized(e.searchText);
   const matched=terms.filter(t=>title.includes(t)||id.includes(t)||summary.includes(t)||body.includes(t));
-  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1),0);
+  const score=matched.reduce((s,t)=>s+(id===t?20:title.includes(t)||id.includes(t)?8:summary.includes(t)?4:1)*(t.length>=4?1.3:1)*(priority.size?(priority.has(t)?2.5:0.6):1),0);
   const {searchText,...safe}=e;
   return {...safe,matchedTerms:matched,score:Math.round(score*10)/10};
  }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
@@ -60,7 +61,7 @@ function createResolver(sources){
   else if(kinds.includes("memory"))coverage.memory={status:"not_requested",count:0};
   await Promise.all(jobs);
   const entries=project(data).filter(e=>kinds.includes(e.kind));
-  return {query:input.query,terms,results:rank(entries,terms,limit),coverage,method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
+  return {query:input.query,terms,results:rank(entries,terms,limit,input.terms||[]),coverage,method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
  };
 }
 
