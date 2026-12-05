@@ -59,9 +59,10 @@ function projectModel(model){
     antiPatterns:strings(model.antiPatterns),
     label:'QUALITATIVE_MODEL_NOT_PERSON_OR_MEASURED_PROBABILITY'};
 }
-async function runSocial(raw,{provider,resolver}={}){
+async function runSocial(raw,{provider,resolver,stopBeforeRound}={}){
   if(typeof provider!=='function')fail('actor action provider required');
   const scenario=normalizeSocial(raw),{seed,rounds,actors,facts,relations,institutions}=scenario;
+  const cutoff=stopBeforeRound===undefined?rounds:integer(stopBeforeRound,'stopBeforeRound',0,rounds);
   const profiles=new Map(),cache=new Map();
   for(const a of actors){
     const p=[];
@@ -86,7 +87,7 @@ async function runSocial(raw,{provider,resolver}={}){
   }
   const view=(a,round)=>{
     const s=state.get(a.id);
-    return copy({round,actor:{id:a.id,goal:a.goal,voice:a.voice,balance:s.balance,models:profiles.get(a.id)},
+    return copy({round,roundsRemaining:rounds-round,actor:{id:a.id,goal:a.goal,voice:a.voice,balance:s.balance,models:profiles.get(a.id)},
       knowledge:[...s.knowledge.values()],beliefs:[...s.beliefs.values()],
       relations:relations.filter(r=>r.from===a.id||r.to===a.id),
       institutions:institutions.filter(i=>i.members.includes(a.id)).map(({id,rule,grant,perRound})=>({id,rule,grant,perRound})),
@@ -139,7 +140,7 @@ async function runSocial(raw,{provider,resolver}={}){
     }
     fail('unknown action');
   }
-  for(let round=0;round<rounds;round++){
+  for(let round=0;round<cutoff;round++){
     // Snapshot all actor views before any proposal is applied. Provider gets a
     // detached copy; cross-actor isolation inside the provider is its contract.
     const views=actors.map(a=>view(a,round));
@@ -198,7 +199,7 @@ async function runSocial(raw,{provider,resolver}={}){
     if(total!==initialTotal||[...state.values()].some(s=>s.balance<0))throw Error('SOCIAL_RESOURCE_INVARIANT');
   }
   return {label:'SYNTHETIC_SOCIAL_TRACE',engineVersion:'0.3.0',scenario,proposals,actionJournal,events,
-    actors:actors.map(a=>view(a,rounds)),pools:Object.fromEntries(pools),initialTotal,...(scenario.bargaining?{forfeited,pendingOffers:[...escrow.values()]}:{}),
+    actors:actors.map(a=>view(a,cutoff)),pools:Object.fromEntries(pools),initialTotal,...(scenario.bargaining?{forfeited,pendingOffers:[...escrow.values()]}:{}),
     limitations:['All actors, world facts, relationships and institutional rules are scenario constructions.',
       'Provider must isolate actor calls; input isolation does not guarantee independence of the provider or prevent guessed information.',
       'Claims and beliefs are not verified facts, and recorded private trace is not a public actor view.',
