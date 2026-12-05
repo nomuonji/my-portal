@@ -18,6 +18,18 @@ const ROUTE = {
 };
 const TOOLS = [
   {
+    name: 'knowledge_resolve',
+    description: 'Discover existing Skills, Packs, Contexts, active improvement problems, research contracts and recent Agent Memory candidates across domains by problem mechanism. Read-only discovery, not an approval decision. Supply concrete mechanism phrases in terms; follow the returned canonical read pointers. Results are lexical and bounded, not proof of absence.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      query: { type: 'string', minLength: 1, maxLength: 500 },
+      terms: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'Mechanism phrases and alternate vocabulary, weighted above incidental query words.' },
+      kinds: { type: 'array', minItems: 1, maxItems: 6, uniqueItems: true, items: { type: 'string', enum: ['skill','pack','context','problem','research','memory'] } },
+      limit: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
+      memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent memory pages of 50; 0 skips memory; coverage reports remaining cursor.' },
+    }, required: ['query'] },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: 'world_map_get',
     description: 'FIRST ENTRYPOINT for user-specific project conversations. Read world_map_get once first, then FOLLOW its agentGuide.instructions (the canonical, editable bootstrap protocol stored in My Portal, not ChatGPT custom instructions). Use detail=bootstrap for new chats: full canonical Agent Guide, routing boundaries and layers without enumerating the domain registries. Read specialized indexes only when needed. Omit detail for the existing compact index compatibility path. This is not a Space and does not change scheduled Managers or Workers.',
     inputSchema: { type: 'object', properties: { detail: { type: 'string', enum: ['bootstrap', 'compact', 'full', 'overview', 'tree'], description: 'bootstrap: complete Guide and routes, no specialized registry reads. compact (default): existing all-registry index. full: detailed index. overview: compact Context/Dojo briefs plus complete canonical treeText (legacy-client compatibility). tree: full ready-to-display plain-text treeText and coverage/counts only; preferred for ChatGPT/Dot global progress queries, no reconstruction.' } }, additionalProperties: false },
