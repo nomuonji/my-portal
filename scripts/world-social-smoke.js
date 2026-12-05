@@ -78,3 +78,22 @@ test('actual model shape projection keeps only scoped qualitative evidence and r
  await assert.rejects(()=>runSocial(s,{provider:()=>pass,resolver:async()=>({model:{...model,revision:4}})}),/MODEL_MISMATCH/);
  await assert.rejects(()=>runSocial(s,{provider:()=>pass,resolver:async()=>({model:{...model,definition:{contrast:{role:'negative_comparison'}}}})}),/CONTRAST_ONLY/);
 });
+
+test('preview only selected actor at boundary; explicit complete action prefix and replay equality',async()=>{
+ const {replaySocial}=require('../functions/worldSocialReplay');
+ const scenario=example();scenario.rounds=2;
+ const actions=[{round:0,actor:'a',action:{kind:'message',to:'b',text:'I hold the permit',evidence:['fact:permit']}},
+   {round:0,actor:'b',action:pass},{round:0,actor:'c',action:pass}];
+ const b=await replaySocial({scenario,actions},{actorId:'b',round:1});
+ assert.deepEqual(Object.keys(b).sort(),['label','view']);
+ assert.equal(b.view.actor.id,'b');
+ assert.ok(b.view.knowledge.some(x=>x.kind==='REPORTED_CLAIM'));
+ assert.ok(!JSON.stringify(b).includes('A holds the only permit'));
+ await assert.rejects(()=>replaySocial({scenario,actions:actions.slice(0,2)},{actorId:'b',round:1}),/explicit proposal/);
+ await assert.rejects(()=>replaySocial({scenario,actions:[...actions,actions[0]]},{actorId:'b',round:1}),/duplicate replay/);
+ const complete=[...actions,...scenario.actors.map(a=>({round:1,actor:a.id,action:pass}))];
+ const x=await replaySocial({scenario,actions:complete});
+ assert.equal(x.events.length,1);
+ assert.deepEqual(await replaySocial({scenario,actions:[...complete].reverse()}),x);
+ await assert.rejects(()=>replaySocial({scenario,actions:complete},{actorId:'b',round:1}),/beyond requested replay prefix/);
+});
