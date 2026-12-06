@@ -53,5 +53,25 @@ class EmbeddingTests(unittest.TestCase):
             with patch.dict(os.environ,{"GITHUB_ACTIONS":""}):
                 with self.assertRaises(ValueError):w.run_private(args)
 
+    def test_map_and_search_index_reject_stale_source_and_escape_html(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            src=path/"in.json"; out=path/"out.json"; report=path/"map.html"
+            malicious="invented </script><script>alert(1)</script> example"
+            src.write_text(json.dumps(fixture(malicious)),encoding="utf-8")
+            args=SimpleNamespace(input=str(src),output=str(out),model="e5")
+            vec=np.zeros((1,384),dtype=np.float32);vec[0,0]=1
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":""}),patch.object(w,"encoder",return_value=lambda x,y:vec):
+                w.run_private(args)
+                w.run_view(SimpleNamespace(input=str(src),index=str(out),output=str(report)))
+            rendered=report.read_text()
+            self.assertNotIn(malicious,rendered)
+            self.assertIn(r"\u003c/script\u003e",rendered)
+            self.assertIn("connect-src 'none'",rendered)
+            self.assertIn("intfloat/multilingual-e5-small",rendered)
+            self.assertEqual(w.validated_rows(src,out)[1][0]["text"],malicious)
+            src.write_text(json.dumps(fixture("changed source")),encoding="utf-8")
+            with self.assertRaises(ValueError): w.validated_rows(src,out)
+
 if __name__=="__main__":
     unittest.main()
