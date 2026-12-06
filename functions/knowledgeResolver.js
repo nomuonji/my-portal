@@ -151,14 +151,18 @@ const OPERATIONAL_RE=/(?:api|認証|同期|デプロイ|投稿時刻|スケジ�
 const socialCreation=t=>(SOCIAL_DOMAIN_RE.test(t)||/投稿.{0,8}(?:ネタ|下書き|文体)/.test(t))&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!OPERATIONAL_RE.test(t);
 // Outcome-language is often the only intent signal in a real request. Match a
 // domain AND an outcome, not the domain name alone; never route a status query.
-const OUTCOME_RE=/(?:改善|改稿|品質|レベル|面白く|増や|伸ば|高め|上げ|向上|制作|作成|作って|企画|発掘|探索|稼[ぐぎげ]|収益化|売れる|勝てる)/i;
+const OUTCOME_RE=/(?:改善|改稿|品質|レベル|面白く|増や|伸ば|高め|上げ|向上|制作|作成|作って|企画|発掘|探索|稼[ぐぎげ]|収益化|売れる|勝てる|考えて|利確|実行)/i;
+// Explicit portfolio-level intent, not a generic optimization/status keyword.
+const PORTFOLIO_RE=/(?:全体最適|システム全体.{0,12}(?:最適|連携|活用)|(?:全システム|システム).{0,8}(?:横断活用|フル活用)|既存(?:機能|資産|能力).{0,12}横断活用)/i;
+const ALCHEMY_RE=/(?:錬金|利確|利益確定)/i;
+const portfolioTask=t=>PORTFOLIO_RE.test(t)&&!OPERATIONAL_RE.test(t);
 function outcomeDomains(t){
  if(!OUTCOME_RE.test(t)||OPERATIONAL_RE.test(t))return {};
  return {
   curio:/\bcurio\b|キュリオ/i.test(t),
   growth:/(?:サイト|seo|ブログ|lp).{0,20}(?:集客|流入|検索順位|アクセス|売上)|(?:集客|流入|検索順位|アクセス).{0,20}(?:サイト|seo|ブログ)/i.test(t),
   youtube:/(?:youtube|ユーチューブ).{0,24}(?:再生|登録者|視聴|企画|チャンネル)|(?:再生数|視聴者).{0,24}youtube/i.test(t),
-  revenue:/(?:収益|マネタイズ|稼[ぐぎげ]|利確|金脈|錬金|アフィリエイト).{0,32}(?:競合|市場|案|改善|探索|発掘|増や|伸ば|勝て|実行)|(?:競合|市場).{0,24}(?:収益|マネタイズ|稼[ぐぎげ]|金脈)|(?:金ない|お金がない).{0,50}(?:競合|勝てる|稼[ぐぎげ])/i.test(t),
+  revenue:/(?:収益|マネタイズ|稼[ぐぎげ]|利確|金脈|錬金|アフィリエイト).{0,32}(?:競合|市場|案|改善|探索|発掘|増や|伸ば|勝て|実行|考え|設計)|(?:競合|市場).{0,24}(?:収益|マネタイズ|稼[ぐぎげ]|金脈)|(?:金ない|お金がない).{0,50}(?:競合|勝てる|稼[ぐぎげ])/i.test(t)||ALCHEMY_RE.test(t),
   learning:/(?:教材|学習コンテンツ)/.test(t)
  };
 }
@@ -167,6 +171,8 @@ function decisionReads(task,phase){
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
  const social=socialCreation(t);
  const domains=outcomeDomains(t);
+ const portfolio=portfolioTask(t);
+ const alchemy=ALCHEMY_RE.test(t)&&OUTCOME_RE.test(t)&&!OPERATIONAL_RE.test(t);
  const creative=social||domains.curio||domains.growth||domains.youtube||domains.revenue||domains.learning||CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
  const market=social||domains.growth||domains.youtube||domains.revenue||/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
  const personal=/本人評価|本人の好み|センス|curio|寒い|つまらな|ユーモア|大喜利/i.test(t);
@@ -176,6 +182,19 @@ function decisionReads(task,phase){
  const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル.{0,5}上げ|品質向上|面白くしたい|増やしたい|伸ばしたい/.test(t)||failure)?"revision":/制作|執筆|作成|作って|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
+ // Resolve the existing execution contract before broad creative advice.
+ // For cross-system requests with a concrete commercial target, keep the
+ // limited read budget on the target, rather than loading portfolio registries.
+ if(!technical&&(domains.revenue||alchemy)){
+  add({tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},"現行の収益ボトルネック・実証済み成果・次操作を復元。新案や管理改修より、既存の許可済み利確経路を比較");
+  add(skillRead("alchemy-execution"),"商材・集客・配信・成約・入金を既存Operator間で接続し、次の実行可能な操作を選ぶ。企画だけで終了しない");
+ }
+ if(portfolio&&!technical&&!Object.values(domains).some(Boolean)&&!social){
+  add({tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},"人生の目的・重要課題・制約を復元し、局所タスクでなく成果への寄与で候補を比較");
+  add({tool:"control_plane_overview",args:{limit:35,includeLinear:false}},"既存の実行可能案件・実行中の所有・障害を確認し、重複作業や不要な新規管理を避ける");
+  add({tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},"既存の横断改善・失敗・未検証事項から実成果を変える施策を選択");
+  if(OUTCOME_RE.test(t))add(skillRead("autonomous-capability-development"),"現行維持・置換・別課題を実成果と機会費用で比較し、最小の有益な実操作と検証を実施");
+ }
  if(xSource&&!technical)add(skillRead("x-post-retrieval"),"X原典の取得・検証より先");
  if(failure){
   add(skillRead("primary-source-writing-gate"),"既知の失敗を再診断する前");
@@ -238,7 +257,7 @@ async function readTaste(){
 }
 async function executionAdvice(result,loadTaste=keys=>require("./personalTasteStore").findByTargetKeys(keys)){
  const scope=executionScope(result);
- if(!scope||(!scope.creative&&!scope.keys.size))return null;
+ if(!scope)return null;
  // Technical and routine work with no linked attempt must not receive private
  // taste records. A linked attempt or creative scope justifies a bounded read.
  const linked=!!result.brief?.recentAttempts?.length||!!result.workItem?.metadata?.relatedAttemptIds?.length||!!result.attempt?.previousAttemptId;
