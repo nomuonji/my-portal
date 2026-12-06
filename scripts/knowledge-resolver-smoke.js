@@ -283,3 +283,35 @@ test('regression: reworded operation with identical detailed conditions surfaces
  assert.deepEqual(conditionOverlapCandidates(rows,{...input,operationHash:'original'}),[]);
  assert.deepEqual(conditionOverlapCandidates([{...a,conditions:'same'}],{...input,conditions:'same'}),[]);
 });
+
+
+test('regression: real short SNS improvement requests resolve existing approved execution and research before changing code',()=>{
+ for(const q of ['ついオペの投稿レベル上げたい','Tweets Operatorの投稿品質を改善したい','ツイオペの文体改善']){
+  const r=decisionReads(q);
+  assert.ok(r.some(x=>x.read.tool==='skill_pack_get'&&x.read.args.id==='viral-post-pack'&&x.read.args.resolve===true),q);
+  assert.ok(r.some(x=>x.read.tool==='improvement_plan'&&x.read.args.contextId==='ZDwVrySLVx0PjlqdyxDK'),q);
+  assert.ok(r.some(x=>x.read.args.id==='q0ySa5XOqGvywnNtjpmU'),q);
+  assert.ok(readIds(r).includes('consumer-model-context'),q);
+  assert.ok(readIds(r).includes('social-post-quality-gate'),q);
+ }
+ const production=decisionReads('SNSの投稿下書きを補充して');
+ assert.ok(production.some(x=>x.read.args.id==='viral-post-pack'));
+ assert.ok(readIds(production).includes('social-post-quality-gate'));
+ assert.ok(!production.some(x=>x.read.tool==='improvement_plan'));
+ for(const q of ['ツイオペのAPI接続エラーを改善','Threadsの投稿スケジュールを改善','SNSの投稿を削除して','今日の天気'])assert.ok(!decisionReads(q).some(x=>x.read.args.id==='viral-post-pack'),q);
+});
+
+
+test('real short outcome requests route to existing domain capability without guessing a new workflow',()=>{
+ const cases=[
+  ['金ない。競合とかも考えて勝てるやつやってよ','monetization-intelligence','market-research-orchestrator'],
+  ['CURIOを面白くしたい','curio-editorial-workflow','human-md-creative-intelligence'],
+  ['サイトの集客を増やしたい','traffic-distribution-discovery','editorial-quality'],
+  ['YouTubeの再生数を伸ばしたい','youtube-view-growth-intelligence','consumer-model-context'],
+  ['英語教材のレベルを上げたい','comprehension-design'],
+  ['司法書士の教材を作って','comprehension-design'],
+  ['投稿のネタを補充して','viral-post-pack']
+ ];
+ for(const [q,...ids] of cases){const reads=decisionReads(q);for(const id of ids)assert.ok(reads.some(x=>x.read.args.id===id),q+': '+id);assert.ok(reads.length<=8);}
+ for(const q of ['お金がない','YouTubeの再生数は？','サイトのデプロイエラーを改善','CURIOの現在地','教材の削除','今日の天気'])assert.ok(!decisionReads(q).some(x=>['monetization-intelligence','curio-editorial-workflow','traffic-distribution-discovery','youtube-view-growth-intelligence','comprehension-design'].includes(x.read.args.id)),q);
+});
