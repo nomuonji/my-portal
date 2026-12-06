@@ -192,7 +192,7 @@ function decisionReads(task,phase){
  if(portfolio&&!technical&&!Object.values(domains).some(Boolean)&&!social){
   add({tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},"人生の目的・重要課題・制約を復元し、局所タスクでなく成果への寄与で候補を比較");
   add({tool:"control_plane_overview",args:{limit:35,includeLinear:false}},"既存の実行可能案件・実行中の所有・障害を確認し、重複作業や不要な新規管理を避ける");
-  add({tool:"routine_job_runs",args:{limit:12}},"実際の定期工程の成果・未終了・遅延を確認。実行台帳だけで成果数を断定せず、疑わしい工程のみ担当正本の出力・受入側の実消費と照合し、供給追加と接続修復の機会費用を比較");
+  add({tool:"routine_job_runs",args:{limit:12,includeCoverage:true}},"全activeジョブの直近確定枠の記録有無と定期工程の成果・未終了・遅延を確認。実行台帳だけで成果数を断定せず、疑わしい工程のみ担当正本の出力・受入側の実消費と照合し、供給追加と接続修復の機会費用を比較");
   add({tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},"既存の横断改善・失敗・未検証事項から実成果を変える施策を選択");
   if(OUTCOME_RE.test(t))add(skillRead("autonomous-capability-development"),"現行維持・置換・別課題を実成果と機会費用で比較し、最小の有益な実操作と検証を実施");
  }
