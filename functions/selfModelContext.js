@@ -10,7 +10,8 @@ function compose(records,ranked,{budgetChars=3600,purpose='thinking'}={}){
  if(!Number.isInteger(budgetChars)||budgetChars<1500||budgetChars>12000||!['thinking','creative','activity'].includes(purpose))err('SELF_MODEL_INVALID');
  const replaced=new Set(records.map(r=>r.data?.supersedes).filter(Boolean));
  const active=records.filter(r=>!replaced.has(r.id)),by=new Map(active.map(r=>[r.id,r]));
- const scores=new Map(ranked.filter(m=>by.has(m.record.id)).map(m=>[m.record.id,m.score]));
+ const primary=r=>!['exploration','unknown'].includes(r.kind)||purpose==='activity';
+ const scores=new Map(ranked.filter(m=>by.has(m.record.id)&&primary(by.get(m.record.id))).map(m=>[m.record.id,m.score]));
  const direct=new Set(scores.keys());
  // Preserve relevance for references even if their own wording does not match the query.
  for(const [id,s] of [...scores])for(const l of links(by.get(id)))if(by.has(l))scores.set(l,Math.max(scores.get(l)??-1,s*.92));

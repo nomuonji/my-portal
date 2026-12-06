@@ -166,3 +166,10 @@ test('context uses one search and refuses a changing source revision',async()=>{
  const store={get:async()=>({revision:2,items:[row]})};const r=await context('owner',{query:'public topic'},{store,search});assert.equal(calls,1);assert.equal(r.records[0].id,'a');
  await assert.rejects(()=>context('owner',{query:'public topic'},{store:{get:async()=>({revision:3,items:[row]})},search}),/REVISION_CONFLICT/);
 });
+
+test('creative context does not propagate a broad exploration record into unrelated axes',()=>{
+ const {compose}=require('../functions/selfModelContext');
+ const records=[{id:'explore',kind:'exploration',data:{question:'broad plan',evidenceRefs:['unrelated']}},{id:'unrelated',kind:'evidence',data:{evidenceKind:'explicit',statement:'unrelated'}},{id:'target',kind:'axis',data:{label:'target'}}];
+ const out=compose(records,[{record:records[0],score:.99},{record:records[2],score:.6}],{purpose:'creative',budgetChars:1500});
+ assert.deepEqual(out.records.map(r=>r.id),['target']);
+});
