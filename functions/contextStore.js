@@ -4358,11 +4358,7 @@ async function controlPlaneOverview(input = {}) {
   const managerEscalations = openWork
     .filter((item) => item.metadata?.escalation?.status === 'reported')
     .sort((a, b) => Date.parse(b.metadata?.escalation?.reportedAt || b.updatedAt || '') - Date.parse(a.metadata?.escalation?.reportedAt || a.updatedAt || ''));
-  const priorityRank = { critical: 0, high: 1, medium: 2, low: 3 };
-  const recommendedNext = agentWork
-    .filter((item) => ['in_progress', 'ready'].includes(item.status))
-    .sort((a, b) => (priorityRank[a.priority] ?? 2) - (priorityRank[b.priority] ?? 2))
-    .slice(0, 20);
+  const recommendedNext = hqDispatcher.selectManualWorkRecommendations(agentWork, nowMs);
 
   const unqueuedNextActions = [];
   for (const space of spaces) {
@@ -4437,7 +4433,7 @@ async function controlPlaneOverview(input = {}) {
       'Call control_plane_overview before starting autonomous work.',
       'If invoked as the HQ unified scheduler, use dueManagerJobs as the only dispatch list and each invocationId for manager_job_start. Do not execute other active Manager Jobs merely because they are present. Load the pinned Method/Job context, then claim/finish each Manager Run; do not invent domain instructions in the scheduler.',
       'For the unified scheduler, also process hqDispatch.dueWorkItems after re-reading control_plane_overview following Manager delegation. Claim Work Items only with actual Worker Method and runtime tools; never claim unrelated Projects, paused Managers or independent Operators.',
-      'Prefer a resumable in_progress item or a ready work item; create one for an unqueued Space next action when appropriate. Backlog means deliberately deferred from near-term execution, so do not move active or ongoing work there merely to stop working on it. Never start a running item owned by another active lease. Linear issues are external candidates: import relevant unlinked issues with linear_issue_import_to_work_item before autonomous execution.',
+      'Prefer a resumable in_progress item or a ready work item; an expired_lease_reconcile_before_claim recommendation requires checking the current canonical result and continuing only unfinished work before claim. Create one for an unqueued Space next action when appropriate. Backlog means deliberately deferred from near-term execution, so do not move active or ongoing work there merely to stop working on it. Never start a running item owned by another active lease. Linear issues are external candidates: import relevant unlinked issues with linear_issue_import_to_work_item before autonomous execution.',
       'Claim exactly one agent work item before execution. Claiming moves it to running; in_progress means the task is ongoing but no agent is actively executing it right now.',
       'Manager Jobs are schedule-agnostic queue managers. External schedulers should call manager_job_start, claim the returned Manager Run with manager_run_claim, load manager_job_get_context, then observe/reconcile/decide/delegate. A Manager Run may create zero or many Work Items and should not perform the underlying worker task itself. Use manager_run_create_work_item and manager_run_reconcile_work_item, then manager_run_finish.',
       'If an item requires a human-only action, explicit user judgment, account approval, physical action, or unavailable credential, call work_item_delegate_to_human instead of leaving it buried in chat or blocking the agent queue.',

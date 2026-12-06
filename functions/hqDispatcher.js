@@ -116,4 +116,25 @@ function selectWorkerDispatch(items, jobs, organizations, limit = 3) {
     }));
 }
 
-module.exports = { inTokyo, dueForJob, buildDispatchPlan, selectWorkerDispatch };
+// Manual advisory only: expired claims must not hide otherwise resumable work.
+// Keep scheduled Manager dispatch and lease/authority checks unchanged.
+function selectManualWorkRecommendations(items, atMs = Date.now(), limit = 20) {
+  const priority = { critical: 0, high: 1, medium: 2, low: 3 };
+  const candidates = [];
+  for (const item of items) {
+    if ((item.executionMode || 'agent') !== 'agent' || item.sourceType === 'system_incident'
+      || item.metadata?.hqRetirement?.transferredOut === true) continue;
+    const leaseMs = millis(item.leaseExpiresAt);
+    if (item.claimedBy && leaseMs > atMs) continue;
+    if (['in_progress', 'ready'].includes(item.status) && !item.claimedBy) {
+      candidates.push(item);
+    } else if (item.status === 'running' && item.sourceType !== 'manager_job'
+      && item.claimedBy && leaseMs > 0 && leaseMs <= atMs) {
+      candidates.push({ ...item, resumeReason: 'expired_lease_reconcile_before_claim' });
+    }
+  }
+  return candidates.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2))
+    .slice(0, Math.min(Math.max(Number(limit) || 20, 1), 20));
+}
+
+module.exports = { inTokyo, dueForJob, buildDispatchPlan, selectWorkerDispatch, selectManualWorkRecommendations };
