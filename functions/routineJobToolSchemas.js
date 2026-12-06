@@ -55,9 +55,10 @@ const TOOLS = [
   },
   {
     name: 'routine_job_runs',
-    description: 'Read recent durable run outcomes and errors, optionally filtered by one routine job.',
+    description: 'Read recent durable run outcomes and errors, optionally filtered by one routine job. includeCoverage also checks the last closed window of each current active job by exact run ID.',
     inputSchema: obj({
       jobId: str('Optional job id',80),
+      includeCoverage: { type: 'boolean', description: 'When no jobId is specified, include bounded active-job slot coverage. Missing records are not proof of artifact failure.' },
       limit: { type: 'integer', minimum: 1, maximum: 100 },
     }),
   },
