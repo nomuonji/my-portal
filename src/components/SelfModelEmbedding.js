@@ -2,7 +2,7 @@ import React,{useMemo,useState} from 'react';
 import {Alert,Box,Button,Card,CardContent,Chip,Stack,Typography} from '@mui/material';
 function decode(s){const raw=atob(s),buf=new ArrayBuffer(raw.length),bytes=new Uint8Array(buf);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const d=new DataView(buf);return Array.from({length:raw.length/4},(_,i)=>d.getFloat32(i*4,true));}
 function dot(a,b){return a.reduce((sum,x,i)=>sum+x*b[i],0);}
-export default function SelfModelEmbedding({value,items,onSync,busy}){
+export default function SelfModelEmbedding({value,items}){
  const [selected,setSelected]=useState(null),[kind,setKind]=useState('all');
  const points=useMemo(()=>{
   if(value?.status!=='ready')return [];
@@ -22,8 +22,8 @@ export default function SelfModelEmbedding({value,items,onSync,busy}){
  const colors={evidence:'#60b6a9',axis:'#7399e6',observation:'#9a8de0',hypothesis:'#e89b81',tension:'#e7bd72',trajectory:'#96b87d',role_model:'#cb88b1',role_aspect:'#c8a0cf',unknown:'#aab2bf',exploration:'#72b9db'};
  const mx=Math.max(.00001,...points.map(x=>Math.abs(x.x))),my=Math.max(.00001,...points.map(x=>Math.abs(x.y)));
  return <Stack spacing={2} sx={{mt:2}}>
- <Card variant="outlined"><CardContent><Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}><Box><Typography variant="h6">世界観 Embedding</Typography><Typography variant="body2" color="text.secondary">EmbeddingGemma 2 · 768次元 · Workers Free</Typography></Box><Button onClick={onSync} disabled={busy} variant="outlined">ベクトルを更新</Button></Stack><Typography variant="body2" sx={{mt:1}}>自己モデルの全種類の記録をCloudflare Workers AI（無料プラン確認済みの場合のみ）で処理し、非公開のTursoへ保存します。検索時にGitHub Actionsは起動しません。</Typography></CardContent></Card>
- {value?.status!=='ready'?<Alert severity="info">{value?.status==='stale'?'自己モデルが更新されました。更新ボタンを押すと最新の思想マップを作成します。':'まだ現在のベクトルがありません。更新ボタンを押してください。'}</Alert>:<>
+ <Card variant="outlined"><CardContent><Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}><Box><Typography variant="h6">世界観 Embedding</Typography><Typography variant="body2" color="text.secondary">EmbeddingGemma 2 · 768次元 · GitHub Actions CPU</Typography></Box><Button href="https://github.com/nomuonji/my-portal/actions/workflows/worldview-embedding-sync.yml" target="_blank" rel="noreferrer" variant="outlined">Actionsで更新</Button></Stack><Typography variant="body2" sx={{mt:1}}>自己モデル全件をGitHub Actions上のローカル推論で生成し、Tursoへ保存します。Cloudflareは検索文のみ、無料プラン確認済みの場合に使用します。</Typography></CardContent></Card>
+ {value?.status!=='ready'?<Alert severity="info">{value?.status==='stale'?'自己モデルが更新されました。Actionsを実行すると最新の思想マップを作成します。':'まだ現在のベクトルがありません。Actionsを実行してください。'}</Alert>:<>
  <Stack direction="row" spacing={1} flexWrap="wrap"><Chip label={'rev '+value.index.sourceRevision}/><Chip label={new Set(points.map(x=>x.recordId)).size+' / '+items.length+' 記録'}/><Chip label={points.length+' 断片'}/><Chip label="非公開"/></Stack>
  <Stack direction="row" gap={.7} flexWrap="wrap"><Chip label="全種別" onClick={()=>setKind('all')} variant={kind==='all'?'filled':'outlined'}/>{Object.entries(labels).map(([k,label])=><Chip key={k} label={label+' '+new Set(points.filter(x=>x.recordKind===k).map(x=>x.recordId)).size} onClick={()=>setKind(k)} variant={kind===k?'filled':'outlined'} sx={{borderColor:colors[k]}}/>)}</Stack>
  <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'1.2fr 1fr'},gap:2}}>
