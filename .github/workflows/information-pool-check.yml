@@ -1,0 +1,31 @@
+name: Information pool check
+on:
+  pull_request:
+    paths:
+      - scripts/information-pool.py
+      - .github/workflows/information-pool-check.yml
+  workflow_dispatch:
+    inputs:
+      live:
+        type: boolean
+        default: false
+        description: Run real public API and GitHub vector search (downloads 1.23 GB)
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy
+      - run: python scripts/information-pool.py self-test
+      - run: python scripts/information-pool.py catalog
+      - if: github.event_name == 'workflow_dispatch' && inputs.live
+        run: |
+          python -m pip install pyarrow huggingface-hub
+          python scripts/information-pool.py hub "product search relevance datasets" -k 3
+          python scripts/information-pool.py github "langchain-ai/langchain" -k 3
