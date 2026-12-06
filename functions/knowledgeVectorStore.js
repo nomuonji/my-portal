@@ -180,4 +180,22 @@ async function search(uid,args,deps={}){
  const results=verified.filter(Boolean).slice(0,limit);
  return {mode:'semantic',builtAt:h.builtAt,indexedCount:h.count,coverage:h.coverage,checkedCandidates:candidates.length,staleOrUnavailable:candidates.length-verified.filter(Boolean).length,results,note:'Discovery only. Snapshot is bounded and can omit new records; live projected content checked for each returned pointer. Similarity is not authority or approval. Read canonical records; retain ordinary lexical routing and condition gates.'};
 }
-module.exports={VERSION,SHARD,entry,memory,attempt,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer};
+// Internal read only: one snapshot for a bounded external candidate batch.
+// Never return vectors, source texts or stale pointers through the research MCP.
+async function researchSnapshot(uid,database=db()){
+ const r=refs(uid,database),h=manifest(await r.active.get());
+ if(!modelOk(h))return {status:'missing'};
+ const docs=await Promise.all(Array.from({length:h.shards},(_,i)=>r.shard(h.generation,i).get()));
+ const rows=[];let total=0;
+ for(let i=0;i<docs.length;i++){
+  const s=manifest(docs[i]);if(s?.generation!==h.generation||s.ordinal!==i||!Array.isArray(s.rows))return {status:'changed'};
+  total+=s.rows.length;
+  for(const x of s.rows)if(['memory','research','attempt'].includes(x.kind)){
+   const {b,norm}=packed(x.vector);
+   rows.push(Array.from(b,(_,j)=>b.readInt8(j)/norm));
+  }
+ }
+ if(total!==h.count)return {status:'incomplete'};
+ return {status:'ready',rows,canaries:h.canaries,builtAt:h.builtAt,indexedCount:rows.length,coverage:h.coverage};
+}
+module.exports={VERSION,SHARD,entry,memory,attempt,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer,researchSnapshot};

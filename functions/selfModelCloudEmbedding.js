@@ -28,13 +28,14 @@ async function embed(texts,role,{read=env,fetcher=fetch}={}){
  return ordered.map(r=>normalize(r.embedding));
 }
 // Public query canaries detect incompatible model revisions. No owner documents are sent to Cloudflare.
-async function compatibleQuery(query,index,deps={}){
- const vectors=await embed([...helper.CANARIES,query],'query',deps);
+async function compatibleQueries(queries,index,deps={}){
+ const vectors=await embed([...helper.CANARIES,...queries],'query',deps);
  const reference=index.canaries;
  if(!Array.isArray(reference)||reference.length!==helper.CANARIES.length)err('SELF_MODEL_EMBEDDING_COMPATIBILITY_REQUIRED',409);
  if(reference.some((v,i)=>dot(helper.decode(v),vectors[i])<0.99))err('SELF_MODEL_EMBEDDING_INCOMPATIBLE',409);
- return vectors[vectors.length-1];
+ return vectors.slice(helper.CANARIES.length);
 }
+async function compatibleQuery(query,index,deps={}){return (await compatibleQueries([query],index,deps))[0];}
 function tokens(s){const t=s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');const c=Array.from(t);return new Set(c.length<2?c:c.slice(1).map((x,i)=>c[i]+x));}
 function lexical(q,s){const a=tokens(q),b=tokens(s);return [...a].filter(x=>b.has(x)).length/Math.max(1,a.size);}
 async function search(uid,args={},deps={}){
@@ -65,4 +66,4 @@ async function search(uid,args={},deps={}){
  for(const x of matches){const d=x.record.data;for(const id of [...(d.evidence||[]),...(d.evidenceRefs||[]),...(d.counterEvidenceRefs||[]),...(d.axes||[]),...(d.questionRefs||[]),...(d.aspectLinks||[]),d.axisId,d.roleModelId,d.supersedes].filter(Boolean)){if(byId.has(id)&&!matches.some(m=>m.record.id===id)&&related.size<20)related.set(id,byId.get(id));}}
  return {mode,reason,sourceRevision:source.revision,matches,related:[...related.values()],note:'Similarity is not agreement or owner endorsement. Hypotheses and open questions remain distinct.'};
 }
-module.exports={config,embed,normalize,encode,compatibleQuery,search,lexical};
+module.exports={config,embed,normalize,encode,compatibleQuery,compatibleQueries,search,lexical};

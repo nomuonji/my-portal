@@ -6,6 +6,8 @@ import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
 import * as selfModelContextImport from "../../functions/selfModelContext.js";
+import * as researchVectorDiscoveryImport from "../../functions/researchVectorDiscovery.js";
+const researchVectorDiscovery:any=(researchVectorDiscoveryImport as any).default??researchVectorDiscoveryImport;
 const selfModelContext:any = (selfModelContextImport as any).default ?? selfModelContextImport;
 const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
 import * as selfModelToolsImport from "../../functions/selfModelToolSchemas.js";
@@ -1170,6 +1172,7 @@ async function handleRpc(message: any, auth: any) {
           if(name==="self_model_get")value=await selfModel.get(uid,args);
           else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
           else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_research_discovery")value=await researchVectorDiscovery.discover(uid,args);
           else if(name==="self_model_creative_references")value=await selfModelContext.creativeReferences(uid,args);
           else if(name==="self_model_context")value=await selfModelContext.context(uid,args);
           else if(name==="self_model_search")value=await selfModelCloud.search(uid,args);
