@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
+from urllib.error import URLError
 
 SOURCES = {
     "github": {
@@ -33,6 +34,10 @@ SOURCES = {
     },
 }
 HUB_API = "https://davanstrien-hub-search-api.hf.space"
+HUB_CORPUS = "davanstrien/search-v3-embeddings"
+HUB_REV = "69d0e8d05917a3fbcc12315c2835b8ed3ae6f9ab"
+HUB_MODEL = "Qwen/Qwen3-Embedding-0.6B"
+HUB_MODEL_REV = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
 E5_MODEL = "intfloat/multilingual-e5-small"
 E5_REV = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 
@@ -148,6 +153,46 @@ def hub_search(query, kind, k):
             "results": parse_hub_response(payload)[:k]}
 
 
+def hub_local_search(query, kind, k, offline):
+    """Fallback to pinned original corpus, latest row per ID, no private mirror."""
+    from huggingface_hub import snapshot_download
+    from sentence_transformers import SentenceTransformer
+    import duckdb
+    root = snapshot_download(repo_id=HUB_CORPUS, repo_type="dataset",
+                             revision=HUB_REV, allow_patterns=[kind + "/part-*.parquet"],
+                             token=False, local_files_only=offline)
+    paths = sorted(str(p) for p in (Path(root) / kind).glob("part-*.parquet"))
+    # The pinned snapshot has four base shards and 28 daily deltas for each kind.
+    if len(paths) != 32:
+        raise ValueError(f"incomplete pinned Hub corpus: {len(paths)}/32 shards")
+    model = SentenceTransformer(HUB_MODEL, revision=HUB_MODEL_REV,
+                                device="cpu", local_files_only=offline)
+    prompt = ("Instruct: Given a search query, retrieve relevant model and dataset summaries that match the query. "
+              + "\nQuery:" + query if kind == "datasets" else "search_query: " + query)
+    q = model.encode(prompt, prompt_name="query", normalize_embeddings=False)
+    con = duckdb.connect()
+    try:
+        reader = con.execute("""
+          SELECT id, embedding, summary, last_modified, license FROM (
+            SELECT id, embedding, summary, last_modified, license, low_confidence
+            FROM read_parquet(?, union_by_name=true)
+            QUALIFY row_number() OVER (PARTITION BY id ORDER BY last_modified DESC NULLS LAST) = 1
+          ) WHERE embedding IS NOT NULL AND low_confidence = false
+        """, [paths]).fetch_record_batch(2048)
+        def batches():
+            for batch in reader:
+                yield [(r["id"], r["embedding"],
+                        {m: r[m] for m in ("summary", "last_modified", "license")})
+                       for r in batch.to_pylist() if r["id"] is not None]
+        out = rank_batches(batches(), q, 1024, k)
+    finally:
+        con.close()
+    out.update({"source": HUB_CORPUS, "revision": HUB_REV,
+                "space": "qwen3-embedding-0.6b-1024", "route": "local_cache",
+                "meaning": "machine-generated summaries; verify original cards and reuse rights"})
+    return out
+
+
 def self_test():
     # Wrong dimensions, zero/NaN, negative similarity, seed exclusion,
     # cross-batch global top-k, magnitude invariance and API schema rejection.
@@ -179,6 +224,7 @@ def main():
     parser.add_argument("query", nargs="*")
     parser.add_argument("-k", type=int, default=10)
     parser.add_argument("--kind", choices=["datasets", "models"], default="datasets")
+    parser.add_argument("--local", action="store_true", help="skip remote API and query pinned local Hub corpus")
     parser.add_argument("--offline", action="store_true", help="reuse cached upstream files; no downloads")
     args = parser.parse_args()
     if not 1 <= args.k <= 100:
@@ -189,13 +235,22 @@ def main():
     if args.source == "catalog":
         output = {"sources": SOURCES, "hub_api": HUB_API,
                   "private_storage": "nomuonji/information-pool",
+                  "hub_fallback": {"repo": HUB_CORPUS, "revision": HUB_REV, "model": HUB_MODEL, "mode": "pinned local cache"},
                   "policy": "direct API first; cache pinned upstream files only if needed; private storage for unique derived assets"}
     elif not args.query:
         parser.error("query required")
     elif args.source == "hub":
-        if args.offline:
-            parser.error("hub requires network")
-        output = hub_search(" ".join(args.query), args.kind, args.k)
+        if args.offline or args.local:
+            output = hub_local_search(" ".join(args.query), args.kind, args.k, args.offline)
+        else:
+            try:
+                output = hub_search(" ".join(args.query), args.kind, args.k)
+                if not output["results"]:
+                    raise ValueError("external search returned no results")
+                output["route"] = "public_api"
+            except (URLError, TimeoutError, OSError, ValueError) as exc:
+                output = hub_local_search(" ".join(args.query), args.kind, args.k, False)
+                output["api_failure"] = str(exc)
     else:
         s = SOURCES[args.source]
         path = resolve_path(s, args.offline)
