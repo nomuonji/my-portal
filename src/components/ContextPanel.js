@@ -31,6 +31,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const [saving,setSaving]=useState(false);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
+ const [conditionChangeReason,setConditionChangeReason]=useState('');
  const [eventKind,setEventKind]=useState('correction');
  const [eventSummary,setEventSummary]=useState('');
  const [eventDetail,setEventDetail]=useState('');
@@ -43,7 +44,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
   &&(domainFilter==='all'||c.domains?.includes(domainFilter))
   &&(!query||JSON.stringify(c).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const open = async c=>{
-   setError('');setEditing(false);setEventSummary('');setEventDetail('');setHistory([]);
+   setError('');setEditing(false);setConditionChangeReason('');setEventSummary('');setEventDetail('');setHistory([]);
    setLoading(true);
    try {
     const item=await api(`?resource=context&id=${encodeURIComponent(c.id)}`);
@@ -54,7 +55,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const create = ()=>{
    setDetail({id:null,revision:0,title:'新しいContext',projectIds:[],domains:[]});
    setDraft({...makeDraft(),title:'新しいContext'});
-   setHistory([]);setEditing(true);setError('');
+   setHistory([]);setEditing(true);setError('');setConditionChangeReason('');
  };
  const save = async ()=>{
    const body=encode(draft);
@@ -64,10 +65,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
    setSaving(true);setError('');
    try{
     const result=await api('',{method:'POST',body:JSON.stringify({
-      action:'context_save',id:detail.id||undefined,context:body,expectedRevision:detail.revision||0,confirm:true
+      action:'context_save',id:detail.id||undefined,context:body,conditionChangeReason,expectedRevision:detail.revision||0,confirm:true
     })});
     setDetail(result.context);setDraft(decode(result.context));setHistory(result.history||[]);
-    setEditing(false);await afterSave();
+    setEditing(false);setConditionChangeReason('');await afterSave();
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
  };
@@ -168,6 +169,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
           ].map(([k,label,rows])=><TextField key={k} label={label} value={draft[k]||''}
              multiline={rows>1} minRows={rows>1?rows:undefined} size="small"
              disabled={detail?.improvement?.mode==='active'&&['currentState','nextActions'].includes(k)} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))} fullWidth/> )}
+          {detail?.conditionSet&&draft.decisions!==detail.decisions&&<TextField label="既存条件の変更・撤回理由（該当時必須）" value={conditionChangeReason} onChange={e=>setConditionChangeReason(e.target.value)} fullWidth multiline/>}
           <Typography variant="subtitle2">関連Project</Typography>
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.6}>
             {projects.map(p=><Chip key={p.id} clickable onClick={()=>toggleProject(p.id)}
