@@ -4,6 +4,7 @@
  */
 const { getDocumentDb, FieldValue } = require('./documentDb');
 const crypto = require('node:crypto');
+const {projectConditions,checkConditions}=require('./contextConditions');
 const {LEGACY:SELF_MODEL_CONTEXT,publicContext}=require('./selfModelSchema');
 const db = () => getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID || '(default)');
 const CONTEXTS = 'contexts';
@@ -159,7 +160,9 @@ async function get(input={}) {
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
  const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
- return {context:serialize(snap),...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
+ const context=serialize(snap);
+ const conditionSet=projectConditions(context);
+ return {context:{...context,...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {
@@ -168,6 +171,9 @@ async function save(input={}) {
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
  if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
  const data=clean(input.context||{});
+ const conditionSet=projectConditions({...data,id});
+ if(conditionSet?.status==='invalid')throw Error('Invalid current condition list: '+JSON.stringify(conditionSet.issues));
+ if(conditionSet&&String(input.context?.decisions||'').trim().length>6500)throw Error('Condition list exceeds decisions limit');
  const expected=Number(input.expectedRevision ?? 0);
  if(!Number.isInteger(expected)||expected<0)throw new Error('Expected revision must be a nonnegative integer');
  const ref=id?db().collection(CONTEXTS).doc(id):db().collection(CONTEXTS).doc();
@@ -225,4 +231,9 @@ async function remove(input={}) {
  await ref.delete();
  return {id,title:current.title,deletedEvents:events.docs.length,deleted:true,legacySourcesPreserved:true};
 }
-module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints};
+async function checkCurrentConditions(input={}){
+ const {context}=await get({id:input.id,includeHistory:false});
+ if(context.status!=='active')return {status:'unavailable',reason:'context_not_active',items:[]};
+ return checkConditions(context.conditionSet,input);
+}
+module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints,checkCurrentConditions};
