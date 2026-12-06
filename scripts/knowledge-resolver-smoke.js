@@ -322,18 +322,22 @@ test('portfolio outcome requests recover priorities and actual work before propo
   assert.equal(r[0].read.args.id,'agent-agenda',q);
   assert.equal(r[1].read.tool,'control_plane_overview',q);
   assert.ok(r.some(x=>x.read.args.id==='W1Ezf9gmcFe7nwYePmd0'),q);
-  assert.ok(r.length<=4,q);
+  assert.equal(r[2].read.tool,'routine_job_runs',q);
+  assert.deepEqual(r[2].read.args,{limit:12},q);
+  assert.ok(r.length<=5,q);
  }
  const audit=decisionReads('全体最適うまくいってる？');
  assert.ok(audit.some(x=>x.read.tool==='control_plane_overview'));
+ assert.ok(audit.some(x=>x.read.tool==='routine_job_runs'));
  assert.ok(!readIds(audit).includes('autonomous-capability-development'));
  const item={id:'portfolio',title:'全体最適を改善して',status:'running',revision:1};
  const r=await withClaimAdvice(item,async()=>{throw Error('portfolio alone does not require taste reads')});
  assert.equal(r.status,'running');assert.equal(r.revision,1);
  assert.ok(r.executionKnowledge.decisionReads.some(x=>x.read.tool==='control_plane_overview'));
+ assert.ok(r.executionKnowledge.decisionReads.some(x=>x.read.tool==='routine_job_runs'));
  assert.equal(r.executionKnowledge.coverage,undefined);
  for(const q of ['配列の最適化','システム全体のAPI接続エラーを改善','今日の天気']){
-  assert.ok(!decisionReads(q).some(x=>x.read.tool==='control_plane_overview'),q);
+  assert.ok(!decisionReads(q).some(x=>['control_plane_overview','routine_job_runs'].includes(x.read.tool)),q);
  }
 });
 test('commercial outcome and explicit edge alchemy recover the existing execution path, not just research',()=>{
