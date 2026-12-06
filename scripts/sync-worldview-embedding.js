@@ -13,6 +13,10 @@ async function main(){
  app=initializeApp({credential:cert(service),projectId:service.project_id});
  initializeFirestore(app,{preferRest:true});
  const uid=await store.owner(getAuth(app));
+ stage='probe-private-model';
+ const probe=await store.get(uid,{kind:'evidence',limit:1});
+ if(!probe.initialized)throw Error('SELF_MODEL_NOT_INITIALIZED');
+ if(!probe.items.length)throw Error('SELF_MODEL_NO_EVIDENCE');
  stage='read-private-evidence';
  const input=await store.embeddingInput(uid);
  stage='embedding';
@@ -32,4 +36,16 @@ async function main(){
  if(read.status!=='ready'||read.index.sourceRevision!==receipt.sourceRevision||read.index.rows.length!==receipt.count)throw Error('READBACK_MISMATCH');
  console.log('SELF_MODEL_EMBEDDING_VERIFIED revision='+receipt.sourceRevision+' chunks='+receipt.count+' dimension='+receipt.dimension);
 }
-main().catch(()=>{console.error('SELF_MODEL_EMBEDDING_FAILED stage='+stage);process.exitCode=1;}).finally(async()=>{if(app)await deleteApp(app).catch(()=>{});});
+// Never emit raw exception messages, URLs, stack traces or credentials in public CI.
+function safeFailure(err){
+ const known=new Set(['TRUSTED_RUNNER_REQUIRED','SELF_MODEL_NOT_INITIALIZED','SELF_MODEL_NO_EVIDENCE','SELF_MODEL_CAPACITY','SELF_MODEL_EMBEDDING_CAPACITY','SELF_MODEL_FORBIDDEN','SELF_MODEL_REVISION_CONFLICT','SELF_MODEL_EMBEDDING_INVALID','EMBEDDING_PROCESS_FAILED','READBACK_MISMATCH']);
+ const codes=new Set(['SQLITE_BUSY','SQLITE_LOCKED','SQLITE_ERROR','SQLITE_READONLY','SQLITE_AUTH','SQLITE_CONSTRAINT','SQLITE_IOERR','SQLITE_CANTOPEN','SQLITE_MISUSE','SQLITE_PROTOCOL','ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','MODULE_NOT_FOUND','ERR_REQUIRE_ESM','ERR_INVALID_ARG_TYPE','ERR_INVALID_URL','UNAUTHENTICATED','PERMISSION_DENIED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']);
+ const raw=err?.code??err?.cause?.code;
+ if(known.has(err?.message))return err.message;
+ if(codes.has(raw))return raw;
+ if(Number.isInteger(raw)&&raw>=0&&raw<=16)return 'GRPC_'+raw;
+ if([400,401,403,404,409,429,500,502,503,504].includes(err?.status))return 'HTTP_'+err.status;
+ if(err instanceof TypeError)return 'TYPE_ERROR';
+ return 'UNCLASSIFIED';
+}
+main().catch(err=>{const backend=process.env.PORTAL_DB_BACKEND==='turso'?'turso':process.env.PORTAL_DB_BACKEND==='firestore'?'firestore':'default';console.error('SELF_MODEL_EMBEDDING_FAILED stage='+stage+' backend='+backend+' code='+safeFailure(err));process.exitCode=1;}).finally(async()=>{if(app)await deleteApp(app).catch(()=>{});});
