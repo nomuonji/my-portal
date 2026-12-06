@@ -109,7 +109,7 @@ async function removeRecords(uid,input={}){
   const revision=expectedRevision+1,now=stamp();
   for(const id of ids)tx.delete(recordRef(r,id));
   tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'remove',actor:'owner-ui',reason,requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,before,after:[],createdAt:now});
-  tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now});
+  tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now,embeddingIndex:null});
   return {revision,recordCount:remain.length,historyRetained:true};
  });
 }
@@ -190,4 +190,34 @@ async function initializeVerified(uid){
  }catch(e){const msg=String(e?.message||'');const code=/^SELF_MODEL_[A-Z_]+$/.test(msg)?msg:/^[A-Za-z0-9_/-]{1,80}$/.test(String(e?.code||''))?String(e.code):'SELF_MODEL_UNCLASSIFIED';throw Object.assign(Error(code),{stage,status:Number(e?.status)||500});}
 }
 
-module.exports={owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
+
+// Private derivative only. No new data collection; erase of the model also erases this index.
+// The runner receives only owner evidence, never event/legacy history or profile data.
+async function embeddingInput(uid){
+ const r=refs(uid),helper=require('./selfModelEmbedding');
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const records=(await allRecords(tx,r,uid)).filter(x=>x.kind==='evidence'&&helper.KINDS.has(x.data.evidenceKind)).map(x=>({id:x.id,kind:x.kind,data:{evidenceKind:x.data.evidenceKind,statement:x.data.statement,verbatim:x.data.verbatim===true}}));
+  if(!helper.chunks(records).length||helper.chunks(records).length>150)err('SELF_MODEL_EMBEDDING_CAPACITY',409);
+  return {source:{revision:m.data().revision,records},prior:helper.prior(m.data().embeddingIndex)};
+ });
+}
+async function saveEmbeddingIndex(uid,index){
+ const r=refs(uid),helper=require('./selfModelEmbedding');
+ return r.database.runTransaction(async tx=>{
+  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  if(index?.sourceRevision!==m.data().revision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const validated=helper.validate(index,await allRecords(tx,r,uid),m.data().revision);
+  tx.update(r.model,{embeddingIndex:validated});
+  return {sourceRevision:validated.sourceRevision,count:validated.rows.length,dimension:validated.embedding.dimension};
+ });
+}
+async function getEmbeddingIndex(uid){
+ const r=refs(uid);
+ const m=await r.model.get();if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+ const index=m.data().embeddingIndex;
+ if(!index||index.sourceRevision!==m.data().revision)return {status:index?'stale':'missing',sourceRevision:m.data().revision};
+ return {status:'ready',index};
+}
+
+module.exports={embeddingInput,saveEmbeddingIndex,getEmbeddingIndex,owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
