@@ -21,7 +21,7 @@ test('quantized similarity, normalization, malformed vectors and projection sepa
  assert.ok(a.text.includes('原文'));assert.equal(k.memory({id:'a',title:'x',status:'rejected'}),null);
  assert.equal(k.attempt({id:'a',kind:'dojo_run_ref',status:'finished',result:'x',outcome:'effective'},'c'),null);
  const b=k.attempt({id:'a',status:'finished',action:'操作',result:'結果',outcome:'ineffective'},'c');
- assert.equal(k.pointer(b).args.attemptId,'a');
+ assert.deepEqual(k.pointer(b),{tool:'improvement_attempt_list',args:{contextId:'c',attemptId:'a'}});
  assert.equal(k.catalogEntries({contexts:[{id:'life-direction-model',title:'secret',status:'active'},{id:'dot-chige-secretary',title:'secret',status:'active'}]}).length,0);
 });
 test('staged generations publish atomically and search returns only live verified pointers',async()=>{

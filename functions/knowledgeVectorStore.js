@@ -131,7 +131,7 @@ async function finalize(uid,input,database=db()){
 function pointer(x){
  switch(x.kind){
  case 'memory':return {tool:'agent_memory_get',args:{id:x.id}};
- case 'attempt':return {tool:'improvement_attempts',args:{contextId:x.contextId,attemptId:x.attemptId}};
+ case 'attempt':return {tool:'improvement_attempt_list',args:{contextId:x.contextId,attemptId:x.attemptId}};
  case 'skill':return {tool:'chat_skill_get',args:{id:x.id}};
  case 'pack':return {tool:'skill_pack_get',args:{id:x.id,resolve:true,manifestOnly:true}};
  case 'context':return {tool:'context_get',args:{id:x.id,includeHistory:false}};
@@ -175,7 +175,7 @@ async function search(uid,args,deps={}){
  if(count!==h.count)return {mode:'unavailable',reason:'INDEX_INCOMPLETE',results:[]};
  let currentCatalog;
  const readCatalog=()=>currentCatalog??=(async()=>{const data=await catalog(),projected=resolver.project(data),entries=catalogEntries(data),titles=new Map(projected.map(x=>[x.kind+':'+x.id,x]));return new Map(entries.map(e=>[e.key,{entry:e,title:titles.get(e.key)?.title,authority:titles.get(e.key)?.authority}]));})();
- const candidates=scores.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key)).slice(0,Math.min(24,limit*3));
+ const candidates=scores.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key)).slice(0,Math.min(16,limit*2));
  const verified=await Promise.all(candidates.map(async x=>{try{const live=await (deps.hydrate||hydrate)(x,database,readCatalog);return live?{kind:x.kind,id:x.id,...live,score:x.score,read:pointer(x)}:null;}catch{return null;}}));
  const results=verified.filter(Boolean).slice(0,limit);
  return {mode:'semantic',builtAt:h.builtAt,indexedCount:h.count,coverage:h.coverage,checkedCandidates:candidates.length,staleOrUnavailable:candidates.length-verified.filter(Boolean).length,results,note:'Discovery only. Snapshot is bounded and can omit new records; live projected content checked for each returned pointer. Similarity is not authority or approval. Read canonical records; retain ordinary lexical routing and condition gates.'};
