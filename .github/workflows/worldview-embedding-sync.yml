@@ -44,6 +44,7 @@ jobs:
           python -m pip check
           python -m unittest discover -s scripts -p test_worldview_embedding.py
           npm run test:self-model
+          node --test scripts/test-worldview-transport.js
       - name: Verify current trusted main
         run: |
           set -euo pipefail
