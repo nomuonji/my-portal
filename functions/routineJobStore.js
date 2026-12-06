@@ -230,6 +230,54 @@ async function finish(input = {}) {
     return { run: { ...run, ...patch }, changed: true };
   });
 }
+// Portfolio reads compare the last closed window of each CURRENT active job,
+ // not only the newest global rows (which can be dominated by a frequent job).
+ // A missing claim is not a failed artifact, and a changed configuration is
+ // not evidence that the previous slot was expected.
+function latestClosedSlot(job, nowMs) {
+  if (job.status !== 'active') return null;
+  const today = jst(nowMs).day;
+  const midnight = Date.parse(today+'T00:00:00+09:00');
+  const slots = (job.slots || []).filter(slot=>RUNNER_SLOTS.includes(slot));
+  const candidates = [midnight-86400000,midnight].flatMap(day=>slots.map(slot=>{
+    const [h,m]=slot.split(':').map(Number);
+    const start=day+(h*60+m)*60000;
+    const date=jst(start).day;
+    return {start,slotKey:date+'@'+slot,runId:job.id+'--'+date.replace(/-/g,'')+'--'+slot.replace(':','')};
+  })).filter(slot=>slot.start+MAX_WINDOW_MINUTES*60000<=nowMs).sort((a,b)=>b.start-a.start);
+  const slot=candidates[0];
+  if(!slot) return null;
+  const changedAt=Date.parse(job.updatedAt||job.createdAt||'');
+  const configuration= !Number.isFinite(changedAt) ? 'unknown' :
+    changedAt>slot.start-EARLY_WAKE_GRACE_MINUTES*60000 ? 'changed_since_window_start':'current_at_window_start';
+  return {slotKey:slot.slotKey,runId:slot.runId,configuration};
+}
+function slotOutcome(slot, run, nowMs) {
+  if(!run) return {...slot,recordStatus:slot.configuration==='current_at_window_start'?'not_recorded':'not_recorded_configuration_uncertain'};
+  return {...slot,recordStatus:run.status,jobRevision:run.jobRevision??null,
+    startedAt:run.startedAt??null,finishedAt:run.finishedAt??null,
+    stalled:isStalledRun(run,nowMs),
+    resultSummary:run.resultSummary??null,
+    resultUnverified:run.result?.reconciledAfterStall===true||run.status==='running'};
+}
+async function activeJobCoverage(nowMs) {
+  const database=db();
+  const active=await database.collection(JOBS).where('status','==','active').limit(100).get();
+  const jobs=active.docs.map(doc=>({id:doc.id,...doc.data()}));
+  const items=await Promise.all(jobs.map(async job=>{
+    const base={jobId:job.id,revision:job.revision??null,slots:job.slots};
+    const slot=latestClosedSlot(job,nowMs);
+    if(!slot) return {...base,recordStatus:'no_closed_slot'};
+    try {
+      const snap=await database.collection(RUNS).doc(slot.runId).get();
+      return {...base,...slotOutcome(slot,snap.exists?snap.data():null,nowMs)};
+    } catch {
+      return {...base,...slot,recordStatus:'read_unavailable'};
+    }
+  }));
+  return {basis:'last closed window of current active configuration; absence is not artifact failure',
+    generatedAt:new Date(nowMs).toISOString(),complete:jobs.length<100,items};
+}
 async function runs(input = {}) {
   const limit = Math.max(1, Math.min(100, Number(input.limit) || 30));
   // A dashboard request for 30 rows must not read 300 Firestore documents.
@@ -239,7 +287,12 @@ async function runs(input = {}) {
     .filter((run) => !input.jobId || run.jobId === input.jobId)
     .sort((a,b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, limit)
     .map(run=>({...run,stalled:run.status==='running' && Date.now()-Date.parse(run.startedAt)>3*60*60*1000}));
-  return { items, readLimit:scanLimit };
+  const response={ items, readLimit:scanLimit };
+  if(input.includeCoverage===true && !input.jobId){
+    try { response.coverage=await activeJobCoverage(Date.now()); }
+    catch { response.coverage={complete:false,status:'unavailable',items:[]}; }
+  }
+  return response;
 }
 async function remove(input = {}) {
   if (input.confirm !== true) throw new Error('Explicit confirmation required');
@@ -261,4 +314,4 @@ async function remove(input = {}) {
   await ref.delete();
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
-module.exports = { list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst };
+module.exports = { list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };

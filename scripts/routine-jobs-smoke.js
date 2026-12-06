@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS}
+const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS,latestClosedSlot,slotOutcome}
  =require('../functions/routineJobStore');
 
 test('abandoned claims are identified without treating their artifacts as proven failed',()=>{
@@ -81,4 +81,25 @@ test('different JST dates produce distinct idempotent run ids',()=>{
  assert.equal(first.slotKey,'2026-10-17@04:30');
  assert.equal(second.slotKey,'2026-10-18@04:30');
  assert.notEqual(first.runId,second.runId);
+});
+test('portfolio coverage checks every active job by closed slot rather than recent frequent-job rows',()=>{
+ const now=Date.parse('2026-12-06T10:40:00Z');
+ const make=(id,slots)=>({id,status:'active',slots,updatedAt:'2026-12-01T00:00:00Z'});
+ const writer=latestClosedSlot(make('writer',['04:30','10:30','14:30','20:30']),now);
+ const research=latestClosedSlot(make('research',['16:30']),now);
+ assert.equal(writer.runId,'writer--20261206--1430');
+ assert.equal(research.runId,'research--20261206--1630');
+ assert.equal(slotOutcome(research,null,now).recordStatus,'not_recorded');
+ assert.equal(slotOutcome(writer,{status:'running',startedAt:'2026-12-06T05:34:00Z'},now).stalled,true);
+ assert.equal(slotOutcome(writer,{status:'failed',result:{reconciledAfterStall:true}},now).resultUnverified,true);
+ assert.equal(latestClosedSlot({...make('paused',['16:30']),status:'paused'},now),null);
+});
+test('coverage distinguishes open windows, recent config changes and absent historical claims',()=>{
+ const job={id:'research',status:'active',slots:['16:30'],updatedAt:'2026-12-01T00:00:00Z'};
+ assert.equal(latestClosedSlot(job,Date.parse('2026-12-06T09:29:00Z')).slotKey,'2026-12-05@16:30');
+ assert.equal(latestClosedSlot(job,Date.parse('2026-12-06T09:30:00Z')).slotKey,'2026-12-06@16:30');
+ const changed=latestClosedSlot({...job,updatedAt:'2026-12-06T08:00:00Z'},Date.parse('2026-12-06T10:40:00Z'));
+ assert.equal(slotOutcome(changed,null,0).recordStatus,'not_recorded_configuration_uncertain');
+ const unknown=latestClosedSlot({...job,updatedAt:undefined},Date.parse('2026-12-06T10:40:00Z'));
+ assert.equal(slotOutcome(unknown,null,0).recordStatus,'not_recorded_configuration_uncertain');
 });
