@@ -133,6 +133,7 @@ def benchmark(payload, models, include_graph=False):
         for j in range(i,n):
             lexical[i,j]=lexical[j,i]=sum(v*g[j].get(k,0) for k,v in g[i].items())
     lengths=np.log1p([len(t) for t in texts])
+    representations={"style_features":v.copy()}
     sims={"length":np.exp(-abs(lengths[:,None]-lengths[None,:])),"lexical":lexical,"style_features":sv,"features_lexical":(sv+lexical)/2}
     for name,model in models.items():
         kwargs={"normalize_embeddings":True,"convert_to_numpy":True,"batch_size":8,"show_progress_bar":False}
@@ -141,12 +142,15 @@ def benchmark(payload, models, include_graph=False):
         if v.ndim!=2 or v.shape[0]!=n or not np.isfinite(v).all() or not np.allclose(np.linalg.norm(v,axis=1),1,atol=.002):
             raise ValueError("MODEL_VECTOR")
         sims[name]=v@v.T
+        representations[name]=v
     if "mstyle" in sims and "semantic" in sims: sims["mstyle_semantic"]=(sims["mstyle"]+sims["semantic"])/2
     cut=int(n*.7); all_ids=list(range(n))
     splits={"leave_group_out":(all_ids,all_ids),"id_order_holdout":(all_ids[:cut],all_ids[cut:])}
     results={key:{name:measures(rows,score_matrix(rows,sim,train,test)) for name,sim in sims.items()} for key,(train,test) in splits.items()}
     result={"schemaVersion":1,"revision":payload["revision"],"ratedCount":payload["ratedCount"],"binaryEligible":len(payload["rows"]),"duplicatesExcluded":len(payload["rows"])-dedup_count,"overlengthExcluded":dedup_count-n,"n":n,"positive":sum(r["verdict"]=="pass" for r in rows),"groups":len({r["runId"] for r in rows if r["runId"]}),"missingGroup":sum(not r["runId"] for r in rows),"idOrderTrain":cut,"idOrderTest":n-cut,"models":MODELS,"results":results}
 
+    from creative_direction import evaluate
+    result["directions"]=evaluate(rows,representations,allowed,measures)
     if include_graph:
         result["styleGraph"]=style_graph(rows,sims["mstyle"],payload,len(payload["rows"])-dedup_count,dedup_count-n)
     return result

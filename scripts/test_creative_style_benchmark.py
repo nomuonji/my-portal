@@ -33,3 +33,36 @@ class TestStyleGraph(unittest.TestCase):
         graph=style_graph(rows,np.eye(4),dict(revision=1,rows=rows),0,0)
         ids={x["id"] for x in graph["nodes"][0]["neighbors"]}
         self.assertEqual(ids,{"T-3","T-4"})
+
+class TestDirection(unittest.TestCase):
+    def test_transitive_group_split_and_train_only(self):
+        from creative_direction import components,fit,evaluate
+        rows=[row(i,i%2==0) for i in range(8)]
+        rows[0]["sourceIds"]=["a"];rows[1]["sourceIds"]=["a","b"];rows[2]["sourceIds"]=["b"]
+        rows[3]["runId"]=rows[4]["runId"]
+        rows[5]["runId"]=rows[6]["runId"]
+        groups=components(rows,allowed)
+        self.assertIn([0,1,2],groups)
+        vectors=np.array([[1,0] if r["verdict"]=="pass" else [-1,0] for r in rows],dtype=float)
+        trained,num=fit(rows,vectors,[3,4,5,6,7],groups,allowed)
+        self.assertGreater(num,0)
+        altered=vectors.copy();altered[:3]=999
+        again,_=fit(rows,altered,[3,4,5,6,7],groups,allowed)
+        for k in trained:
+            np.testing.assert_allclose(trained[k][0],again[k][0])
+        report=evaluate(rows,{"test":vectors},allowed,measures)
+        self.assertEqual(report["purgedTrain"],0)
+        self.assertGreater(report["results"]["test"]["leave_component_out"]["paired"]["auc"],.9)
+    def test_cross_boundary_component_purged(self):
+        from creative_direction import evaluate
+        rows=[row(i,i%2==0) for i in range(10)]
+        rows[0]["sourceIds"]=["a"];rows[9]["sourceIds"]=["a"]
+        v=np.array([[1,0] if r["verdict"]=="pass" else [-1,0] for r in rows],dtype=float)
+        report=evaluate(rows,{"test":v},allowed,measures)
+        self.assertEqual(report["purgedTrain"],1)
+        self.assertEqual(report["holdoutTrain"],6)
+    def test_target_moves_along_direction(self):
+        from creative_direction import exploration_target
+        t=exploration_target(np.array([0.,1.]),np.array([1.,0.]),.2)
+        self.assertGreater(t[0],0)
+        self.assertAlmostEqual(np.linalg.norm(t),1)
