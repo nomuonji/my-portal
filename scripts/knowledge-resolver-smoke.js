@@ -356,3 +356,30 @@ test('commercial outcome and explicit edge alchemy recover the existing executio
   assert.ok(!decisionReads(q).some(x=>x.read.args.id==='alchemy-execution'),q);
  }
 });
+
+
+const {projectConditions,checkConditions}=require('../functions/contextConditions');
+const ownerConditions={id:'alchemy-system',title:'錬金システム',status:'active',revision:50,decisions:'旧決定: 一般的な事業\n## 条件一覧｜エッジ錬金\n- AL-01｜必須｜固有エッジ\n- AL-02｜必須｜複利的成長\n- AL-03｜必須｜初期実行の容易さ\n- AL-04｜禁止（探索手順）｜市場固定\n- AL-05｜チェック（既存必須ゲートへの参照）｜商流\n- AL-06｜希望｜低コスト\n## 履歴\n- OLD-01｜必須｜撤回済み'};
+test('only explicit current condition list is projected; duplicate and malformed rows are invalid',()=>{
+ const set=projectConditions(ownerConditions);assert.equal(set.status,'ready');assert.equal(set.items.length,6);assert.equal(set.items[3].kind,'prohibited');assert.equal(set.items[4].kind,'check');assert.equal(set.items[5].kind,'preferred');
+ assert.equal(projectConditions({...ownerConditions,decisions:'旧条件だけ'}),null);
+ assert.equal(projectConditions({...ownerConditions,decisions:'## 条件一覧\n- AL-01｜必須｜A\n- AL-01｜希望｜B'}).status,'invalid');
+ assert.equal(projectConditions({...ownerConditions,decisions:'## 条件一覧\n- 壊れた項目'}).status,'invalid');
+});
+test('condition check rejects absent, failed, stale and unevidenced hard checks without forcing preferences',()=>{
+ const set=projectConditions(ownerConditions),all=set.items.filter(x=>x.kind!=='preferred').map(x=>({id:x.id,result:'pass',evidence:'artifact observation'}));
+ assert.equal(checkConditions(set,{expectedRevision:50,judgments:all}).status,'pass');
+ assert.equal(checkConditions(set,{expectedRevision:49,judgments:all}).status,'stale');
+ assert.equal(checkConditions(set,{expectedRevision:50,judgments:all.slice(1)}).status,'incomplete');
+ for(const result of ['pass','not_applicable'])assert.equal(checkConditions(set,{expectedRevision:50,judgments:[{...all[0],result,evidence:result==='pass'?'':'wrong scope'},...all.slice(1)]}).status,'incomplete');
+ assert.equal(checkConditions(set,{expectedRevision:50,judgments:[{...all[0],result:'fail'},...all.slice(1)]}).status,'fail');
+ assert.throws(()=>checkConditions(set,{expectedRevision:50,judgments:[...all,all[0]]}),/duplicate/);
+});
+test('exact revenue route returns current owner conditions even when ranking limit would hide them; unrelated conditions stay scoped',async()=>{
+ const unrelated={...ownerConditions,id:'unrelated',title:'別案件',decisions:'## 条件一覧\n- UN-01｜必須｜別案件条件'};
+ const resolve=createResolver(sources({contexts:async()=>({items:[ownerConditions,unrelated]})}));
+ const r=await resolve({query:'システムフル活用してエッジ錬金考えて',kinds:['context'],limit:1,memoryPages:0});
+ assert.deepEqual(r.conditionResolution.sets.map(s=>s.contextId),['alchemy-system']);assert.equal(r.conditionResolution.sets[0].items.length,6);
+ const technical=await resolve({query:'API認証エラーの修正',kinds:['context'],memoryPages:0});assert.ok(!technical.conditionResolution?.sets?.length);
+ const skipped=await resolve({query:'エッジ錬金考えて',kinds:['skill'],memoryPages:0});assert.equal(skipped.conditionResolution.coverage,'not_requested');assert.deepEqual(skipped.conditionResolution.sets,[]);
+});
