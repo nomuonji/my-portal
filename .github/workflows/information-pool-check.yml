@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [hub, github, products]
+        source: [hub, hub-local, github, products]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,6 +51,7 @@ jobs:
         run: |
           case "$SOURCE" in
             hub) python scripts/information-pool.py hub "product search relevance datasets" -k 3 > result.json ;;
+            hub-local) python scripts/information-pool.py hub "product search relevance datasets" --local -k 3 > result.json ;;
             github) python scripts/information-pool.py github "langchain-ai/langchain" -k 3 > result.json ;;
             products) python scripts/information-pool.py products "折りたたみ式の家具" -k 3 > result.json ;;
           esac
