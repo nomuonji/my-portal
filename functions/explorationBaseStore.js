@@ -2449,6 +2449,14 @@ function createStore(options) {
     return selectCasebook({base,items,trials,limit,topic,hypothesisIds});
   }
 
+  // Read-only current release casebook without loading unrelated run history.
+  async function currentSkillCasebook(input){
+    const id=requireBaseId(input?.baseId),base=value(await baseRef(id).get());
+    const version=base?.method?.bodyRef?.versionNumber;
+    if(!Number.isInteger(Number(version))||Number(version)<1)throw Error('No approved casebook release');
+    return skillCasebook({...input,baseId:id,releasedVersion:Number(version)});
+  }
+
   // Retarget a released legacy Intelligence workflow to its equivalent Skill Pack
   // without creating a fake release, changing the approved version or resetting H/T history.
   async function migrateLegacyPackTarget(input) {
@@ -2582,7 +2590,7 @@ function createStore(options) {
   // Compact summary used by the Agent Intelligence bundle resolver.
   async function brief(input) { return get({ id: input?.id, view: 'brief' }); }
 
-  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook };
+  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook, currentSkillCasebook };
 }
 
 const store = createStore();

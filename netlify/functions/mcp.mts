@@ -5,6 +5,8 @@ import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
+import * as selfModelContextImport from "../../functions/selfModelContext.js";
+const selfModelContext:any = (selfModelContextImport as any).default ?? selfModelContextImport;
 const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
 import * as selfModelToolsImport from "../../functions/selfModelToolSchemas.js";
 const selfModel:any = (selfModelImport as any).default ?? selfModelImport;
@@ -1166,6 +1168,8 @@ async function handleRpc(message: any, auth: any) {
           if(name==="self_model_get")value=await selfModel.get(uid,args);
           else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
           else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_creative_references")value=await selfModelContext.creativeReferences(uid,args);
+          else if(name==="self_model_context")value=await selfModelContext.context(uid,args);
           else if(name==="self_model_search")value=await selfModelCloud.search(uid,args);
           else if(name==="self_model_embedding_status"){const r=await selfModel.getEmbeddingIndex(uid);value={configured:!!selfModelCloud.config(),status:r.status,sourceRevision:r.index?.sourceRevision??r.sourceRevision,recordCount:r.recordCount??null,chunks:r.index?.rows.length??null};}
           else if(name==="self_model_exploration_plan")value=await selfModel.plan(uid);

@@ -142,3 +142,41 @@ test('Cloudflare is query-only and cross-runtime compatibility fails closed',asy
  await assert.rejects(()=>cloud.compatibleQuery('test',{canaries:helper.CANARIES.map(()=>cloud.encode(other))},{read,fetcher}),/INCOMPATIBLE/);
  await assert.rejects(()=>cloud.embed(['test'],'query',{read,fetcher:async()=>({ok:false,status:429})}),/FREE_LIMIT/);
 });
+
+test('generation context preserves evidence and tension under a hard character budget, skips superseded and oversized source without truncation',()=>{
+ const {compose}=require('../functions/selfModelContext');
+ const records=[
+ {id:'a',kind:'axis',data:{core:true,label:'recognition',evidence:['e']}},
+ {id:'e',kind:'evidence',data:{evidenceKind:'explicit',statement:'actual evidence',verbatim:true}},
+ {id:'t',kind:'tension',data:{axes:['a'],question:'counterpoint',status:'open'}},
+ {id:'o',kind:'observation',data:{axisId:'a',value:0,valueState:'known',supersedes:'old'}},
+ {id:'old',kind:'observation',data:{axisId:'a',value:1}},
+ {id:'long',kind:'evidence',data:{evidenceKind:'explicit',statement:'原'.repeat(3000),verbatim:true}},
+ {id:'unrelated',kind:'axis',data:{core:true,label:'unrelated'}}];
+ const ranked=[{record:records[0],score:.8},{record:records[5],score:.7},{record:records[4],score:.65}];
+ const r=compose(records,ranked,{budgetChars:1500,purpose:'creative'});
+ assert.ok(r.contextChars<=1500);assert.equal(r.records.find(x=>x.id==='e').data.statement,'actual evidence');assert.equal(r.records.find(x=>x.id==='e').originalTextVerified,true);
+ assert.ok(r.records.some(x=>x.id==='t'));assert.ok(r.records.some(x=>x.id==='o'&&x.data.value===0));assert.ok(!r.records.some(x=>['old','long','unrelated'].includes(x.id)));assert.ok(r.omittedForBudget.includes('long'));
+ const empty=compose(records,[],{budgetChars:1500});assert.equal(empty.records.length,0);
+});
+test('context uses one search and refuses a changing source revision',async()=>{
+ const {context}=require('../functions/selfModelContext');let calls=0;
+ const row={id:'a',kind:'axis',data:{label:'a'}};
+ const search=async()=>{calls++;return {mode:'semantic',reason:null,sourceRevision:2,matches:[{record:row,score:.9}]};};
+ const store={get:async()=>({revision:2,items:[row]})};const r=await context('owner',{query:'public topic'},{store,search});assert.equal(calls,1);assert.equal(r.records[0].id,'a');
+ await assert.rejects(()=>context('owner',{query:'public topic'},{store:{get:async()=>({revision:3,items:[row]})},search}),/REVISION_CONFLICT/);
+});
+
+test('creative context does not propagate a broad exploration record into unrelated axes',()=>{
+ const {compose}=require('../functions/selfModelContext');
+ const records=[{id:'explore',kind:'exploration',data:{question:'broad plan',evidenceRefs:['unrelated']}},{id:'unrelated',kind:'evidence',data:{evidenceKind:'explicit',statement:'unrelated'}},{id:'target',kind:'axis',data:{label:'target'}}];
+ const out=compose(records,[{record:records[0],score:.99},{record:records[2],score:.6}],{purpose:'creative',budgetChars:1500});
+ assert.deepEqual(out.records.map(r=>r.id),['target']);
+});
+
+test('creative reference context preserves full rated texts and user verdicts, never promotes an unrated draft',async()=>{
+ const {creativeReferences}=require('../functions/selfModelContext');
+ const cases=[{id:'p',body:'合格本文\n  空白も保持。',verdict:'pass',userWords:'いい',relevance:1},{id:'f',body:'不採用の本文。',verdict:'fail',userWords:'ボツ',relevance:0},{id:'u',body:'未評価',verdict:null},{id:'long',body:'長'.repeat(1000),verdict:'pass'}];
+ let called=0;const result=await creativeReferences('owner',{topic:'日常',budgetChars:800},{casebook:async args=>{called++;assert.equal(args.baseId,'viral-post-method-discovery');return {baseId:args.baseId,releasedVersion:85,cases,retrieval:{mode:'task_conditioned_lexical_and_hypothesis'}};}});
+ assert.equal(called,1);assert.equal(result.contextChars<=800,true);assert.deepEqual(result.records.map(x=>x.id),['p','f']);assert.equal(result.records[0].body,cases[0].body);assert.equal(result.records[1].userWords,'ボツ');assert.equal(result.records[1].relevance,0);assert.ok(result.omittedForBudget.includes('long'));
+});

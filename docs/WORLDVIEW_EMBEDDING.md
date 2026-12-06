@@ -10,3 +10,8 @@ Netlify production Functions/Runtime に WORLDVIEW_CF_ACCOUNT_ID、WORLDVIEW_CF_
 公式: https://developers.cloudflare.com/workers-ai/models/embeddinggemma-2/ と https://developers.cloudflare.com/workers-ai/platform/pricing/
 
 保存通信は署名付きbegin/batch/finalizeに分割（16断片/リクエスト）。全件検証後にmanifestを原子的に公開し、中断した索引は検索に使わない。次回開始時に旧ステージングを清掃し、削除・全消去時にも清掃する。ネットワークエラーは安全な分類だけを出力する。
+
+## 出力品質のための動的コンテキスト
+self_model_context: 依頼の非機微な検索文を一度だけ既存の意味検索に渡す。関連記録、根拠、関係するcore軸・観測・未解決の葛藤を、原文を切断せず既定3600文字（1500–12000）の記録配列に収める。件数・根拠種別・省略を明示し、raw embeddingや全件をLLMに渡さない。これは文字予算であり厳密なGPTトークン数ではない。新規DB・定期ジョブなし。文体原典・本人採否・読者モデルは既存の正本から必要分だけ取得し、思想を文体と同一視しない。正式Skill/Packの承認ゲートは変更しない。出力品質への効果は実作品比較で評価する。
+
+self_model_creative_references: バズ投稿の既存casebookを現行承認版に固定して呼び、本人が採否を付けた完成稿の全文・採否原文・版・参照IDだけを独立した文字予算に収める。既存の字句・仮説関連度による選択を再利用（文体専用embeddingは未実装）。思想の参照は本人の世界観が必要な場合だけ別に行う。参考人間投稿の原典と本人採否済みAI稿は混同しない。新規の正本、評価基準、公開経路は設けない。
