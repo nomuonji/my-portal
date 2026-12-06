@@ -89,4 +89,29 @@ assert.equal(buildDispatchPlan([staleKnowledgeJob],[{ ...owners[1],status:'indep
 const nextDay = Date.parse('2026-10-10T06:05:00Z');
 assert.equal(buildDispatchPlan([staleKnowledgeJob],owners,nextDay,10,[expiredManager]).dueManagerJobs[0].reason,'due');
 
-console.log('Agent HQ unified dispatch smoke passed: ownership, timezone, due, dedupe, worker scope, stale recovery');
+// Regression: manual tasks with expired claims were visible only as stale
+// diagnostics and never as actionable recommendations.
+const { selectManualWorkRecommendations } = require('../functions/hqDispatcher');
+const expiry = '2026-10-09T05:00:00Z';
+const expired = { id:'expired-manual', status:'running', sourceType:'manual', claimedBy:'old-agent', leaseExpiresAt:expiry, priority:'high' };
+const recommendations = selectManualWorkRecommendations([
+  ...work,
+  expired,
+  {...expired,id:'live-manual',leaseExpiresAt:'2026-10-09T07:00:00Z'},
+  {...expired,id:'unknown-expiry',leaseExpiresAt:null},
+  {...expired,id:'manager-owned',sourceType:'manager_job',sourceId:culture.id},
+  {...expired,id:'human-expired',executionMode:'human'},
+  {...expired,id:'incident',sourceType:'system_incident'},
+  {...expired,id:'transferred',metadata:{hqRetirement:{transferredOut:true}}},
+  {...expired,id:'closed',status:'archived'},
+], at);
+assert.ok(recommendations.some(w => w.id === 'expired-manual' && w.resumeReason === 'expired_lease_reconcile_before_claim'));
+for (const id of ['live-manual','unknown-expiry','manager-owned','human-expired','incident','transferred','closed','claimed']) {
+  assert.ok(!recommendations.some(w => w.id === id), id);
+}
+assert.equal(expired.status, 'running');
+assert.equal(expired.claimedBy, 'old-agent');
+assert.ok(recommendations.some(w => w.id === 'knowledge-open'));
+assert.ok(!selectWorkerDispatch([expired], pair, owners).length);
+
+console.log('Agent HQ unified dispatch smoke passed: ownership, timezone, due, dedupe, worker scope, stale recovery, manual resumption');
