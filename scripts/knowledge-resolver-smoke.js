@@ -317,24 +317,25 @@ test('real short outcome requests route to existing domain capability without gu
 });
 
 test('portfolio outcome requests recover priorities and actual work before proposing changes',async()=>{
- for(const q of ['システムの全体最適を改善して','システム全体の横断活用がうまくいっていない']){
+ for(const q of ['システムの全体最適を改善して','システム全体の横断活用がうまくいっていない','my portalの全体最適うまくいってる？','全体最適を改善して。定期ジョブは対象外']){
   const r=decisionReads(q);
   assert.equal(r[0].read.args.id,'agent-agenda',q);
   assert.equal(r[1].read.tool,'control_plane_overview',q);
   assert.ok(r.some(x=>x.read.args.id==='W1Ezf9gmcFe7nwYePmd0'),q);
-  assert.equal(r[2].read.tool,'routine_job_runs',q);
-  assert.deepEqual(r[2].read.args,{limit:12},q);
+  assert.ok(!r.some(x=>['routine_job_runs','routine_job_list'].includes(x.read.tool)),q);
+  assert.ok(r[0].why.includes('対象外'),q);
+  assert.ok(r[1].why.includes('対象外'),q);
   assert.ok(r.length<=5,q);
  }
  const audit=decisionReads('全体最適うまくいってる？');
  assert.ok(audit.some(x=>x.read.tool==='control_plane_overview'));
- assert.ok(audit.some(x=>x.read.tool==='routine_job_runs'));
+ assert.ok(!audit.some(x=>['routine_job_runs','routine_job_list'].includes(x.read.tool)));
  assert.ok(!readIds(audit).includes('autonomous-capability-development'));
  const item={id:'portfolio',title:'全体最適を改善して',status:'running',revision:1};
  const r=await withClaimAdvice(item,async()=>{throw Error('portfolio alone does not require taste reads')});
  assert.equal(r.status,'running');assert.equal(r.revision,1);
  assert.ok(r.executionKnowledge.decisionReads.some(x=>x.read.tool==='control_plane_overview'));
- assert.ok(r.executionKnowledge.decisionReads.some(x=>x.read.tool==='routine_job_runs'));
+ assert.ok(!r.executionKnowledge.decisionReads.some(x=>['routine_job_runs','routine_job_list'].includes(x.read.tool)));
  assert.equal(r.executionKnowledge.coverage,undefined);
  for(const q of ['配列の最適化','システム全体のAPI接続エラーを改善','今日の天気']){
   assert.ok(!decisionReads(q).some(x=>['control_plane_overview','routine_job_runs'].includes(x.read.tool)),q);
