@@ -260,8 +260,7 @@ function slotOutcome(slot, run, nowMs) {
     resultSummary:run.resultSummary??null,
     resultUnverified:run.result?.reconciledAfterStall===true||run.status==='running'};
 }
-async function activeJobCoverage(nowMs) {
-  const database=db();
+async function activeJobCoverage(nowMs, database = db()) {
   const active=await database.collection(JOBS).where('status','==','active').limit(100).get();
   const jobs=active.docs.map(doc=>({id:doc.id,...doc.data()}));
   const items=await Promise.all(jobs.map(async job=>{
@@ -276,20 +275,22 @@ async function activeJobCoverage(nowMs) {
     }
   }));
   return {basis:'last closed window of current active configuration; absence is not artifact failure',
-    generatedAt:new Date(nowMs).toISOString(),complete:jobs.length<100,items};
+    generatedAt:new Date(nowMs).toISOString(),complete:jobs.length<100 && items.every(item=>item.recordStatus!=='read_unavailable'),items};
 }
-async function runs(input = {}) {
+async function runs(input = {}, database = db(), nowMs = Date.now()) {
   const limit = Math.max(1, Math.min(100, Number(input.limit) || 30));
   // A dashboard request for 30 rows must not read 300 Firestore documents.
   const scanLimit = input.jobId ? 300 : Math.min(300,Math.max(30,limit));
-  const result = await db().collection(RUNS).orderBy('startedAt', 'desc').limit(scanLimit).get();
+  const result = await database.collection(RUNS).orderBy('startedAt', 'desc').limit(scanLimit).get();
   const items = result.docs.map((snap) => ({ id: snap.id, ...snap.data() }))
     .filter((run) => !input.jobId || run.jobId === input.jobId)
     .sort((a,b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, limit)
-    .map(run=>({...run,stalled:run.status==='running' && Date.now()-Date.parse(run.startedAt)>3*60*60*1000}));
+    .map(run=>({...run,stalled:run.status==='running' && isStalledRun(run,nowMs)}));
   const response={ items, readLimit:scanLimit };
-  if(input.includeCoverage===true && !input.jobId){
-    try { response.coverage=await activeJobCoverage(Date.now()); }
+  // Default for the existing unfiltered MCP contract, including older connectors
+  // which cannot send includeCoverage. Dashboard history opts out explicitly.
+  if(input.includeCoverage!==false && !input.jobId){
+    try { response.coverage=await activeJobCoverage(nowMs,database); }
     catch { response.coverage={complete:false,status:'unavailable',items:[]}; }
   }
   return response;

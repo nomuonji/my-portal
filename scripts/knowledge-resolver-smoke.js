@@ -323,7 +323,7 @@ test('portfolio outcome requests recover priorities and actual work before propo
   assert.equal(r[1].read.tool,'control_plane_overview',q);
   assert.ok(r.some(x=>x.read.args.id==='W1Ezf9gmcFe7nwYePmd0'),q);
   assert.equal(r[2].read.tool,'routine_job_runs',q);
-  assert.deepEqual(r[2].read.args,{limit:12,includeCoverage:true},q);
+  assert.deepEqual(r[2].read.args,{limit:12},q);
   assert.ok(r.length<=5,q);
  }
  const audit=decisionReads('全体最適うまくいってる？');
