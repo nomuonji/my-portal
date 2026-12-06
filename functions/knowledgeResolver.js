@@ -142,16 +142,23 @@ const CREATIVE_RE=/企画|創作|集客コンテンツ|投稿作成|商品発掘
 // Decision-time read pointers, not a new skill registry or permission gate.
 const skillRead=id=>({tool:"chat_skill_get",args:{id}});
 const DECISION_PHASES=["ideation","production","evaluation","publication","revision"];
+// Match the actual user vocabulary and intent, not just formal skill titles.
+// A domain mention alone (e.g. API status) does not imply creative production.
+const SOCIAL_DOMAIN_RE=/(?:ついオペ|ツイオペ|tweets\s*operator|threads|sns|x投稿|xの投稿|ツイート|バズ投稿)/i;
+const SOCIAL_CONTENT_RE=/(?:投稿|下書き|ネタ|文体|創作|補充|原稿)/i;
+const SOCIAL_TASK_RE=/(?:作[成る]|書[くい]|制作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
+const socialCreation=t=>SOCIAL_DOMAIN_RE.test(t)&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!/(?:api|認証|同期|デプロイ|投稿時刻|スケジュール|接続|エラー|ビルド|ci\/cd|コード修正|削除|権限)/i.test(t);
 function decisionReads(task,phase){
  const t=normalized(task);
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
- const creative=CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
- const market=/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
+ const social=socialCreation(t);
+ const creative=social||CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
+ const market=social||/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
  const personal=/本人評価|本人の好み|センス|curio|寒い|つまらな|ユーモア|大喜利/i.test(t);
  const editorial=/記事|サイト編集|seo|ランディングページ|lp制作/i.test(t);
  const xSource=/(?:x\/twitter|twitter|x投稿|xの投稿|参考投稿).{0,24}(?:取得|検索|収集|分析|教材化|復元)|(?:取得|検索|収集|分析).{0,24}(?:x投稿|xの投稿|参考投稿)/i.test(t);
  const failure=/スロップ|slop|凡庸|同じ失敗|手戻り|低独自性/i.test(t)||(creative&&/既視感|ありきたり|独自性.{0,8}(?:ない|不足)|(?:内容|企画|中身).{0,12}薄い|つまらな|退屈/.test(t));
- const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop/.test(t)||failure)?"revision":/制作|執筆|作成/.test(t)?"production":"ideation");
+ const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル上げ|品質向上/.test(t)||failure)?"revision":/制作|執筆|作成|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
  if(xSource&&!technical)add(skillRead("x-post-retrieval"),"X原典の取得・検証より先");
@@ -160,6 +167,13 @@ function decisionReads(task,phase){
   add({tool:"context_get",args:{id:"XqUO9k5sELcRiiVTnsZr",includeHistory:false}},"過去の失敗機構を再利用");
  }
  if(technical)return reads;
+ if(social){
+  add({tool:"skill_pack_get",args:{id:"viral-post-pack",resolve:true,manifestOnly:true}},"投稿制作に使える承認版を解決。候補版を無断採用しない");
+  if(/ついオペ|ツイオペ|tweets\s*operator/i.test(t)||/下書き|補充/.test(t))add({tool:"context_get",args:{id:"q0ySa5XOqGvywnNtjpmU",includeHistory:false}},"運用方針・在庫・権限を既存正本で確認");
+  if(selected==="revision")add({tool:"improvement_plan",args:{contextId:"ZDwVrySLVx0PjlqdyxDK"}},"既存の投稿創作改善・不採用施策を確認してから変更");
+  if(["ideation","production","revision"].includes(selected))add(skillRead("consumer-model-context"),"読者モデルは企画・選別側で必要時に利用");
+  add(skillRead("social-post-quality-gate"),"投稿本文の独立した品質判定");
+ }
  if(creative&&["ideation","revision"].includes(selected)){
   add(skillRead("human-md-creative-intelligence"),"候補を作る・選ぶ前");
   add(skillRead("primary-source-writing-gate"),"凡庸案と原典を先に照合");
@@ -186,7 +200,7 @@ function executionScope(result){
  const title=[b?.section?.title,b?.current?.title,w?.title,w?.objective,a?.action,a?.operationKey].filter(Boolean).join(" ");
  const text=[title,w?.resultSummary,...(w?.nextActions||[]),...attempts.map(a=>a.operationKey)].filter(Boolean).join(" ");
  const technical=w&&/エントロピー|再発防止|実装基盤|システム修復|技術修正|technical fix/i.test(w.title||"");
- return {keys,text,title,creative:!technical&&CREATIVE_RE.test(title),decisionTask:a?[a.action,a.operationKey].filter(Boolean).join(" "):[w?.title,w?.objective,w?.nextActions?.[0],b?.current?.title,b?.current?.nextAction,b?.section?.title].filter(Boolean).join(" ")};
+ return {keys,text,title,creative:!technical&&(CREATIVE_RE.test(title)||socialCreation(normalized(title))),decisionTask:a?[a.action,a.operationKey].filter(Boolean).join(" "):[w?.title,w?.objective,w?.nextActions?.[0],b?.current?.title,b?.current?.nextAction,b?.section?.title].filter(Boolean).join(" ")};
 }
 function matchExecutionTaste(scope,items){
  const hay=normalized(scope.text);
