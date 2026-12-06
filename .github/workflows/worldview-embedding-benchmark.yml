@@ -35,7 +35,7 @@ jobs:
       - name: Install CPU dependencies
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
-          python -m pip install 'sentence-transformers==6.3.0' 'transformers==5.24.0'
+          python -m pip install 'sentence-transformers==6.3.0' 'transformers==5.24.0' 'Pillow>=11,<13'
           python -m pip check
       - name: Test data handling
         run: python -m unittest discover -s scripts -p test_worldview_embedding.py
