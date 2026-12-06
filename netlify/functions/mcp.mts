@@ -71,6 +71,8 @@ import * as contextRegistryToolsImport from "../../functions/contextRegistryTool
 import * as chatContextToolsImport from "../../functions/chatContextToolSchemas.js";
 import * as worldMapToolsImport from "../../functions/worldMapToolSchemas.js";
 import * as knowledgeResolverImport from "../../functions/knowledgeResolver.js";
+import * as knowledgeVectorImport from "../../functions/knowledgeVectorStore.js";
+const knowledgeVector:any=(knowledgeVectorImport as any).default??knowledgeVectorImport;
 import * as contextToolsImport from "../../functions/contextStoreToolSchemas.js";
 import * as linearBridgeImport from "../../functions/linearMcpBridge.js";
 import * as migrationImport from "../../functions/agentIdeasMigration.js";
@@ -1180,6 +1182,20 @@ async function handleRpc(message: any, auth: any) {
           const code=e instanceof Error&&/^SELF_MODEL_[A-Z_]+$/.test(e.message)?e.message:"SELF_MODEL_UNAVAILABLE";
           return {jsonrpc:"2.0",id,result:{isError:true,content:[{type:"text",text:code}]}};
         }
+      }
+      // Explicit, sanitized mechanism query only; retain the established lexical result unchanged.
+      if(name==="knowledge_resolve"&&message.params?.arguments?.semanticQuery!==undefined){
+        const args=message.params.arguments;
+        ensureFirebaseAdmin();
+        xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
+        const uid=await selfModel.mcpOwner(getAuth(),auth);
+        const lexical=await knowledgeResolver.resolve(args);
+        const kinds=(args.kinds||["skill","pack","context","problem","research","memory"]).filter((k:string)=>k!=="taste");
+        if(kinds.includes("problem")||kinds.includes("memory"))kinds.push("attempt");
+        let semantic;
+        try{semantic=kinds.length?await knowledgeVector.search(uid,{query:args.semanticQuery,kinds,limit:Math.min(args.limit??6,8)}):{mode:"not_requested",results:[]};}
+        catch{semantic={mode:"unavailable",reason:"INDEX_UNAVAILABLE",results:[]};}
+        return {jsonrpc:"2.0",id,result:structured({...lexical,semantic})};
       }
       if (name === "x_research_posts_list" || name === "x_saved_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
       return { jsonrpc: "2.0", id, result: await invokeTool(name, message.params?.arguments || {}) };

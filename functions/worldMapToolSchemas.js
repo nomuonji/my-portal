@@ -19,14 +19,15 @@ const ROUTE = {
 const TOOLS = [
   {
     name: 'knowledge_resolve',
-    description: 'Before a substantive new plan, creative selection, changed strategy or repeated failure, use this if the relevant existing Skill/Context is not known. Discover existing Skills, Packs, Contexts, active improvement problems, research contracts and recent Agent Memory candidates by problem mechanism. Returns decision-time read pointers when relevant; no extra tool is required to obtain them. Explicitly select kind taste to search active explicit user judgments; not searched by default. Read-only discovery, not an approval decision. Supply concrete mechanism phrases in terms; follow the returned canonical read pointers. Results are lexical and bounded, not proof of absence.',
+    description: 'Before a substantive new plan, creative selection, changed strategy or repeated failure, use this if the relevant existing Skill/Context is not known. Discover existing Skills, Packs, Contexts, active improvement problems, research contracts and recent Agent Memory candidates by problem mechanism. Returns decision-time read pointers when relevant; no extra tool is required to obtain them. Explicitly select kind taste to search active explicit user judgments; not searched by default. Read-only discovery, not an approval decision. Supply concrete mechanism phrases in terms; follow the returned canonical read pointers. Results are lexical and bounded, not proof of absence. Optional semanticQuery adds owner-authorized semantic read pointers for indexed knowledge and past attempts; do not send private facts or original text to the query provider.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       query: { type: 'string', minLength: 1, maxLength: 500 },
       terms: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'Mechanism phrases and alternate vocabulary, weighted above incidental query words.' },
       kinds: { type: 'array', minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'string', enum: ['skill','pack','context','problem','research','memory','taste'] } },
       phase: { type: 'string', enum: ['ideation','production','evaluation','publication','revision'], description: 'Optional current decision stage; omit to infer conservatively.' },
       limit: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
-      memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips memory. Unmatched explicit terms are searched together in at most 200 extra records. Coverage reports the range and document reads.' },
+      memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips lexical memory. Unmatched explicit terms are searched together in at most 200 extra records. Coverage reports the range and document reads.' },
+      semanticQuery: { type: 'string', minLength: 1, maxLength: 500, description: 'Optional non-sensitive generic mechanism phrase sent to existing free query embedding provider. Never include private original text, personal facts, credentials, or secrets. Returns independent semantic candidates, not authority.' },
     }, required: ['query'] },
     annotations: { readOnlyHint: true },
   },
