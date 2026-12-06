@@ -358,7 +358,7 @@ export default async (request: Request) => {
         return json(await contextStore.organizationList({ limit: 100 }));
       }
       if (resource === "routine_jobs") return json(await routineStore.list());
-      if (resource === "routine_job_runs") return json(await routineStore.runs({jobId:url.searchParams.get("jobId") || undefined,limit:30}));
+      if (resource === "routine_job_runs") return json(await routineStore.runs({jobId:url.searchParams.get("jobId") || undefined,limit:30,includeCoverage:false}));
       if (resource === "manager_jobs") {
         return json(await contextStore.managerJobSearch({ limit: 100, scanLimit: 500 }));
       }
