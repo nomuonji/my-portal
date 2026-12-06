@@ -6,18 +6,18 @@ const ROW=/^\s*-\s+([A-Z][A-Z0-9_-]{1,39})\s*｜\s*(必須|希望|禁止(?:（[^
 const KINDS={'必須':'required','希望':'preferred','禁止':'prohibited','チェック':'check'};
 function projectConditions(context){
  const items=[],issues=[],seen=new Set();
- let active=false,scope='',found=false,sectionCount=0;
+ let active=false,scope='',found=false;
  for(const [index,line] of String(context?.decisions||'').split(/\r?\n/).entries()){
   if(/^#{1,2}\s/.test(line)){
    active=HEADER.test(line);
-   if(active){found=true;scope=line.replace(/^##\s+/,'');sectionCount=0;}
+   if(active){found=true;scope=line.replace(/^##\s+/,'');}
    continue;
   }
   if(!active||!/^\s*-\s/.test(line))continue;
   const m=line.match(ROW);
   if(!m){issues.push({line:index+1,reason:'malformed_condition_row'});continue;}
   if(seen.has(m[1])){issues.push({line:index+1,id:m[1],reason:'duplicate_condition_id'});continue;}
-  seen.add(m[1]);sectionCount++;
+  seen.add(m[1]);
   items.push({id:m[1],kind:KINDS[m[2].split('（')[0]],typeLabel:m[2],scope,text:m[3].trim()});
  }
  if(found&&!items.length)issues.push({reason:'empty_condition_list'});
@@ -47,4 +47,12 @@ function checkConditions(set,{expectedRevision,judgments=[]}={}){
  });
  return {contextId:set.contextId,revision:set.revision,status:items.some(x=>x.blocking&&x.result==='fail')?'fail':items.some(x=>x.blocking)?'incomplete':'pass',items,note:'Completeness of supplied judgments only; does not independently verify evidence or authorize publication.'};
 }
-module.exports={projectConditions,checkConditions};
+function conditionChanges(before,after){
+ const old=new Map((before?.items||[]).map(x=>[x.id,x]));
+ const next=new Map((after?.items||[]).map(x=>[x.id,x]));
+ return [...new Set([...old.keys(),...next.keys()])].flatMap(id=>{
+  const a=old.get(id)||null,b=next.get(id)||null;
+  return JSON.stringify(a)===JSON.stringify(b)?[]:[{id,operation:!a?'added':!b?'removed':'revised',before:a,after:b}];
+ });
+}
+module.exports={projectConditions,checkConditions,conditionChanges};
