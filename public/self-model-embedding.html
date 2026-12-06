@@ -58,7 +58,10 @@ async function encode(text,prefix){
  if(v.length!==DIM||!v.every(Number.isFinite))throw Error('モデル出力の次元または値が異常です');
  return unit(v);
 }
+const localOrigin=location.protocol==='file:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+if(!localOrigin){$('init').disabled=true;status('この画面はHTMLを端末に保存してから開いてください。公開サイト上では実行しません。',true);}
 $('init').onclick=async()=>{
+ if(!localOrigin)return;
  $('init').disabled=true;$('progress').hidden=false;status('公開モデルを取得中…');
  try{
   const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.0');
