@@ -9,7 +9,7 @@ const iso=v=>v?.toDate?.()?.toISOString?.()||(typeof v==='string'?v:null);
 async function owner(auth){return resolveOwnerUid(auth,{ownerUid:env('SELF_MODEL_OWNER_UID')||env('X_RESEARCH_MCP_OWNER_UID'),ownerEmail:env('SELF_MODEL_OWNER_EMAIL')||env('X_RESEARCH_MCP_OWNER_EMAIL')});}
 async function webOwner(auth,user){const uid=await owner(auth);if(!user?.uid||user.uid!==uid)err('SELF_MODEL_FORBIDDEN',403);return uid;}
 function clientHash(clientId){check(typeof clientId==='string'&&clientId.length>0&&clientId.length<=4096);return digest(clientId);}
-function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),events:database.collection('selfModelEvents'),legacy:database.collection('contexts').doc(LEGACY)};}
+function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),shards:database.collection('selfModelEmbeddingShards'),events:database.collection('selfModelEvents'),legacy:database.collection('contexts').doc(LEGACY)};}
 const recordRef=(r,id)=>r.records.doc(r.modelId+'-'+id);
 const eventRef=(r,key)=>r.events.doc(r.modelId+'-'+digest(key));
 const own=(doc,uid,r)=>doc.ownerId===uid&&doc.modelId===r.modelId;
@@ -107,9 +107,11 @@ async function removeRecords(uid,input={}){
   const old=await allRecords(tx,r,uid),chosen=new Set(ids),before=old.filter(x=>chosen.has(x.id)),remain=old.filter(x=>!chosen.has(x.id));check(before.length===ids.length,'SELF_MODEL_REFERENCE');
   validateLinks(remain);
   const revision=expectedRevision+1,now=stamp();
+  const shards=await readOwned(tx,r.shards,r,uid,100);
+  for(const d of shards)tx.delete(d.ref);
   for(const id of ids)tx.delete(recordRef(r,id));
   tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'remove',actor:'owner-ui',reason,requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,before,after:[],createdAt:now});
-  tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now,embeddingIndex:null});
+  tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now,embeddingIndex:null,embeddingManifest:null});
   return {revision,recordCount:remain.length,historyRetained:true};
  });
 }
@@ -122,11 +124,11 @@ async function erase(uid,input={}){
   const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
   if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
   if(m.data().revision!==input.expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
-  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),retiredGrants=await readOwned(tx,r.database.collection('selfModelGrants'),r,uid),old=await legacyEvents(tx,r);
+  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),retiredGrants=await readOwned(tx,r.database.collection('selfModelGrants'),r,uid),shards=await readOwned(tx,r.shards,r,uid,100),old=await legacyEvents(tx,r);
   // Do not partially erase if the backend would exceed its atomic write limit.
-  const size=records.length+events.length+retiredGrants.length+old.length+2;
+  const size=records.length+events.length+retiredGrants.length+shards.length+old.length+2;
   if(size>450&&require('./documentDb').backend()!=='turso')err('SELF_MODEL_CAPACITY',409);
-  for(const d of [...records,...events,...retiredGrants,...old])tx.delete(d.ref);
+  for(const d of [...records,...events,...retiredGrants,...shards,...old])tx.delete(d.ref);
   tx.delete(r.model);
   if(legacy.exists)tx.set(r.legacy,{title:'自己モデル',summary:'本人がデータを消去済み',purpose:'自己理解の探索',decisions:'',currentState:'消去済み',nextActions:'',domains:['self-model'],projectIds:[],status:'active',revision:Number(legacy.data().revision||0)+1,selfModelErased:true,updatedAt:stamp()});
   return {erased:true,records:records.length,events:events.length+old.length,externalBackupsNotCovered:true};
@@ -191,33 +193,60 @@ async function initializeVerified(uid){
 }
 
 
-// Private derivative only. No new data collection; erase of the model also erases this index.
-// The runner receives only owner evidence, never event/legacy history or profile data.
+// Private derived index, sharded in the existing document store. No source text is persisted.
+async function completeEmbeddingRecords(tx,r,uid,m){
+ const docs=await readOwned(tx,r.records,r,uid);
+ if(docs.length!==m.recordCount)err('SELF_MODEL_EMBEDDING_SOURCE_COUNT',409);
+ return docs.map(safeRecord).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+}
+async function readEmbeddingShards(tx,r,uid,m){
+ const helper=require('./selfModelEmbedding'),manifest=m.embeddingManifest;
+ if(!manifest||manifest.schemaVersion!==2||!helper.sameModel(manifest.embedding))return null;
+ const docs=await readOwned(tx,r.shards,r,uid,100);
+ const shards=docs.map(d=>d.data()).sort((a,b)=>a.ordinal-b.ordinal);
+ if(shards.length!==manifest.shardCount||shards.some((s,i)=>s.ordinal!==i||s.sourceRevision!==manifest.sourceRevision||!Array.isArray(s.rows)||s.rows.length>helper.SHARD_SIZE))err('SELF_MODEL_EMBEDDING_SHARDS',409);
+ const rows=shards.flatMap(s=>s.rows);
+ if(rows.length!==manifest.rowCount||new Set(rows.map(x=>x.recordId)).size!==manifest.recordCount)err('SELF_MODEL_EMBEDDING_SHARDS',409);
+ return {schemaVersion:2,embedding:manifest.embedding,sourceRevision:manifest.sourceRevision,rows};
+}
 async function embeddingInput(uid){
  const r=refs(uid),helper=require('./selfModelEmbedding');
  return r.database.runTransaction(async tx=>{
-  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
-  const records=(await allRecords(tx,r,uid)).filter(x=>x.kind==='evidence'&&helper.KINDS.has(x.data.evidenceKind)).map(x=>({id:x.id,kind:x.kind,data:{evidenceKind:x.data.evidenceKind,statement:x.data.statement,verbatim:x.data.verbatim===true}}));
-  if(!helper.chunks(records).length||helper.chunks(records).length>150)err('SELF_MODEL_EMBEDDING_CAPACITY',409);
-  return {source:{revision:m.data().revision,records},prior:helper.prior(m.data().embeddingIndex)};
+  const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const m=snap.data(),records=await completeEmbeddingRecords(tx,r,uid,m),preparedChunks=helper.chunks(records,true);
+  if(!preparedChunks.length||preparedChunks.length>helper.MAX_CHUNKS)err('SELF_MODEL_EMBEDDING_CAPACITY',409);
+  return {source:{revision:m.revision,records,preparedChunks},prior:helper.prior(await readEmbeddingShards(tx,r,uid,m))};
  });
 }
 async function saveEmbeddingIndex(uid,index){
  const r=refs(uid),helper=require('./selfModelEmbedding');
  return r.database.runTransaction(async tx=>{
-  const m=await tx.get(r.model);if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
-  if(index?.sourceRevision!==m.data().revision)err('SELF_MODEL_REVISION_CONFLICT',409);
-  const validated=helper.validate(index,await allRecords(tx,r,uid),m.data().revision);
-  tx.update(r.model,{embeddingIndex:validated});
-  return {sourceRevision:validated.sourceRevision,count:validated.rows.length,dimension:validated.embedding.dimension};
+  const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const m=snap.data();
+  if(index?.sourceRevision!==m.revision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const records=await completeEmbeddingRecords(tx,r,uid,m),validated=helper.validate(index,records,m.revision);
+  const old=await readOwned(tx,r.shards,r,uid,100);
+  const shardCount=Math.ceil(validated.rows.length/helper.SHARD_SIZE);
+  const desired=new Set();
+  for(let i=0;i<shardCount;i++){
+   const id=r.modelId+'-'+i;desired.add(id);
+   tx.set(r.shards.doc(id),{modelId:r.modelId,ownerId:uid,sourceRevision:m.revision,ordinal:i,rows:validated.rows.slice(i*helper.SHARD_SIZE,(i+1)*helper.SHARD_SIZE)});
+  }
+  for(const doc of old)if(!desired.has(doc.id))tx.delete(doc.ref);
+  tx.update(r.model,{embeddingIndex:null,embeddingManifest:{schemaVersion:2,embedding:validated.embedding,sourceRevision:m.revision,recordCount:records.length,rowCount:validated.rows.length,shardCount}});
+  return {sourceRevision:m.revision,count:validated.rows.length,recordCount:records.length,dimension:validated.embedding.dimension};
  });
 }
 async function getEmbeddingIndex(uid){
- const r=refs(uid);
- const m=await r.model.get();if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
- const index=m.data().embeddingIndex;
- if(!index||index.sourceRevision!==m.data().revision)return {status:index?'stale':'missing',sourceRevision:m.data().revision};
- return {status:'ready',index};
+ const r=refs(uid),helper=require('./selfModelEmbedding');
+ return r.database.runTransaction(async tx=>{
+  const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const m=snap.data(),manifest=m.embeddingManifest;
+  if(!manifest||manifest.sourceRevision!==m.revision||manifest.schemaVersion!==2)return {status:manifest||m.embeddingIndex?'stale':'missing',sourceRevision:m.revision};
+  const index=await readEmbeddingShards(tx,r,uid,m),records=await completeEmbeddingRecords(tx,r,uid,m);
+  if(!index||manifest.recordCount!==records.length)err('SELF_MODEL_EMBEDDING_SHARDS',409);
+  const validated=helper.validate(index,records,m.revision);
+  return {status:'ready',index:validated,recordCount:records.length,texts:Object.fromEntries(helper.chunks(records,true).map(x=>[x.id,x.text]))};
+ });
 }
-
 module.exports={embeddingInput,saveEmbeddingIndex,getEmbeddingIndex,owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};

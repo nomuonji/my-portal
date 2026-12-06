@@ -7,6 +7,7 @@ on:
       - 'functions/improvementToolSchemas.js'
       - 'scripts/self-model-smoke.js'
       - 'src/components/SelfModel.js'
+      - 'src/components/SelfModelEmbedding.js'
       - 'netlify/functions/agent-ideas-api.mts'
       - 'netlify/functions/mcp.mts'
       - '.github/workflows/self-model.yml'

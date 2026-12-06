@@ -34,28 +34,59 @@ KINDS = {"explicit", "explicit_reaction", "self_report", "experience_report"}
 CHUNK = 360
 OVERLAP = 60
 
+LABELS = {"evidence":"根拠","axis":"価値観の軸","observation":"観測","hypothesis":"仮説","tension":"葛藤","trajectory":"変遷","role_model":"ロールモデル","role_aspect":"参考側面","unknown":"未解明","exploration":"探索"}
+LINK_KEYS = {"evidence","evidenceRefs","axes","aspectLinks","questionRefs","counterEvidenceRefs","axisId","roleModelId","supersedes","axisKey"}
+REPRESENTATION = "typed-record-v2"
+
+def provenance(r):
+    if r["kind"] == "evidence":
+        k = r["data"]["evidenceKind"]
+        return "owner-evidence" if k in KINDS else "hypothesis" if k == "agent_hypothesis" else "reference"
+    if r["kind"] == "hypothesis":
+        return "hypothesis"
+    return "open-question" if r["kind"] in ("unknown","exploration","tension") else "model-record"
+
 def chunks(doc):
-    if not isinstance(doc.get("records"), list):
-        raise ValueError("Expected a Self Model export with records")
+    if not isinstance(doc.get("records"), list) or not doc["records"]:
+        raise ValueError("Expected complete Self Model records")
+    by = {r["id"]:r for r in doc["records"]}
+    if len(by) != len(doc["records"]):
+        raise ValueError("Duplicate records")
     out = []
     for r in doc["records"]:
-        d = r.get("data", {})
-        if r.get("kind") != "evidence" or d.get("evidenceKind") not in KINDS:
-            continue
-        s = d.get("statement")
-        if not isinstance(s, str) or not s.strip():
-            continue
-        for start in range(0, len(s), CHUNK-OVERLAP):
-            end = min(start+CHUNK, len(s))
+        d = r["data"]
+        lines = ["種別: "+LABELS[r["kind"]],"根拠区分: "+provenance(r)]
+        for id_ in [d.get("axisId"),d.get("roleModelId"),*d.get("axes",[])]:
+            label = by.get(id_,{}).get("data",{}).get("label")
+            if label:
+                lines.append("関連概念: "+label)
+        for k in sorted(d):
+            if k in LINK_KEYS or (r["kind"] == "trajectory" and k == "source"):
+                continue
+            value = d[k] if isinstance(d[k],str) else json.dumps(d[k],ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
+            lines.append(k+": "+value)
+        s = "\n".join(lines)
+        for start in range(0,len(s),CHUNK-OVERLAP):
+            end = min(start+CHUNK,len(s))
             value = s[start:end]
-            out.append({"id": f'{r["id"]}:{start}', "recordId": r["id"], "start": start,
-                        "end": end, "text": value, "sha256": hashlib.sha256(value.encode()).hexdigest(),
-                        "verbatim": d.get("verbatim") is True})
-            if end == len(s):
+            out.append({"id":f'{r["id"]}:{start}',"recordId":r["id"],"start":start,"end":end,"text":value,"sha256":hashlib.sha256(value.encode()).hexdigest(),"recordKind":r["kind"],"evidenceKind":d.get("evidenceKind") if r["kind"]=="evidence" else None,"provenance":provenance(r),"verbatim":r["kind"]=="evidence" and d.get("verbatim") is True})
+            if end==len(s):
                 break
-    if not out:
-        raise ValueError("No owner evidence")
     return out
+
+def prepared_chunks(doc):
+    # Production JS is authoritative for canonical formatting; verify the streamed bytes and record coverage.
+    rows = doc.get("preparedChunks")
+    if rows is None:
+        return chunks(doc)
+    by = {r["id"]:r for r in doc["records"]}
+    if not rows or len(rows)>1500 or len({r["id"] for r in rows})!=len(rows) or {r["recordId"] for r in rows}!=set(by):
+        raise ValueError("Incomplete prepared chunks")
+    for row in rows:
+        r=by[row["recordId"]]
+        if row["recordKind"]!=r["kind"] or row["provenance"]!=provenance(r) or hashlib.sha256(row["text"].encode()).hexdigest()!=row["sha256"]:
+            raise ValueError("Prepared chunk mismatch")
+    return rows
 
 def check_vectors(v, n, dim):
     import numpy as np
@@ -121,12 +152,12 @@ def benchmark(name):
             "packages":{p:md.version(p) for p in ("torch","transformers","sentence-transformers")}}
 
 def build_index(doc, prior, name):
-    rows = chunks(doc)
+    rows = prepared_chunks(doc)
     mid, revision, dim = MODELS[name]
     identity = {"model":mid,"revision":revision,"dimension":dim,"role":"document",
-                "normalized":True,"chunkSize":CHUNK,"overlap":OVERLAP}
+                "normalized":True,"chunkSize":CHUNK,"overlap":OVERLAP,"representation":REPRESENTATION}
     old = {}
-    if prior and prior.get("embedding") == identity:
+    if prior and prior.get("schemaVersion")==2 and prior.get("embedding") == identity:
         for row in prior["rows"]:
             old[row["sha256"]] = check_vectors([row["vector"]],1,dim)[0].tolist()
     missing = {r["sha256"]:r["text"] for r in rows if r["sha256"] not in old}
@@ -135,7 +166,7 @@ def build_index(doc, prior, name):
         values = encode(list(missing.values()),"document")
         old.update(zip(missing,values.tolist()))
     # Save references + vectors, not a duplicate copy of private source text.
-    result = {"schemaVersion":1,"embedding":identity,"sourceRevision":doc.get("revision"),
+    result = {"schemaVersion":2,"embedding":identity,"sourceRevision":doc.get("revision"),
               "rows":[{**{k:v for k,v in r.items() if k!="text"},"vector":old[r["sha256"]]} for r in rows]}
     return result, len(missing)
 
@@ -199,7 +230,7 @@ def validated_rows(source, index):
     result = json.loads(Path(index).expanduser().read_text(encoding="utf-8"))
     meta = result.get("embedding", {})
     name = next((k for k,v in MODELS.items() if list(v)==[meta.get("model"),meta.get("revision"),meta.get("dimension")]), None)
-    if name is None or not meta.get("normalized") or meta.get("role")!="document" or meta.get("chunkSize")!=CHUNK or meta.get("overlap")!=OVERLAP:
+    if result.get("schemaVersion")!=2 or meta.get("representation")!=REPRESENTATION or name is None or not meta.get("normalized") or meta.get("role")!="document" or meta.get("chunkSize")!=CHUNK or meta.get("overlap")!=OVERLAP:
         raise ValueError("Unknown embedding model or incompatible schema")
     original = chunks(doc)
     byid = {r["id"]:r for r in result["rows"]}
@@ -208,7 +239,7 @@ def validated_rows(source, index):
     rows = []
     for row in original:
         found = byid[row["id"]]
-        if any(found.get(k)!=row[k] for k in ("recordId","start","end","sha256","verbatim")):
+        if any(found.get(k)!=row[k] for k in ("recordId","start","end","sha256","verbatim","recordKind","evidenceKind","provenance")):
             raise ValueError("Source text has changed; run embed again")
         rows.append({**row,"vector":found["vector"]})
     vectors = check_vectors([r["vector"] for r in rows],len(rows),meta["dimension"])
@@ -245,7 +276,7 @@ def run_view(args):
     payload=[]
     for i,row in enumerate(rows):
         near=[{"i":int(j),"score":float(similarities[i,j])} for j in np.argsort(-similarities[i]) if i!=j][:10]
-        payload.append({"id":row["id"],"recordId":row["recordId"],"text":row["text"],"verbatim":row["verbatim"],"x":float(xy[i,0]),"y":float(xy[i,1]),"near":near})
+        payload.append({"id":row["id"],"recordId":row["recordId"],"recordKind":row["recordKind"],"provenance":row["provenance"],"text":row["text"],"verbatim":row["verbatim"],"x":float(xy[i,0]),"y":float(xy[i,1]),"near":near})
     encoded=json.dumps({"model":MODELS[name][0],"points":payload},ensure_ascii=False,allow_nan=False).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
     template = (Path(__file__).resolve().parent.parent/"public"/"self-model-embedding.html").read_text(encoding="utf-8")
     marker='{"model":null,"points":[]}'
