@@ -300,3 +300,18 @@ test('regression: real short SNS improvement requests resolve existing approved 
  assert.ok(!production.some(x=>x.read.tool==='improvement_plan'));
  for(const q of ['ツイオペのAPI接続エラーを改善','Threadsの投稿スケジュールを改善','SNSの投稿を削除して','今日の天気'])assert.ok(!decisionReads(q).some(x=>x.read.args.id==='viral-post-pack'),q);
 });
+
+
+test('real short outcome requests route to existing domain capability without guessing a new workflow',()=>{
+ const cases=[
+  ['金ない。競合とかも考えて勝てるやつやってよ','monetization-intelligence','market-research-orchestrator'],
+  ['CURIOを面白くしたい','curio-editorial-workflow','human-md-creative-intelligence'],
+  ['サイトの集客を増やしたい','traffic-distribution-discovery','editorial-quality'],
+  ['YouTubeの再生数を伸ばしたい','youtube-view-growth-intelligence','consumer-model-context'],
+  ['英語教材のレベルを上げたい','comprehension-design'],
+  ['司法書士の教材を作って','comprehension-design'],
+  ['投稿のネタを補充して','viral-post-pack']
+ ];
+ for(const [q,...ids] of cases){const reads=decisionReads(q);for(const id of ids)assert.ok(reads.some(x=>x.read.args.id===id),q+': '+id);assert.ok(reads.length<=8);}
+ for(const q of ['お金がない','YouTubeの再生数は？','サイトのデプロイエラーを改善','CURIOの現在地','教材の削除','今日の天気'])assert.ok(!decisionReads(q).some(x=>['monetization-intelligence','curio-editorial-workflow','traffic-distribution-discovery','youtube-view-growth-intelligence','comprehension-design'].includes(x.read.args.id)),q);
+});
