@@ -11,20 +11,22 @@ import worldview_embedding as w
 def fixture(text="a"*721):
     return {"revision":1,"records":[
         {"id":"e","kind":"evidence","data":{"evidenceKind":"explicit","statement":text}},
-        {"id":"h","kind":"evidence","data":{"evidenceKind":"agent_hypothesis","statement":"not owner evidence"}},
-        {"id":"p","kind":"evidence","data":{"evidenceKind":"public_case","statement":"not owner evidence"}},
-        {"id":"a","kind":"axis","data":{"statement":"not an evidence"}},
+        
     ]}
 
 class EmbeddingTests(unittest.TestCase):
-    def test_chunks_and_exclusions(self):
-        rows=w.chunks(fixture())
-        self.assertEqual([(r["start"],r["end"]) for r in rows],[(0,360),(300,660),(600,721)])
-        self.assertTrue(all(r["recordId"]=="e" for r in rows))
-        self.assertEqual(rows[0]["text"][-60:],rows[1]["text"][:60])
-        self.assertEqual(rows[0]["sha256"],rows[1]["sha256"])
-        self.assertFalse(rows[0]["verbatim"])
+    def test_full_records_and_provenance(self):
+        doc=fixture()
+        doc["records"] += [{"id":"h","kind":"hypothesis","data":{"statement":"possible"}},{"id":"p","kind":"evidence","data":{"evidenceKind":"public_case","statement":"reference"}},{"id":"a","kind":"axis","data":{"label":"synthetic axis"}},{"id":"o","kind":"observation","data":{"axisId":"a","valueState":"unknown","value":None}}]
+        rows=w.chunks(doc)
+        self.assertEqual({r["recordId"] for r in rows},{"e","h","p","a","o"})
+        self.assertEqual({r["provenance"] for r in rows},{"owner-evidence","hypothesis","reference","model-record"})
+        e=[r for r in rows if r["recordId"]=="e"]
+        self.assertEqual(e[0]["text"][-60:],e[1]["text"][:60])
+        self.assertIn("関連概念: synthetic axis",next(r["text"] for r in rows if r["recordId"]=="o"))
+        self.assertIn("value: null",next(r["text"] for r in rows if r["recordId"]=="o"))
         with self.assertRaises(ValueError): w.chunks({"records":[]})
+        with self.assertRaises(ValueError): w.prepared_chunks({**doc,"preparedChunks":e})
     def test_scores_and_invalid_vectors(self):
         q=np.array([[1,0],[0,1]],dtype=np.float32)
         d=np.array([[0,1],[1,0],[-1,0]],dtype=np.float32)
@@ -69,7 +71,7 @@ class EmbeddingTests(unittest.TestCase):
             self.assertIn(r"\u003c/script\u003e",rendered)
             self.assertIn("connect-src 'none'",rendered)
             self.assertIn("intfloat/multilingual-e5-small",rendered)
-            self.assertEqual(w.validated_rows(src,out)[1][0]["text"],malicious)
+            self.assertIn(malicious,w.validated_rows(src,out)[1][0]["text"])
             src.write_text(json.dumps(fixture("changed source")),encoding="utf-8")
             with self.assertRaises(ValueError): w.validated_rows(src,out)
 
@@ -82,7 +84,7 @@ class EmbeddingTests(unittest.TestCase):
         vec=np.zeros((1,768),dtype=np.float32);vec[0,0]=1
         env={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"nomuonji/my-portal","GITHUB_REF":"refs/heads/main","GITHUB_EVENT_NAME":"workflow_dispatch"}
         output=io.StringIO()
-        with patch.dict(os.environ,env),patch("sys.stdin",io.StringIO(json.dumps({"source":fixture("invented private source")}))),patch.object(w,"encoder",return_value=lambda x,y:vec),redirect_stdout(output):
+        with patch.dict(os.environ,env),patch("sys.stdin",io.StringIO(json.dumps({"source":fixture("invented private source")}))),patch.object(w,"encoder",return_value=lambda x,y:np.repeat(vec,len(x),axis=0)),redirect_stdout(output):
             w.run_actions()
         raw=output.getvalue()
         self.assertNotIn("invented private source",raw)

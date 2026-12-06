@@ -65,16 +65,16 @@ test('store migration, retries, conflicting writes and shared authorization oper
   assert.equal(documents.get('contexts/life-direction-model').revision,4);
   const embeddingHelper=require('../functions/selfModelEmbedding');
   const initialInput=await store.embeddingInput(uid);
-  assert.equal(initialInput.source.revision,1);assert.equal(initialInput.source.records.length,1);
+  assert.equal(initialInput.source.revision,1);assert.equal(initialInput.source.records.length,8);assert.equal(new Set(initialInput.source.preparedChunks.map(x=>x.recordId)).size,8);
   assert.equal(initialInput.prior,null);
   assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');
   const buffer=Buffer.alloc(3072);buffer.writeFloatLE(1,0);
-  const derived={schemaVersion:1,embedding:embeddingHelper.MODEL,sourceRevision:1,rows:embeddingHelper.chunks(initialInput.source.records).map(x=>({...x,vector:buffer.toString('base64'),x:0,y:0}))};
+  const derived={schemaVersion:2,embedding:embeddingHelper.MODEL,sourceRevision:1,canaries:embeddingHelper.CANARIES.map(()=>buffer.toString('base64')),rows:embeddingHelper.chunks(initialInput.source.records).map(x=>({...x,vector:buffer.toString('base64'),x:0,y:0}))};
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],sha256:'bad'}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],vector:Buffer.alloc(3072).toString('base64')}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex('other',derived),/NOT_INITIALIZED/);
-  assert.equal((await store.saveEmbeddingIndex(uid,derived)).count,1);
-  const readback=await store.getEmbeddingIndex(uid);assert.equal(readback.status,'ready');assert.deepEqual(readback.index,derived);
+  assert.equal((await store.saveEmbeddingIndex(uid,derived)).recordCount,8);assert.ok([...documents.keys()].some(k=>k.startsWith('selfModelEmbeddingShards/')));
+  const readback=await store.getEmbeddingIndex(uid);assert.equal(readback.status,'ready');assert.deepEqual(readback.index,derived);assert.equal(Object.keys(readback.texts).length,derived.rows.length);
   assert.equal((await store.embeddingInput(uid)).prior.rows[0].vector[0],1);
   assert.equal((await store.get(uid)).revision,1);assert.equal((await store.get(uid)).recordCount,8);
   const first=await store.get(uid,{limit:3});assert.equal(first.items.length,3);assert.ok(first.nextCursor);
@@ -93,7 +93,7 @@ test('store migration, retries, conflicting writes and shared authorization oper
   const exported=await store.exportModel(uid);assert.equal(exported.records.length,9);assert.equal(exported.events.length,2);assert.ok(!Object.hasOwn(exported.events[0],'ownerId'));
   const vector=await store.vector(uid);assert.deepEqual(vector.projections.position.values,[null]);assert.deepEqual(vector.projections.position.mask,[false]);
   await assert.rejects(()=>store.removeRecords(uid,{ids:['E1'],expectedRevision:2,reason:'remove',idempotencyKey:'remove-bad'}),/REFERENCE/);
-  const removed=await store.removeRecords(uid,{ids:['unknown-a'],expectedRevision:2,reason:'remove synthetic',idempotencyKey:'remove-good'});assert.equal(removed.recordCount,8);assert.equal(removed.historyRetained,true);assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');assert.equal((await store.embeddingInput(uid)).prior,null);
+  const removed=await store.removeRecords(uid,{ids:['unknown-a'],expectedRevision:2,reason:'remove synthetic',idempotencyKey:'remove-good'});assert.equal(removed.recordCount,8);assert.equal(removed.historyRetained,true);assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');assert.equal((await store.embeddingInput(uid)).prior,null);assert.ok(![...documents.keys()].some(k=>k.startsWith('selfModelEmbeddingShards/')));
   await assert.rejects(()=>store.erase(uid,{expectedRevision:3,confirmation:'wrong'}),/INVALID/);
   documents.set('selfModelGrants/retired',{modelId:createHash('sha256').update(JSON.stringify(uid)).digest('hex'),ownerId:uid,active:false});
   const erased=await store.erase(uid,{expectedRevision:3,confirmation:'ERASE SELF MODEL'});assert.equal(erased.erased,true);assert.ok([...documents.keys()].every(k=>k==='contexts/life-direction-model'));assert.equal((await store.get(uid)).migrationAvailable,false);await assert.rejects(()=>store.migrate(uid),/SOURCE_ERASED/);
@@ -111,4 +111,28 @@ test('release proof is limited to a fresh exact fixed-action request and does no
  assert.equal(verifyProof({...proof,timestamp:String(now+1)},env,now),false);
  assert.equal(verifyProof(proof,()=> 'different-synthetic-signing-key-0123456789',now),false);
  assert.equal(verifyProof(proof,()=>'',now),false);
+});
+
+
+test('signed transfer is action and body bound',()=>{
+ const {makeProof,verifyProof}=require('../functions/selfModelEmbeddingRelease');
+ const now=1700000000000,env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-embedding-signing-key-0123456789':undefined;
+ const p=makeProof(env,'save','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
+ assert.equal(verifyProof(env,'save','{}',ts,sig,now),true);
+ assert.equal(verifyProof(env,'input','{}',ts,sig,now),false);
+ assert.equal(verifyProof(env,'save','{} ',ts,sig,now),false);
+ assert.equal(verifyProof(env,'save','{}',ts,sig,now+120001),false);
+});
+test('Cloudflare is query-only and cross-runtime compatibility fails closed',async()=>{
+ const cloud=require('../functions/selfModelCloudEmbedding'),helper=require('../functions/selfModelEmbedding');
+ const read=n=>({WORLDVIEW_CF_ACCOUNT_ID:'a'.repeat(32),WORLDVIEW_CF_AI_TOKEN:'synthetic-token',WORLDVIEW_CF_FREE_ONLY:'confirmed-free'})[n];let calls=0;
+ const unit=Array(768).fill(0);unit[0]=1;
+ const fetcher=async(url,opts)=>{calls++;assert.match(url,/embeddinggemma-2$/);const b=JSON.parse(opts.body);assert.ok(b.input.every(t=>t.startsWith('task: search result | query: ')));return {ok:true,json:async()=>({success:true,result:{model:'@cf/google/embeddinggemma-2',data:b.input.map((_,index)=>({index,embedding:unit}))}})};};
+ await assert.rejects(()=>cloud.embed(['source'],'document',{read,fetcher}),/QUERY_ONLY/);assert.equal(calls,0);
+ await assert.rejects(()=>cloud.embed(['test'],'query',{read:()=>'',fetcher}),/SETUP_REQUIRED/);assert.equal(calls,0);
+ const canaries=helper.CANARIES.map(()=>cloud.encode(unit));
+ assert.deepEqual(await cloud.compatibleQuery('test',{canaries},{read,fetcher}),unit);
+ const other=Array(768).fill(0);other[1]=1;
+ await assert.rejects(()=>cloud.compatibleQuery('test',{canaries:helper.CANARIES.map(()=>cloud.encode(other))},{read,fetcher}),/INCOMPATIBLE/);
+ await assert.rejects(()=>cloud.embed(['test'],'query',{read,fetcher:async()=>({ok:false,status:429})}),/FREE_LIMIT/);
 });
