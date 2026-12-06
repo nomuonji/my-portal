@@ -2457,6 +2457,22 @@ function createStore(options) {
     return skillCasebook({...input,baseId:id,releasedVersion:Number(version)});
   }
 
+  // Fixed, read-only corpus for a private CPU benchmark; no author identity or feedback commentary.
+  async function ratedCreativeBenchmarkCorpus(){
+    const id='viral-post-method-discovery', before=value(await baseRef(id).get());
+    if(!before)throw Error('CREATIVE_BENCHMARK_UNAVAILABLE');
+    const snap=await db().collection(COLLECTIONS.trials).where('baseId','==',id).where('status','==','rated').limit(3001).get();
+    if(snap.docs.length>3000)throw Error('CREATIVE_BENCHMARK_CAPACITY');
+    const records=snap.docs.map(doc=>doc.data());
+    const after=value(await baseRef(id).get());
+    if(!after||after.revision!==before.revision)throw Error('CREATIVE_BENCHMARK_REVISION_CONFLICT');
+    const rows=records.filter(t=>['pass','fail'].includes(t.verdict)&&typeof t.body==='string'&&t.body.trim()).map(t=>({
+      id:t.id,body:t.body,verdict:t.verdict,runId:t.runId||null,materialKey:t.materialKey||null,sourceIds:t.sourceIds||[]
+    }));
+    if(!rows.length||new Set(rows.map(t=>t.id)).size!==rows.length)throw Error('CREATIVE_BENCHMARK_INVALID');
+    return {schemaVersion:1,baseId:id,revision:before.revision,ratedCount:records.length,rows};
+  }
+
   // Retarget a released legacy Intelligence workflow to its equivalent Skill Pack
   // without creating a fake release, changing the approved version or resetting H/T history.
   async function migrateLegacyPackTarget(input) {
@@ -2590,7 +2606,7 @@ function createStore(options) {
   // Compact summary used by the Agent Intelligence bundle resolver.
   async function brief(input) { return get({ id: input?.id, view: 'brief' }); }
 
-  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook, currentSkillCasebook };
+  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook, currentSkillCasebook, ratedCreativeBenchmarkCorpus };
 }
 
 const store = createStore();
