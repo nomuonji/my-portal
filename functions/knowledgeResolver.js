@@ -207,11 +207,27 @@ function decisionReads(task,phase){
   add({tool:"context_get",args:{id:"XqUO9k5sELcRiiVTnsZr",includeHistory:false}},"過去の失敗機構を再利用");
  }
  if(technical)return reads;
+ // Owner-directed self-understanding is a distinct, bounded private use.
+ // Do not route private data into market research, public writing, or routine work.
+ const ownerActivity=/(?:俺|私|僕|自分|本人)(?:に合う|に向いている|に向いた|にふさわしい).{0,16}(?:活動|生き方|人生|役割|仕事)|(?:俺|私|僕|自分|本人)(?:は|が)何を(?:すべき|なすべき)|(?:俺|私|僕|自分|本人)の(?:人生設計|人生の方向性|生き方|活動方針)/.test(t);
+ const ownerReflection=(ownerActivity||/(?:俺|私|僕|自分|本人)の(?:人生|思想|価値観|自己理解|自己モデル)|(?:俺|私|僕|自分|本人)について.{0,12}(?:自己理解|人生設計|思想|価値観)/.test(t))
+  && !market && !social && !OPERATIONAL_RE.test(t) && !/公開|第三者|投稿|広告|営業|顧客|記事|翻訳|学術/.test(t);
+ const worldMechanism=/(?:世界モデル|半ポリフォニー|社会モデル|多声的創作|社会風刺|界隈形成|sf(?:作家|小説|作品|の世界|を)|社会(?:現象|構造|制度)|(?:人物|主体|集団|文化|制度|人間関係).{0,16}(?:相互作用|利害|認識差|衝突|変化))/.test(t);
+ if(!OPERATIONAL_RE.test(t)&&selected!=="publication"){
+  if(ownerReflection){
+   add({tool:"self_model_get",args:{kind:"axis",limit:20}},"本人の自己理解・活動選択に関連する軸を確認。私的内容は本人向け判断に限定し、必要部分だけ追加取得");
+   if(ownerActivity){
+    add({tool:"context_get",args:{id:"curio-editorial-workflow",includeHistory:false}},"本人の活動・文化選択なら嗜好の実例を必要時に比較");
+    add({tool:"context_get",args:{id:"personal-edge-inventory",includeHistory:false}},"本人の活動選択なら実行可能な保有資産を確認");
+   }
+  }
+  if(worldMechanism||(ownerReflection&&ownerActivity))add(skillRead("consumer-model-context"),"関係・制度・文化が結論を変えるとき、適切な社会モデル参照と主体モデルを選択し相互作用を考える。実測と合成を区別");
+ }
  if(social){
   add({tool:"skill_pack_get",args:{id:"viral-post-pack",resolve:true,manifestOnly:true}},"投稿制作に使える承認版を解決。候補版を無断採用しない");
   if(/ついオペ|ツイオペ|tweets\s*operator/i.test(t)||/下書き|補充/.test(t))add({tool:"context_get",args:{id:"q0ySa5XOqGvywnNtjpmU",includeHistory:false}},"運用方針・在庫・権限を既存正本で確認");
   if(selected==="revision")add({tool:"improvement_plan",args:{contextId:"ZDwVrySLVx0PjlqdyxDK"}},"既存の投稿創作改善・不採用施策を確認してから変更");
-  if(["ideation","production","revision"].includes(selected))add(skillRead("consumer-model-context"),"読者モデルは企画・選別側で必要時に利用");
+  if(["ideation","production","revision"].includes(selected))add(skillRead("consumer-model-context"),"読者モデルを企画・選別側で使用。社会的な利害・規範・反応の連鎖が題材に重要なら関連社会モデルも選択参照");
   add(skillRead("social-post-quality-gate"),"投稿本文の独立した品質判定");
  }
  // Prioritize existing domain-specific authority and complementary knowledge
@@ -267,7 +283,8 @@ async function executionAdvice(result,loadTaste=keys=>require("./personalTasteSt
  // Technical and routine work with no linked attempt must not receive private
  // taste records. A linked attempt or creative scope justifies a bounded read.
  const linked=!!result.brief?.recentAttempts?.length||!!result.workItem?.metadata?.relatedAttemptIds?.length||!!result.attempt?.previousAttemptId;
- const nextReads=decisionReads(scope.decisionTask);
+ // A work item or research attempt is not authorization to access the owner’s private model.
+ const nextReads=decisionReads(scope.decisionTask).filter(x=>x.read.tool!=="self_model_get");
  if(!scope.creative&&!linked)return nextReads.length?{decisionReads:nextReads,note:"Use relevant read pointers at the indicated decision before acting; skip already read sources."}:null;
  const skillRefs=nextReads.map(x=>x.read).filter(x=>x.tool==="chat_skill_get");
  try{
