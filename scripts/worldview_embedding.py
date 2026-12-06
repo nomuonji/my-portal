@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import time
 
+DEFAULT_MODEL = "ruri"
+
 MODELS = {
     "gemma2": ("google/embeddinggemma-2", "f9972ac22e696a105c482202646979e33e4b5a1e", 768),
     "ruri": ("cl-nagoya/ruri-v3-310m", "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3", 768),
@@ -165,6 +167,116 @@ def run_private(args):
     finally:
         tmp.unlink(missing_ok=True)
     print(f"records: {len(rows)}, new unique chunks: {len(missing)}")
+    return result
+
+def validated_rows(source, index):
+    """Rejoin only exact matching source chunks. Reject stale or incompatible exports."""
+    doc = json.loads(Path(source).expanduser().read_text(encoding="utf-8"))
+    result = json.loads(Path(index).expanduser().read_text(encoding="utf-8"))
+    meta = result.get("embedding", {})
+    name = next((k for k,v in MODELS.items() if list(v)==[meta.get("model"),meta.get("revision"),meta.get("dimension")]), None)
+    if name is None or not meta.get("normalized") or meta.get("role")!="document" or meta.get("chunkSize")!=CHUNK or meta.get("overlap")!=OVERLAP:
+        raise ValueError("Unknown embedding model or incompatible schema")
+    original = chunks(doc)
+    byid = {r["id"]:r for r in result["rows"]}
+    if len(byid)!=len(result["rows"]) or set(byid)!={r["id"] for r in original} or doc.get("revision")!=result.get("sourceRevision"):
+        raise ValueError("Source revision/record IDs do not match; run embed again")
+    rows = []
+    for row in original:
+        found = byid[row["id"]]
+        if any(found.get(k)!=row[k] for k in ("recordId","start","end","sha256","verbatim")):
+            raise ValueError("Source text has changed; run embed again")
+        rows.append({**row,"vector":found["vector"]})
+    vectors = check_vectors([r["vector"] for r in rows],len(rows),meta["dimension"])
+    return name, rows, vectors
+
+def run_search(args):
+    if os.environ.get("GITHUB_ACTIONS"):
+        raise SystemExit("Private search is not permitted in GitHub Actions.")
+    import numpy as np
+    name, rows, vectors = validated_rows(args.input,args.index)
+    q = encoder(name)([args.query],"query")[0]
+    for i in np.argsort(-(vectors@q))[:10]:
+        r=rows[int(i)]
+        print(f'{r["recordId"]} [{float(vectors[i]@q):.3f}] {r["text"]}')
+
+def run_view(args):
+    if os.environ.get("GITHUB_ACTIONS"):
+        raise SystemExit("Private visualization is not permitted in GitHub Actions.")
+    import numpy as np
+    name, rows, vectors = validated_rows(args.input,args.index)
+    # Create the report only under an explicit local path, never in a Git worktree.
+    target = Path(args.output).expanduser().resolve()
+    if target in (Path(args.input).expanduser().resolve(),Path(args.index).expanduser().resolve()):
+        raise ValueError("Report cannot overwrite source or index")
+    if any((p/".git").exists() for p in target.parents):
+        raise ValueError("Report must be outside a Git worktree")
+    centered=vectors-vectors.mean(axis=0)
+    u,s,_=np.linalg.svd(centered,full_matrices=False)
+    xy=np.zeros((len(rows),2))
+    k=min(2,len(s))
+    xy[:,:k]=u[:,:k]*s[:k]
+    # Cosine similarity is based on the full dimensional vectors, not projected points.
+    similarities=vectors@vectors.T
+    payload=[]
+    for i,row in enumerate(rows):
+        near=[{"i":int(j),"score":float(similarities[i,j])} for j in np.argsort(-similarities[i]) if i!=j][:10]
+        payload.append({"id":row["id"],"recordId":row["recordId"],"text":row["text"],"verbatim":row["verbatim"],"x":float(xy[i,0]),"y":float(xy[i,1]),"near":near})
+    encoded=json.dumps({"model":MODELS[name][0],"points":payload},ensure_ascii=False,allow_nan=False).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
+    template = (Path(__file__).resolve().parent.parent/"public"/"self-model-embedding.html").read_text(encoding="utf-8")
+    marker='{"model":null,"points":[]}'
+    if template.count(marker)!=1:
+        raise ValueError("Report template missing or ambiguous")
+    target.parent.mkdir(parents=True,exist_ok=True)
+    # Exclusive creation via a private temp file and atomic replacement.
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=target.parent,delete=False) as f:
+        tmp=Path(f.name)
+        try:
+            os.chmod(tmp,0o600)
+            f.write(template.replace(marker,encoded))
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp,target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    print(f"Local map: {target}")
+    if getattr(args,"open",False):
+        import webbrowser
+        webbrowser.open(target.as_uri())
+
+def run_gui():
+    """Owner-only file chooser; no web service or cloud API."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        raise SystemExit("Private GUI is not permitted in GitHub Actions.")
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    from types import SimpleNamespace
+    root=tk.Tk()
+    root.withdraw()
+    src=filedialog.askopenfilename(title="My Portal 自己モデルのJSONを選択",filetypes=[("JSON","*.json")])
+    if not src:
+        root.destroy()
+        return
+    dest=filedialog.askdirectory(title="非公開の保存フォルダを選択（Gitや同期フォルダ以外）")
+    if not dest:
+        root.destroy()
+        return
+    index=str(Path(dest)/"worldview-embeddings.json")
+    report=str(Path(dest)/"worldview-map.html")
+    try:
+        run_private(SimpleNamespace(input=src,output=index,model=DEFAULT_MODEL))
+        run_view(SimpleNamespace(input=src,index=index,output=report,open=True))
+        messagebox.showinfo("完了","思想マップを作成しました。HTMLとベクトルJSONは私的データを含むので公開しないでください。")
+    except Exception as exc:
+        messagebox.showerror("処理に失敗",str(exc))
+        raise
+    finally:
+        root.destroy()
 
 def main():
     parser=argparse.ArgumentParser()
@@ -172,14 +284,30 @@ def main():
     b=sub.add_parser("benchmark")
     b.add_argument("--model",choices=MODELS,required=True)
     p=sub.add_parser("embed")
-    p.add_argument("--model",choices=MODELS,required=True)
+    p.add_argument("--model",choices=MODELS,default=DEFAULT_MODEL)
     p.add_argument("--input",required=True)
     p.add_argument("--output",required=True)
+    search=sub.add_parser("search")
+    search.add_argument("--input",required=True)
+    search.add_argument("--index",required=True)
+    search.add_argument("--query",required=True)
+    view=sub.add_parser("view")
+    view.add_argument("--input",required=True)
+    view.add_argument("--index",required=True)
+    view.add_argument("--output",required=True)
+    view.add_argument("--open",action="store_true")
+    sub.add_parser("gui")
     a=parser.parse_args()
     if a.command=="benchmark":
         print(json.dumps(benchmark(a.model),ensure_ascii=False))
-    else:
+    elif a.command=="embed":
         run_private(a)
+    elif a.command=="search":
+        run_search(a)
+    elif a.command=="view":
+        run_view(a)
+    else:
+        run_gui()
 
 if __name__=="__main__":
     main()
