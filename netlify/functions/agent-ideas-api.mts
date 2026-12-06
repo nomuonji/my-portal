@@ -7,6 +7,8 @@ const worldMarketLiveSmoke: any = (worldMarketLiveSmokeImport as any).default ??
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as selfModelReleaseImport from "../../functions/selfModelRelease.js";
 import * as selfModelEmbeddingReleaseImport from "../../functions/selfModelEmbeddingRelease.js";
+import * as creativeStyleReleaseImport from "../../functions/creativeStyleBenchmarkRelease.js";
+const creativeStyleRelease:any=(creativeStyleReleaseImport as any).default??creativeStyleReleaseImport;
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
 const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
 const selfModelEmbeddingRelease: any = (selfModelEmbeddingReleaseImport as any).default ?? selfModelEmbeddingReleaseImport;
@@ -189,6 +191,20 @@ export default async (request: Request) => {
         const stage=typeof (e as any)?.stage==="string"?(e as any).stage:"owner-resolution";
         return json({error:code,stage},Number((e as any)?.status)||500);
       }
+    }
+    // Fixed owner-authorized benchmark corpus; no generic export or chosen source.
+    if(url.pathname==="/api/agent-ideas/self-model/embedding-sync/style-benchmark-input"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      if(Number(request.headers.get("content-length")||0)>2)return json({error:"CREATIVE_BENCHMARK_FORBIDDEN"},403);
+      const raw=await request.text();
+      if(!creativeStyleRelease.verifyProof(env,raw,request.headers.get("x-style-time"),request.headers.get("x-style-signature")))return json({error:"CREATIVE_BENCHMARK_FORBIDDEN"},403);
+      try{
+        await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        const data=await explorationBaseStore.ratedCreativeBenchmarkCorpus();
+        const body=JSON.stringify(data);
+        if(new TextEncoder().encode(body).length>1000000)return json({error:"CREATIVE_BENCHMARK_CAPACITY"},413);
+        return new Response(body,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+      }catch(e){return json({error:"CREATIVE_BENCHMARK_UNAVAILABLE"},503);}
     }
     // Dedicated, narrowly scoped owner-authorized embedding transfer; no caller-selected owner.
     if (url.pathname.startsWith("/api/agent-ideas/self-model/embedding-sync/")) {
