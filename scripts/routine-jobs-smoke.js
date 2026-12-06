@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS,latestClosedSlot,slotOutcome}
+const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS,latestClosedSlot,slotOutcome,runs}
  =require('../functions/routineJobStore');
 
 test('abandoned claims are identified without treating their artifacts as proven failed',()=>{
@@ -102,4 +102,36 @@ test('coverage distinguishes open windows, recent config changes and absent hist
  assert.equal(slotOutcome(changed,null,0).recordStatus,'not_recorded_configuration_uncertain');
  const unknown=latestClosedSlot({...job,updatedAt:undefined},Date.parse('2026-12-06T10:40:00Z'));
  assert.equal(slotOutcome(unknown,null,0).recordStatus,'not_recorded_configuration_uncertain');
+});
+
+test('legacy unfiltered run request obtains each active job outcome without scanning per-job history',async()=>{
+ const now=Date.parse('2026-12-06T10:40:00Z');
+ const writer={id:'writer',status:'active',slots:['04:30','10:30','14:30','20:30'],updatedAt:'2026-12-01T00:00:00Z'};
+ const research={...writer,id:'research',slots:['16:30']};
+ const prep={...research,id:'prep'};
+ const doc=x=>({id:x.id,data:()=>x});
+ const recent={id:'writer--20261206--1430',jobId:'writer',status:'failed',startedAt:'2026-12-06T05:34:00Z',result:{reconciledAfterStall:true}};
+ const directReads=[];
+ let activeQueries=0;
+ const database={collection(path){
+  if(path.endsWith('/routineJobs'))return {where(){activeQueries++;return {limit(){return {get:async()=>({docs:[writer,research,prep].map(doc)})}}}}};
+  if(!path.endsWith('/routineJobRuns'))throw Error('unexpected collection '+path);
+  return {orderBy(){return {limit(){return {get:async()=>({docs:[doc(recent)]})}}}},
+   doc(id){directReads.push(id);return {get:async()=>{
+    if(id===recent.id)return {exists:true,data:()=>recent};
+    if(id.startsWith('prep--'))throw Error('unavailable');
+    return {exists:false};
+   }}}
+  };
+ }};
+ const result=await runs({limit:12},database,now);
+ assert.deepEqual(result.items.map(x=>x.id),[recent.id]);
+ assert.deepEqual(result.coverage.items.map(x=>[x.jobId,x.recordStatus]),[['writer','failed'],['research','not_recorded'],['prep','read_unavailable']]);
+ assert.equal(result.coverage.items[0].resultUnverified,true);
+ assert.equal(result.coverage.complete,false);
+ assert.deepEqual(directReads,['writer--20261206--1430','research--20261206--1630','prep--20261206--1630']);
+ assert.equal(activeQueries,1);
+ assert.equal((await runs({limit:12,includeCoverage:false},database,now)).coverage,undefined);
+ assert.equal((await runs({jobId:'writer',limit:12},database,now)).coverage,undefined);
+ assert.equal(activeQueries,1);
 });
