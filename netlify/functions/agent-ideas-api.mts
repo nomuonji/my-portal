@@ -203,6 +203,7 @@ export default async (request: Request) => {
           if (action === "plan") return json(await selfModel.plan(uid));
           if (action === "export") return json(await selfModel.exportModel(uid));
           if (action === "vector") return json(await selfModel.vector(uid));
+          if (action === "embedding") return json(await selfModel.getEmbeddingIndex(uid));
           return json(await selfModel.get(uid, {kind:url.searchParams.get("kind")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:url.searchParams.get("limit")||undefined}));
         }
         if (request.method === "POST") {

@@ -73,5 +73,23 @@ class EmbeddingTests(unittest.TestCase):
             src.write_text(json.dumps(fixture("changed source")),encoding="utf-8")
             with self.assertRaises(ValueError): w.validated_rows(src,out)
 
+    def test_actions_stream_requires_main_and_excludes_source_text(self):
+        import io
+        from contextlib import redirect_stdout
+        import base64
+        with patch.dict(os.environ,{"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"nomuonji/my-portal","GITHUB_REF":"refs/pull/1/merge","GITHUB_EVENT_NAME":"pull_request"}):
+            with self.assertRaises(SystemExit): w.run_actions()
+        vec=np.zeros((1,768),dtype=np.float32);vec[0,0]=1
+        env={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"nomuonji/my-portal","GITHUB_REF":"refs/heads/main","GITHUB_EVENT_NAME":"workflow_dispatch"}
+        output=io.StringIO()
+        with patch.dict(os.environ,env),patch("sys.stdin",io.StringIO(json.dumps({"source":fixture("invented private source")}))),patch.object(w,"encoder",return_value=lambda x,y:vec),redirect_stdout(output):
+            w.run_actions()
+        raw=output.getvalue()
+        self.assertNotIn("invented private source",raw)
+        result=json.loads(raw)
+        self.assertEqual(result["embedding"]["dimension"],768)
+        self.assertEqual(len(base64.b64decode(result["rows"][0]["vector"])),3072)
+        self.assertEqual(result["rows"][0]["x"],0)
+
 if __name__=="__main__":
     unittest.main()

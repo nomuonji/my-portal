@@ -1,5 +1,5 @@
 """Offline-inference embedding CLI and public synthetic retrieval benchmark.
-Never pass a private export to CI. No network inference or upload.
+Private Actions processing is allowed only through the dedicated main-branch sync runner. No external inference API.
 """
 import argparse
 import hashlib
@@ -120,6 +120,47 @@ def benchmark(name):
             "load_seconds":round(load,2),"encode_seconds":round(seconds,2),
             "packages":{p:md.version(p) for p in ("torch","transformers","sentence-transformers")}}
 
+def build_index(doc, prior, name):
+    rows = chunks(doc)
+    mid, revision, dim = MODELS[name]
+    identity = {"model":mid,"revision":revision,"dimension":dim,"role":"document",
+                "normalized":True,"chunkSize":CHUNK,"overlap":OVERLAP}
+    old = {}
+    if prior and prior.get("embedding") == identity:
+        for row in prior["rows"]:
+            old[row["sha256"]] = check_vectors([row["vector"]],1,dim)[0].tolist()
+    missing = {r["sha256"]:r["text"] for r in rows if r["sha256"] not in old}
+    if missing:
+        encode = encoder(name)
+        values = encode(list(missing.values()),"document")
+        old.update(zip(missing,values.tolist()))
+    # Save references + vectors, not a duplicate copy of private source text.
+    result = {"schemaVersion":1,"embedding":identity,"sourceRevision":doc.get("revision"),
+              "rows":[{**{k:v for k,v in r.items() if k!="text"},"vector":old[r["sha256"]]} for r in rows]}
+    return result, len(missing)
+
+def run_actions():
+    import sys
+    import numpy as np
+    if (os.environ.get("GITHUB_ACTIONS") != "true" or
+            os.environ.get("GITHUB_REPOSITORY") != "nomuonji/my-portal" or
+            os.environ.get("GITHUB_REF") != "refs/heads/main" or
+            os.environ.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch")):
+        raise SystemExit("Dedicated production runner required")
+    payload = json.load(sys.stdin)
+    result, missing = build_index(payload["source"], payload.get("prior"), DEFAULT_MODEL)
+    v = check_vectors([r["vector"] for r in result["rows"]], len(result["rows"]), MODELS[DEFAULT_MODEL][2])
+    centered = v - v.mean(axis=0)
+    u, s, _ = np.linalg.svd(centered, full_matrices=False)
+    xy = np.zeros((len(v), 2))
+    xy[:, :min(2,len(s))] = u[:, :2] * s[:2]
+    import base64
+    for i,row in enumerate(result["rows"]):
+        row["vector"] = base64.b64encode(v[i].astype("<f4").tobytes()).decode("ascii")
+        row["x"], row["y"] = map(float,xy[i])
+    # Stdout is a private pipe to the Node runner, never a workflow log.
+    json.dump(result,sys.stdout,allow_nan=False,separators=(",",":"))
+
 def run_private(args):
     if os.environ.get("GITHUB_ACTIONS"):
         raise SystemExit("Private Self Model inputs are prohibited on GitHub Actions; use an owner-controlled local environment.")
@@ -131,25 +172,8 @@ def run_private(args):
     if any((p/".git").exists() for p in [target.resolve().parent,*target.resolve().parents]):
         raise ValueError("Output must be outside a Git worktree")
     doc = json.loads(src.read_text(encoding="utf-8"))
-    rows = chunks(doc)
-    name = args.model
-    mid, revision, dim = MODELS[name]
-    identity = {"model":mid,"revision":revision,"dimension":dim,"role":"document",
-                "normalized":True,"chunkSize":CHUNK,"overlap":OVERLAP}
-    old = {}
-    if target.exists():
-        prior = json.loads(target.read_text(encoding="utf-8"))
-        if prior.get("embedding") == identity:
-            for row in prior["rows"]:
-                old[row["sha256"]] = check_vectors([row["vector"]],1,dim)[0].tolist()
-    missing = {r["sha256"]:r["text"] for r in rows if r["sha256"] not in old}
-    if missing:
-        encode = encoder(name)
-        values = encode(list(missing.values()),"document")
-        old.update(zip(missing,values.tolist()))
-    # Save references + vectors, not a duplicate copy of private source text.
-    result = {"schemaVersion":1,"embedding":identity,"sourceRevision":doc.get("revision"),
-              "rows":[{**{k:v for k,v in r.items() if k!="text"},"vector":old[r["sha256"]]} for r in rows]}
+    prior = json.loads(target.read_text(encoding="utf-8")) if target.exists() else None
+    result, missing_count = build_index(doc, prior, args.model)
     target.parent.mkdir(parents=True,exist_ok=True)
     import tempfile
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as f:
@@ -166,7 +190,7 @@ def run_private(args):
         os.replace(tmp,target)
     finally:
         tmp.unlink(missing_ok=True)
-    print(f"records: {len(rows)}, new unique chunks: {len(missing)}")
+    print(f"records: {len(result['rows'])}, new unique chunks: {missing_count}")
     return result
 
 def validated_rows(source, index):
@@ -297,6 +321,7 @@ def main():
     view.add_argument("--output",required=True)
     view.add_argument("--open",action="store_true")
     sub.add_parser("gui")
+    sub.add_parser("actions-sync")
     a=parser.parse_args()
     if a.command=="benchmark":
         print(json.dumps(benchmark(a.model),ensure_ascii=False))
@@ -306,6 +331,8 @@ def main():
         run_search(a)
     elif a.command=="view":
         run_view(a)
+    elif a.command=="actions-sync":
+        run_actions()
     else:
         run_gui()
 
