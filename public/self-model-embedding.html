@@ -1,101 +1,23 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>世界観 Embedding | ローカル</title>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>世界観マップ — 非公開</title>
 <style>
-:root{color-scheme:dark;--bg:#131719;--panel:#1e2529;--line:#38474b;--ink:#edf1f2;--accent:#87d2c0}*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0}main{max-width:1000px;padding:28px 18px;margin:auto}h1{font-size:28px;margin:0}h2{font-size:18px}p{margin:.5rem 0}.muted{color:#aebbbd;font-size:13px}.card{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:20px;margin:16px 0}button,input{font:inherit}button{background:var(--accent);color:#10221e;font-weight:700;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}button:disabled{opacity:.4;cursor:default}input[type=search]{background:#101719;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;width:min(100%,520px)}progress{width:100%;accent-color:var(--accent)}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}#map{width:100%;height:340px;background:#12191c;border-radius:8px}.result{border-top:1px solid var(--line);padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}.result button{font-size:12px;padding:5px 9px}.error{color:#ffb3a7}svg circle{cursor:pointer;fill:var(--accent);opacity:.8}svg circle:hover,svg circle:focus{stroke:white;stroke-width:2;opacity:1}svg line{stroke:#35474b;stroke-dasharray:4 4}svg text{fill:#9dacb0;font-size:11px}
-</style></head><body><main><p class="muted">PRIVATE / LOCAL ONLY</p><h1>世界観 Embedding</h1><p>日本語対応の意味ベクトルで、自己モデルの根拠を探索する。</p>
-<section class="card"><h2>1. モデルを準備</h2><p>APIキー・有料推論なし。初回に公開のモデルと実行ライブラリ（モデル約118 MB＋付属ファイル）を取得します。推論は端末上で実行します。</p><p class="muted">公開コード・重みの読み込み後に本人データを選択してください。クラウド推論への送信、永続的なデータ保存、My Portalへの書き戻しは行いません。</p><button id="init">無料モデルを読み込む</button><p id="status" role="status" aria-live="polite">未準備</p><progress id="progress" hidden></progress></section>
-<section class="card"><h2>2. 自己モデルを取り込む</h2><p>My Portal → 自己モデル → データ管理 → JSONを保存、で取得したファイルを選択。</p><input id="file" type="file" accept=".json,application/json" disabled><p class="muted">本人の発言・反応・経験の根拠のみ。AI仮説や公開事例は除外します。根拠の記述が要約である場合、原文扱いしません。</p><button id="build" disabled>ベクトル化</button> <button id="save" disabled>ベクトルJSONを保存</button><p id="count" role="status"></p></section>
-<section class="card"><h2>3. 思想空間</h2><svg id="map" viewBox="0 0 800 340" role="img" aria-label="PCAによる思想の分布"></svg><p class="muted">PCAによる2次元投影。点を選ぶと近い根拠が表示されます。近さは意味の類似であって、賛否や価値観の一致を表すものではありません。</p><div class="row"><input id="query" type="search" placeholder="自然文で思想を探す" disabled><button id="search" disabled>意味検索</button></div><div id="results" aria-live="polite"></div></section></main>
-<script type="module">
-function segments(doc){
- if(!doc||!Array.isArray(doc.records))throw Error('My Portalの自己モデルJSONを選択してください。');
- const accepted=new Set(['explicit','explicit_reaction','self_report','experience_report']);
- const out=[];
- for(const r of doc.records){
-  if(r.kind!=='evidence'||!accepted.has(r.data?.evidenceKind)||typeof r.data.statement!=='string')continue;
-  const chars=Array.from(r.data.statement.trim());
-  for(let start=0;start<chars.length;start+=130){
-   const end=Math.min(start+160,chars.length);
-   out.push({id:r.id+':'+start,recordId:r.id,source:String(r.data.source||''),text:chars.slice(start,end).join(''),start,end,verbatim:r.data.verbatim===true});
-   if(end===chars.length)break;
-  }
- }
- if(!out.length)throw Error('本人の発言・経験に該当する根拠がありません。');
- return out;
-}
-function dot(a,b){if(a.length!==b.length)throw Error('次元不一致');return a.reduce((s,x,i)=>s+x*b[i],0);}
-function unit(a){const n=Math.sqrt(dot(a,a));if(!Number.isFinite(n)||n<=0)throw Error('無効なベクトル');return a.map(x=>x/n);}
-function nearest(rows,q,exclude=''){return rows.filter(r=>r.id!==exclude).map(r=>({...r,score:dot(r.vector,q)})).sort((a,b)=>b.score-a.score).slice(0,10);}
-function project(rows){
- if(rows.length<2)return rows.map(r=>({...r,x:0,y:0}));
- const d=rows[0].vector.length,mean=Array(d).fill(0);
- for(const r of rows)r.vector.forEach((x,i)=>mean[i]+=x/rows.length);
- const centered=rows.map(r=>r.vector.map((x,i)=>x-mean[i]));
- const basis=[];
- for(let k=0;k<2;k++){
-  let v=Array.from({length:d},(_,i)=>Math.sin((i+1)*(k+1)*1.413));
-  const orth=x=>{for(const b of basis){const p=dot(x,b);x=x.map((a,i)=>a-p*b[i]);}return x;};
-  try{
-   v=unit(orth(v));
-   for(let t=0;t<40;t++){
-    const w=Array(d).fill(0);
-    for(const a of centered){const p=dot(a,v);a.forEach((x,i)=>w[i]+=x*p);}
-    v=unit(orth(w));
-   }
-  }catch{v=Array(d).fill(0);}
-  basis.push(v);
- }
- return rows.map((r,i)=>({...r,x:dot(centered[i],basis[0]),y:dot(centered[i],basis[1])}));
-}
+:root{color-scheme:dark;--bg:#14181b;--panel:#1e2529;--line:#3b484d;--text:#e7eff2;--muted:#9fb0b8;--accent:#83cabd}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,sans-serif}main{max-width:1240px;margin:auto;padding:24px}h1,h2,p{margin:.4em 0}h1{font-size:27px}h2{font-size:18px}small,.muted{color:var(--muted)}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.layout{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin:20px 0}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}#map{display:block;width:100%;height:auto;min-height:320px;background:#11181c;border-radius:8px}svg circle{cursor:pointer;fill:var(--accent);stroke:#162a2c;stroke-width:1.5;opacity:.85}svg circle.active,svg circle:focus{stroke:#fff;stroke-width:3;opacity:1}svg line{stroke:#32434b;stroke-dasharray:4 4}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.list button{font:inherit;text-align:left;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--line);padding:10px 0;width:100%;cursor:pointer}.list button:hover{color:var(--accent)}#detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}input{font:inherit;color:var(--text);background:#11181c;border:1px solid var(--line);border-radius:6px;padding:9px;width:100%;margin:8px 0}#evidence{max-height:260px;overflow:auto}.warn{color:#e4c7a3}.score{font-variant-numeric:tabular-nums;color:var(--accent)}@media(max-width:780px){.layout{grid-template-columns:1fr}main{padding:14px}}
+</style></head><body><main><div class="top"><div><small>PRIVATE / OFFLINE</small><h1>世界観マップ</h1><p class="muted" id="model"></p></div><small id="count"></small></div><p class="warn">このHTMLには思想の根拠テキストが含まれます。共有・アップロードしないでください。外部通信は無効です。</p>
+<div class="layout"><section class="panel"><h2>思想空間</h2><p class="muted">PCAによる2次元投影。点を選んで根拠と意味的に近い記録を確認。</p><svg id="map" viewBox="0 0 680 480" role="img" aria-label="思想の分布"></svg><h2>根拠一覧</h2><input id="filter" placeholder="根拠ID・本文で絞り込む" aria-label="根拠を絞り込む"><div id="evidence" class="list"></div></section><section class="panel"><h2>選択した根拠</h2><small id="selected"></small><p id="detail">点を選択してください。</p><h2>意味的に近い根拠</h2><p class="muted">元の高次元ベクトルで計算。近さは賛否や価値観の一致を意味しません。</p><div id="near" class="list"></div></section></div><p class="muted">新規の自然文での意味検索は、ローカルCLIの search コマンドから利用できます。表示は本人の明示的評価に基づく思想軸の数値化とは別物です。</p></main>
+<script type="application/json" id="payload">{"model":null,"points":[]}</script>
+<script>
+'use strict';
 const $=id=>document.getElementById(id);
-const MODEL='Xenova/multilingual-e5-small', REV='ae61bf0193ce3851dc8a45147e459b04ed783d8a', DIM=384;
-let extractor=null, rows=[], pending=[], revision=null, busy=false;
-function status(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error);}
-function lock(v){busy=v;$('file').disabled=v||!extractor;$('build').disabled=v||!pending.length;$('save').disabled=v||!rows.length;$('query').disabled=v||!rows.length;$('search').disabled=v||!rows.length;}
-async function encode(text,prefix){
- const result=await extractor(prefix+text,{pooling:'mean',normalize:true});
- const v=Array.from(result.data);
- if(v.length!==DIM||!v.every(Number.isFinite))throw Error('モデル出力の次元または値が異常です');
- return unit(v);
-}
-const localOrigin=location.protocol==='file:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname);
-if(!localOrigin){$('init').disabled=true;status('この画面はHTMLを端末に保存してから開いてください。公開サイト上では実行しません。',true);}
-$('init').onclick=async()=>{
- if(!localOrigin)return;
- $('init').disabled=true;$('progress').hidden=false;status('公開モデルを取得中…');
- try{
-  const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.0');
-  env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;
-  if(typeof caches==='undefined')env.useBrowserCache=false;
-  extractor=await pipeline('feature-extraction',MODEL,{revision:REV,dtype:'q8',device:'wasm',progress_callback:p=>{
-   if(p.status==='progress'&&Number.isFinite(p.progress)){$('progress').max=100;$('progress').value=p.progress;status('取得中: '+String(p.file||'')+' '+Math.round(p.progress)+'%');}
-  }});
-  await encode('動作確認','query: ');
-  status('準備完了。JSONを選択してください。');lock(false);
- }catch(e){extractor=null;status('準備失敗: '+e.message+'。再試行してください。',true);$('init').disabled=false;}
- finally{$('progress').hidden=true;}
-};
-$('file').onchange=async()=>{
- if(busy)return;rows=[];pending=[];$('results').replaceChildren();$('map').replaceChildren();lock(true);
- try{const f=$('file').files[0];if(!f)return;if(f.size>20*1024*1024)throw Error('20MB以下のJSONを選んでください');const doc=JSON.parse(await f.text());pending=segments(doc);revision=doc.revision??null;$('count').textContent=pending.length+' 個の意味断片を取り込みました。';}
- catch(e){$('count').textContent=e.message;}finally{lock(false);}
-};
-$('build').onclick=async()=>{
- if(busy)return;lock(true);rows=[];$('map').replaceChildren();$('results').replaceChildren();const generated=[];
- try{for(const [i,p] of pending.entries()){$('count').textContent='ベクトル化 '+(i+1)+' / '+pending.length;generated.push({...p,vector:await encode(p.text,'passage: ')});await new Promise(r=>setTimeout(r,0));}
- rows=generated;$('count').textContent=rows.length+' 件 × '+DIM+' 次元のベクトルを作成しました。';draw();}
- catch(e){rows=[];$('count').textContent='失敗: '+e.message+'。部分結果は保存しません。';}finally{lock(false);}
-};
-function show(list,heading){const target=$('results');target.replaceChildren();const h=document.createElement('h2');h.textContent=heading;target.append(h);
- for(const r of list){const box=document.createElement('div');box.className='result';const meta=document.createElement('div');meta.className='muted';meta.textContent=r.recordId+' · 類似度 '+r.score.toFixed(3)+' · '+(r.verbatim?'原文指定あり':'根拠記述');const p=document.createElement('p');p.textContent=r.text;const b=document.createElement('button');b.textContent='この根拠に近いもの';b.onclick=()=>select(r);box.append(meta,p,b);target.append(box);}
-}
-function select(r){show(nearest(rows,r.vector,r.id),'選択した根拠: '+r.recordId+' — '+r.text.slice(0,70));}
-function draw(){const svg=$('map');svg.replaceChildren();const points=project(rows);const mx=Math.max(.0001,...points.map(p=>Math.abs(p.x))),my=Math.max(.0001,...points.map(p=>Math.abs(p.y)));
- const node=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
- svg.append(node('line',{x1:25,y1:170,x2:775,y2:170}),node('line',{x1:400,y1:20,x2:400,y2:320}));
- for(const p of points){const c=node('circle',{cx:400+p.x/mx*355,cy:170-p.y/my*140,r:6,tabindex:0,role:'button','aria-label':p.recordId+' '+p.text.slice(0,35)});const t=node('title',{});t.textContent=p.recordId+' '+p.text.slice(0,60);c.append(t);c.onclick=()=>select(p);c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(p);}};svg.append(c);}
-}
-$('search').onclick=async()=>{if(busy||!$('query').value.trim())return;lock(true);try{const q=$('query').value.trim();show(nearest(rows,await encode(q,'query: ')),'検索: '+q);}catch(e){$('results').textContent='検索失敗: '+e.message;}finally{lock(false);}};
-$('query').onkeydown=e=>{if(e.key==='Enter')$('search').click();};
-$('save').onclick=()=>{const doc={schemaVersion:1,model:MODEL,modelRevision:REV,dimension:DIM,normalized:true,sourceRevision:revision,chunking:{unit:'unicode-codepoint',size:160,overlap:30},createdAt:new Date().toISOString(),rows};const url=URL.createObjectURL(new Blob([JSON.stringify(doc)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='worldview-embeddings.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+const doc=JSON.parse($('payload').textContent),points=doc.points;
+$('model').textContent=doc.model||'生成用テンプレート：ローカルCLIで思想マップを作成してください。';
+$('count').textContent=points.length+' 断片';
+const svg=$('map'),ns='http://www.w3.org/2000/svg';
+function node(tag,attrs){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;}
+const maxX=Math.max(.0001,...points.map(p=>Math.abs(p.x))),maxY=Math.max(.0001,...points.map(p=>Math.abs(p.y)));
+svg.append(node('line',{x1:20,y1:240,x2:660,y2:240}),node('line',{x1:340,y1:20,x2:340,y2:460}));
+const dots=points.map((p,i)=>{const n=node('circle',{cx:340+p.x/maxX*305,cy:240-p.y/maxY*205,r:6,tabindex:0,role:'button','aria-label':p.recordId+' '+p.text.slice(0,40)});const t=node('title',{});t.textContent=p.recordId+' '+p.text.slice(0,60);n.append(t);n.onclick=()=>choose(i);n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(i);}};svg.append(n);return n;});
+function item(i,score){const p=points[i],b=document.createElement('button'),meta=document.createElement('div'),content=document.createElement('div');meta.className='score';meta.textContent=p.recordId+(score===undefined?'':' · '+score.toFixed(3));content.textContent=p.text.slice(0,120);b.append(meta,content);b.onclick=()=>choose(i);return b;}
+function choose(i){const p=points[i];dots.forEach((d,j)=>d.classList.toggle('active',j===i));$('selected').textContent=p.recordId+' · '+(p.verbatim?'原文指定あり':'根拠記述');$('detail').textContent=p.text;$('near').replaceChildren(...p.near.map(n=>item(n.i,n.score)));}
+function filter(){const q=$('filter').value.trim().toLowerCase();$('evidence').replaceChildren(...points.flatMap((p,i)=>!q||(p.recordId+' '+p.text).toLowerCase().includes(q)?[item(i)]:[]));}
+$('filter').oninput=filter;filter();if(points.length)choose(0);
 </script></body></html>
