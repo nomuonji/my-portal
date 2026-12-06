@@ -24,3 +24,12 @@ class TestBenchmark(unittest.TestCase):
         self.assertEqual(measures(rows,scored)["balanced"],1)
         self.assertEqual(score_matrix(rows,sim,[0,1,2],[3,4]),[])
         self.assertAlmostEqual(np.linalg.norm(style("これは例です。")),1)
+
+class TestStyleGraph(unittest.TestCase):
+    def test_group_exclusions_and_labels(self):
+        from creative_style_benchmark import style_graph
+        rows=[row(1,1),row(2,0),row(3,0),row(4,1)]
+        rows[1]["runId"]=rows[0]["runId"]
+        graph=style_graph(rows,np.eye(4),dict(revision=1,rows=rows),0,0)
+        ids={x["id"] for x in graph["nodes"][0]["neighbors"]}
+        self.assertEqual(ids,{"T-3","T-4"})

@@ -12,6 +12,8 @@ import * as knowledgeVectorStoreImport from "../../functions/knowledgeVectorStor
 const knowledgeVectorRelease:any=(knowledgeVectorReleaseImport as any).default??knowledgeVectorReleaseImport;
 const knowledgeVectorStore:any=(knowledgeVectorStoreImport as any).default??knowledgeVectorStoreImport;
 import * as creativeStyleReleaseImport from "../../functions/creativeStyleBenchmarkRelease.js";
+import * as creativeStyleReferencesImport from "../../functions/creativeStyleReferenceStore.js";
+const creativeStyleReferences:any=(creativeStyleReferencesImport as any).default??creativeStyleReferencesImport;
 const creativeStyleRelease:any=(creativeStyleReleaseImport as any).default??creativeStyleReleaseImport;
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
 const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
@@ -195,6 +197,19 @@ export default async (request: Request) => {
         const stage=typeof (e as any)?.stage==="string"?(e as any).stage:"owner-resolution";
         return json({error:code,stage},Number((e as any)?.status)||500);
       }
+    }
+    // Derived style-neighbor index; no raw texts or individual predictions in responses.
+    if(url.pathname.startsWith("/api/agent-ideas/self-model/embedding-sync/style-reference-")){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const action=url.pathname.split("/").pop()||"";
+      if(Number(request.headers.get("content-length")||0)>creativeStyleRelease.GRAPH_LIMIT)return json({error:"STYLE_REFERENCE_CAPACITY"},413);
+      const raw=await request.text();
+      if(!creativeStyleRelease.verifyGraphProof(env,action,raw,request.headers.get("x-style-graph-time"),request.headers.get("x-style-graph-signature")))return json({error:"STYLE_REFERENCE_FORBIDDEN"},403);
+      try{
+        const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        const result=action==="style-reference-status"?await creativeStyleReferences.status(uid):await creativeStyleReferences.publish(uid,JSON.parse(raw));
+        return json(result);
+      }catch(e){return json({error:e instanceof Error&&/^STYLE_REFERENCE_[A-Z_]+$/.test(e.message)?e.message:"STYLE_REFERENCE_UNAVAILABLE"},Number((e as any)?.status)||503);}
     }
     // Fixed owner-authorized benchmark corpus; no generic export or chosen source.
     if(url.pathname==="/api/agent-ideas/self-model/embedding-sync/style-benchmark-input"){

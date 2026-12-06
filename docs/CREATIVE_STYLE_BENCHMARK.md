@@ -5,3 +5,6 @@
 - 取得は固定dojoの署名付きread-only API。本文・ラベルはActions内pipeのみ。モデル重みを先に取得し、推論はoffline、非公開入力・ベクトル・個別結果のログ/Artifacts/コミット/モデル保存なし。GitHub標準public runner、Cloudflareその他有料推論なし。既存worldview索引は変更しない。APIは期限付き署名・固定source・容量制限・owner解決・no-store。
 - 有用性の判定：AUC/AP、上位候補の合格率、同run/同source/同materialの正負順位、ID順holdout、母数・欠損。良ければ候補原文選択と生成後の比較に限定し、実生成を現行方式と比較する。低ければ採用しない。承認版・本人判定・公開を変更しない。
 参考: https://aclanthology.org/2025.findings-acl.869/ / https://huggingface.co/StyleDistance/mstyledistance
+
+## 試験用の文体近傍原文取得
+referenceMode=style を self_model_creative_references に明示指定すると、従来casebookの合格稿（または指定済みstyleAnchorId）を起点に、mStyleDistanceの事前計算近傍から合格・不合格原文を選ぶ。同run・material・source・同本文を除外。文字予算は共通。既存原稿を検索seedとする方式であり、未知の文章をリアルタイムに文体embeddingする方式ではない。ベクトル推論は既存Actions CPUだけ、保持する派生データは参照ID・本文ハッシュ・採否・近傍スコアのみ。検索時は現行本文と採否、同グループ除外を再確認。取得不能時は理由付き字句casebook。正式な制作Pack・合否ゲートには未採用。最終成果は同条件の実制作と本人評価で判定する。
