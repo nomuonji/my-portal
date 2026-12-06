@@ -73,7 +73,13 @@ test('store migration, retries, conflicting writes and shared authorization oper
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],sha256:'bad'}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],vector:Buffer.alloc(3072).toString('base64')}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex('other',derived),/NOT_INITIALIZED/);
-  assert.equal((await store.saveEmbeddingIndex(uid,derived)).recordCount,8);assert.ok([...documents.keys()].some(k=>k.startsWith('selfModelEmbeddingShards/')));
+  const uploadId='a'.repeat(32);const header=await store.beginEmbeddingUpload(uid,{uploadId,sourceRevision:1,schemaVersion:2,embedding:derived.embedding,canaries:derived.canaries,rowCount:derived.rows.length});assert.equal(header.batchSize,16);
+  await assert.rejects(()=>store.finalizeEmbeddingUpload(uid,{uploadId}),/UPLOAD_INCOMPLETE/);
+  assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');
+  await assert.rejects(()=>store.uploadEmbeddingBatch(uid,{uploadId,ordinal:0,rows:derived.rows.map((x,i)=>i===0?{...x,sha256:'bad'}:x)}),/EMBEDDING_INVALID/);
+  await store.uploadEmbeddingBatch(uid,{uploadId,ordinal:0,rows:derived.rows});
+  assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');
+  assert.equal((await store.finalizeEmbeddingUpload(uid,{uploadId})).recordCount,8);assert.ok(![...documents.keys()].some(k=>k.startsWith('selfModelEmbeddingStaging/')));assert.ok([...documents.keys()].some(k=>k.startsWith('selfModelEmbeddingShards/')));
   const readback=await store.getEmbeddingIndex(uid);assert.equal(readback.status,'ready');assert.deepEqual(readback.index,derived);assert.equal(Object.keys(readback.texts).length,derived.rows.length);
   assert.equal((await store.embeddingInput(uid)).prior.rows[0].vector[0],1);
   assert.equal((await store.get(uid)).revision,1);assert.equal((await store.get(uid)).recordCount,8);
@@ -117,11 +123,11 @@ test('release proof is limited to a fresh exact fixed-action request and does no
 test('signed transfer is action and body bound',()=>{
  const {makeProof,verifyProof}=require('../functions/selfModelEmbeddingRelease');
  const now=1700000000000,env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-embedding-signing-key-0123456789':undefined;
- const p=makeProof(env,'save','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
- assert.equal(verifyProof(env,'save','{}',ts,sig,now),true);
+ const p=makeProof(env,'batch','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
+ assert.equal(verifyProof(env,'batch','{}',ts,sig,now),true);
  assert.equal(verifyProof(env,'input','{}',ts,sig,now),false);
- assert.equal(verifyProof(env,'save','{} ',ts,sig,now),false);
- assert.equal(verifyProof(env,'save','{}',ts,sig,now+120001),false);
+ assert.equal(verifyProof(env,'batch','{} ',ts,sig,now),false);
+ assert.equal(verifyProof(env,'batch','{}',ts,sig,now+120001),false);
 });
 test('Cloudflare is query-only and cross-runtime compatibility fails closed',async()=>{
  const cloud=require('../functions/selfModelCloudEmbedding'),helper=require('../functions/selfModelEmbedding');

@@ -63,7 +63,7 @@ function collectionPath(value: unknown) {
     throw new Error("Invalid collection path");
   }
   if (["prompts", "prompt_versions", chromeCredential.COLLECTION].includes(parts[0])) throw new Error("Use the dedicated prompt API");
-  if (["contexts", "contextEvents", "selfModels", "selfModelRecords", "selfModelEvents", "selfModelGrants"].includes(parts[0])) throw Object.assign(new Error("Use the dedicated authorized API"), {status:403});
+  if (["contexts", "contextEvents", "selfModels", "selfModelRecords", "selfModelEvents", "selfModelGrants", "selfModelEmbeddingShards", "selfModelEmbeddingStaging"].includes(parts[0])) throw Object.assign(new Error("Use the dedicated authorized API"), {status:403});
   return path;
 }
 
