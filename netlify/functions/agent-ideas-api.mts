@@ -198,9 +198,9 @@ export default async (request: Request) => {
       if(declared>selfModelEmbeddingRelease.LIMIT)return json({error:"SELF_MODEL_EMBEDDING_TRANSFER_CAPACITY"},413);
       const raw=await request.text();
       if(!selfModelEmbeddingRelease.verifyProof(env,action,raw,request.headers.get("x-worldview-timestamp"),request.headers.get("x-worldview-signature")))return json({error:"SELF_MODEL_EMBEDDING_FORBIDDEN"},403);
-      if(action!=="save"&&raw!=="{}")return json({error:"SELF_MODEL_INVALID"},400);
+      if(!["begin","batch","finalize"].includes(action)&&raw!=="{}")return json({error:"SELF_MODEL_INVALID"},400);
       try {
-        if(action==="status")return json({schemaVersion:2,available:true,model:'google/embeddinggemma-2'});
+        if(action==="status")return json({schemaVersion:3,available:true,model:'google/embeddinggemma-2'});
         const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin()));
         if(action==="input"){
           const input=await selfModel.embeddingInput(uid);
@@ -208,14 +208,16 @@ export default async (request: Request) => {
           if(new TextEncoder().encode(body).length>selfModelEmbeddingRelease.LIMIT)return json({error:"SELF_MODEL_EMBEDDING_TRANSFER_CAPACITY"},413);
           return new Response(body,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
         }
-        if(action==="save")return json(await selfModel.saveEmbeddingIndex(uid,JSON.parse(raw)));
+        if(action==="begin")return json(await selfModel.beginEmbeddingUpload(uid,JSON.parse(raw)));
+        if(action==="batch")return json(await selfModel.uploadEmbeddingBatch(uid,JSON.parse(raw)));
+        if(action==="finalize")return json(await selfModel.finalizeEmbeddingUpload(uid,JSON.parse(raw)));
         if(action==="verify"){
           const result=await selfModel.getEmbeddingIndex(uid);
           if(result.status!=="ready")return json({status:result.status,sourceRevision:result.sourceRevision});
           return json({status:"ready",sourceRevision:result.index.sourceRevision,count:result.index.rows.length,recordCount:result.recordCount,dimension:result.index.embedding.dimension});
         }
       } catch(e) {
-        const known=new Set(["SELF_MODEL_NOT_INITIALIZED","SELF_MODEL_EMBEDDING_CAPACITY","SELF_MODEL_EMBEDDING_SOURCE_COUNT","SELF_MODEL_EMBEDDING_SHARDS","SELF_MODEL_REVISION_CONFLICT","SELF_MODEL_EMBEDDING_INVALID","SELF_MODEL_FORBIDDEN","SELF_MODEL_CAPACITY"]);
+        const known=new Set(["SELF_MODEL_NOT_INITIALIZED","SELF_MODEL_EMBEDDING_CAPACITY","SELF_MODEL_EMBEDDING_SOURCE_COUNT","SELF_MODEL_EMBEDDING_SHARDS","SELF_MODEL_EMBEDDING_UPLOAD_MISSING","SELF_MODEL_EMBEDDING_UPLOAD_INCOMPLETE","SELF_MODEL_REVISION_CONFLICT","SELF_MODEL_EMBEDDING_INVALID","SELF_MODEL_FORBIDDEN","SELF_MODEL_CAPACITY"]);
         const code=e instanceof Error&&known.has(e.message)?e.message:"SELF_MODEL_EMBEDDING_UNAVAILABLE";
         return json({error:code},Number((e as any)?.status)||500);
       }

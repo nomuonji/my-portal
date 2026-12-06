@@ -9,7 +9,7 @@ const iso=v=>v?.toDate?.()?.toISOString?.()||(typeof v==='string'?v:null);
 async function owner(auth){return resolveOwnerUid(auth,{ownerUid:env('SELF_MODEL_OWNER_UID')||env('X_RESEARCH_MCP_OWNER_UID'),ownerEmail:env('SELF_MODEL_OWNER_EMAIL')||env('X_RESEARCH_MCP_OWNER_EMAIL')});}
 async function webOwner(auth,user){const uid=await owner(auth);if(!user?.uid||user.uid!==uid)err('SELF_MODEL_FORBIDDEN',403);return uid;}
 function clientHash(clientId){check(typeof clientId==='string'&&clientId.length>0&&clientId.length<=4096);return digest(clientId);}
-function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),shards:database.collection('selfModelEmbeddingShards'),events:database.collection('selfModelEvents'),legacy:database.collection('contexts').doc(LEGACY)};}
+function refs(uid){const modelId=digest(uid);const database=db();return {database,modelId,model:database.collection('selfModels').doc(modelId),records:database.collection('selfModelRecords'),shards:database.collection('selfModelEmbeddingShards'),staging:database.collection('selfModelEmbeddingStaging'),events:database.collection('selfModelEvents'),legacy:database.collection('contexts').doc(LEGACY)};}
 const recordRef=(r,id)=>r.records.doc(r.modelId+'-'+id);
 const eventRef=(r,key)=>r.events.doc(r.modelId+'-'+digest(key));
 const own=(doc,uid,r)=>doc.ownerId===uid&&doc.modelId===r.modelId;
@@ -108,7 +108,8 @@ async function removeRecords(uid,input={}){
   validateLinks(remain);
   const revision=expectedRevision+1,now=stamp();
   const shards=await readOwned(tx,r.shards,r,uid,100);
-  for(const d of shards)tx.delete(d.ref);
+  const staging=await readOwned(tx,r.staging,r,uid,100);
+  for(const d of [...shards,...staging])tx.delete(d.ref);
   for(const id of ids)tx.delete(recordRef(r,id));
   tx.set(event,{modelId:r.modelId,ownerId:uid,kind:'remove',actor:'owner-ui',reason,requestDigest,revisionBefore:expectedRevision,revisionAfter:revision,before,after:[],createdAt:now});
   tx.update(r.model,{revision,recordCount:remain.length,updatedAt:now,embeddingIndex:null,embeddingManifest:null});
@@ -124,11 +125,11 @@ async function erase(uid,input={}){
   const m=await tx.get(r.model),legacy=await tx.get(r.legacy);
   if(!m.exists||!own(m.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
   if(m.data().revision!==input.expectedRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
-  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),retiredGrants=await readOwned(tx,r.database.collection('selfModelGrants'),r,uid),shards=await readOwned(tx,r.shards,r,uid,100),old=await legacyEvents(tx,r);
+  const records=await readOwned(tx,r.records,r,uid),events=await readOwned(tx,r.events,r,uid),retiredGrants=await readOwned(tx,r.database.collection('selfModelGrants'),r,uid),shards=await readOwned(tx,r.shards,r,uid,100),staging=await readOwned(tx,r.staging,r,uid,100),old=await legacyEvents(tx,r);
   // Do not partially erase if the backend would exceed its atomic write limit.
-  const size=records.length+events.length+retiredGrants.length+shards.length+old.length+2;
+  const size=records.length+events.length+retiredGrants.length+shards.length+staging.length+old.length+2;
   if(size>450&&require('./documentDb').backend()!=='turso')err('SELF_MODEL_CAPACITY',409);
-  for(const d of [...records,...events,...retiredGrants,...shards,...old])tx.delete(d.ref);
+  for(const d of [...records,...events,...retiredGrants,...shards,...staging,...old])tx.delete(d.ref);
   tx.delete(r.model);
   if(legacy.exists)tx.set(r.legacy,{title:'自己モデル',summary:'本人がデータを消去済み',purpose:'自己理解の探索',decisions:'',currentState:'消去済み',nextActions:'',domains:['self-model'],projectIds:[],status:'active',revision:Number(legacy.data().revision||0)+1,selfModelErased:true,updatedAt:stamp()});
   return {erased:true,records:records.length,events:events.length+old.length,externalBackupsNotCovered:true};
@@ -218,23 +219,73 @@ async function embeddingInput(uid){
   return {source:{revision:m.revision,records,preparedChunks},prior:helper.prior(await readEmbeddingShards(tx,r,uid,m))};
  });
 }
-async function saveEmbeddingIndex(uid,index){
- const r=refs(uid),helper=require('./selfModelEmbedding');
+// Staged upload is not visible until full validation and atomic manifest publication.
+// All chunks use one owner/revision/upload ID. A new begin discards abandoned transfers.
+const UPLOAD_ROWS=16;
+const uploadKey=(r,id,n)=>r.modelId+'-'+id+'-'+n;
+function validUpload(id){check(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'SELF_MODEL_EMBEDDING_INVALID');}
+async function beginEmbeddingUpload(uid,input){
+ const r=refs(uid),h=require('./selfModelEmbedding');
+ validUpload(input.uploadId);check(Number.isInteger(input.sourceRevision)&&Number.isInteger(input.rowCount)&&input.rowCount>0&&input.rowCount<=h.MAX_CHUNKS&&h.sameModel(input.embedding)&&input.schemaVersion===2,'SELF_MODEL_EMBEDDING_INVALID');
+ check(Array.isArray(input.canaries)&&input.canaries.length===h.CANARIES.length,'SELF_MODEL_EMBEDDING_INVALID');input.canaries.forEach(h.decode);
  return r.database.runTransaction(async tx=>{
   const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
-  const m=snap.data();
-  if(index?.sourceRevision!==m.revision)err('SELF_MODEL_REVISION_CONFLICT',409);
-  const records=await completeEmbeddingRecords(tx,r,uid,m),validated=helper.validate(index,records,m.revision);
-  const old=await readOwned(tx,r.shards,r,uid,100);
-  const shardCount=Math.ceil(validated.rows.length/helper.SHARD_SIZE);
-  const desired=new Set();
-  for(let i=0;i<shardCount;i++){
-   const id=r.modelId+'-'+i;desired.add(id);
-   tx.set(r.shards.doc(id),{modelId:r.modelId,ownerId:uid,sourceRevision:m.revision,ordinal:i,rows:validated.rows.slice(i*helper.SHARD_SIZE,(i+1)*helper.SHARD_SIZE)});
-  }
-  for(const doc of old)if(!desired.has(doc.id))tx.delete(doc.ref);
-  tx.update(r.model,{embeddingIndex:null,embeddingManifest:{schemaVersion:2,embedding:validated.embedding,sourceRevision:m.revision,recordCount:records.length,rowCount:validated.rows.length,shardCount,canaries:validated.canaries}});
-  return {sourceRevision:m.revision,count:validated.rows.length,recordCount:records.length,dimension:validated.embedding.dimension};
+  if(snap.data().revision!==input.sourceRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const records=await completeEmbeddingRecords(tx,r,uid,snap.data());check(h.chunks(records).length===input.rowCount,'SELF_MODEL_EMBEDDING_INVALID');
+  const old=await readOwned(tx,r.staging,r,uid,100);for(const d of old)tx.delete(d.ref);
+  const count=Math.ceil(input.rowCount/UPLOAD_ROWS);
+  tx.set(r.staging.doc(uploadKey(r,input.uploadId,'header')),{modelId:r.modelId,ownerId:uid,uploadId:input.uploadId,sourceRevision:input.sourceRevision,rowCount:input.rowCount,batchCount:count,embedding:input.embedding,canaries:input.canaries,createdAt:stamp()});
+  return {batchSize:UPLOAD_ROWS,batchCount:count};
+ });
+}
+async function uploadEmbeddingBatch(uid,input){
+ const r=refs(uid),h=require('./selfModelEmbedding');validUpload(input.uploadId);
+ check(Number.isInteger(input.ordinal)&&input.ordinal>=0&&Array.isArray(input.rows)&&input.rows.length>0&&input.rows.length<=UPLOAD_ROWS,'SELF_MODEL_EMBEDDING_INVALID');
+ return r.database.runTransaction(async tx=>{
+  const snap=await tx.get(r.model),header=await tx.get(r.staging.doc(uploadKey(r,input.uploadId,'header')));
+  if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  if(!header.exists||!own(header.data(),uid,r))err('SELF_MODEL_EMBEDDING_UPLOAD_MISSING',409);
+  const m=header.data();if(snap.data().revision!==m.sourceRevision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  check(input.ordinal<m.batchCount&&input.rows.length===Math.min(UPLOAD_ROWS,m.rowCount-input.ordinal*UPLOAD_ROWS),'SELF_MODEL_EMBEDDING_INVALID');
+  const records=await completeEmbeddingRecords(tx,r,uid,snap.data()),expected=h.chunks(records).slice(input.ordinal*UPLOAD_ROWS,(input.ordinal+1)*UPLOAD_ROWS);
+  const rows=expected.map((x,i)=>{const v=input.rows[i];check(v&&Object.keys(x).every(k=>x[k]===v[k])&&Number.isFinite(v.x)&&Number.isFinite(v.y)&&Math.abs(v.x)<=4&&Math.abs(v.y)<=4,'SELF_MODEL_EMBEDDING_INVALID');h.decode(v.vector);return {...x,vector:v.vector,x:v.x,y:v.y};});
+  tx.set(r.staging.doc(uploadKey(r,input.uploadId,input.ordinal)),{modelId:r.modelId,ownerId:uid,uploadId:input.uploadId,sourceRevision:m.sourceRevision,ordinal:input.ordinal,rows});
+  return {ordinal:input.ordinal,count:rows.length};
+ });
+}
+async function publishEmbedding(tx,r,uid,m,index,records,staging=[]){
+ const h=require('./selfModelEmbedding');if(index?.sourceRevision!==m.revision)err('SELF_MODEL_REVISION_CONFLICT',409);
+ const validated=h.validate(index,records,m.revision);
+ const old=await readOwned(tx,r.shards,r,uid,100);
+ const shardCount=Math.ceil(validated.rows.length/h.SHARD_SIZE),desired=new Set();
+ for(let i=0;i<shardCount;i++){
+  const id=r.modelId+'-'+i;desired.add(id);
+  tx.set(r.shards.doc(id),{modelId:r.modelId,ownerId:uid,sourceRevision:m.revision,ordinal:i,rows:validated.rows.slice(i*h.SHARD_SIZE,(i+1)*h.SHARD_SIZE)});
+ }
+ for(const doc of old)if(!desired.has(doc.id))tx.delete(doc.ref);
+ for(const doc of staging)tx.delete(doc.ref);
+ tx.update(r.model,{embeddingIndex:null,embeddingManifest:{schemaVersion:2,embedding:validated.embedding,sourceRevision:m.revision,recordCount:records.length,rowCount:validated.rows.length,shardCount,canaries:validated.canaries}});
+ return {sourceRevision:m.revision,count:validated.rows.length,recordCount:records.length,dimension:validated.embedding.dimension};
+}
+async function finalizeEmbeddingUpload(uid,input){
+ const r=refs(uid);validUpload(input.uploadId);
+ return r.database.runTransaction(async tx=>{
+  const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  const staging=await readOwned(tx,r.staging,r,uid,100),docs=staging.map(d=>d.data()).filter(d=>d.uploadId===input.uploadId);
+  const h=docs.find(d=>d.ordinal===undefined);if(!h)err('SELF_MODEL_EMBEDDING_UPLOAD_MISSING',409);
+  const batches=docs.filter(d=>Number.isInteger(d.ordinal)).sort((a,b)=>a.ordinal-b.ordinal);
+  check(batches.length===h.batchCount&&batches.every((b,i)=>b.ordinal===i&&b.sourceRevision===h.sourceRevision),'SELF_MODEL_EMBEDDING_UPLOAD_INCOMPLETE');
+  const records=await completeEmbeddingRecords(tx,r,uid,snap.data());
+  const index={schemaVersion:2,embedding:h.embedding,sourceRevision:h.sourceRevision,canaries:h.canaries,rows:batches.flatMap(b=>b.rows)};
+  return publishEmbedding(tx,r,uid,snap.data(),index,records,staging);
+ });
+}
+async function saveEmbeddingIndex(uid,index){
+ const r=refs(uid);return r.database.runTransaction(async tx=>{
+  const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
+  if(index?.sourceRevision!==snap.data().revision)err('SELF_MODEL_REVISION_CONFLICT',409);
+  const records=await completeEmbeddingRecords(tx,r,uid,snap.data());
+  return publishEmbedding(tx,r,uid,snap.data(),index,records);
  });
 }
 async function getEmbeddingIndex(uid){
@@ -249,4 +300,4 @@ async function getEmbeddingIndex(uid){
   return {status:'ready',index:validated,recordCount:records.length,texts:Object.fromEntries(helper.chunks(records,true).map(x=>[x.id,x.text]))};
  });
 }
-module.exports={embeddingInput,saveEmbeddingIndex,getEmbeddingIndex,owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
+module.exports={beginEmbeddingUpload,uploadEmbeddingBatch,finalizeEmbeddingUpload,embeddingInput,saveEmbeddingIndex,getEmbeddingIndex,owner,webOwner,mcpOwner,migrate,get,revise,observe,plan,history,exportModel,removeRecords,erase,createEmpty,vector,initializeVerified,clientHash};
