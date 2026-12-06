@@ -184,6 +184,12 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
         </>:<>
           <ImprovementPanel key={'improvement-'+detail?.id} context={detail} api={api} onChange={refreshImprovement} disabled={saving||loading}/>
           {detail?.improvement?.mode!=='active'&&<ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>}
+          {detail?.conditionSet&&<Box sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.5}}>
+            <Typography variant="subtitle2" fontWeight={850}>現行条件一覧（{detail.conditionSet.items.length}件）</Typography>
+            {detail.conditionSet.status!=='ready'&&<Alert severity="error">条件の書式・IDに不整合があります。決定欄を修正してください。</Alert>}
+            {detail.conditionSet.items.map(c=><Box key={c.id} sx={{mt:1,overflowWrap:'anywhere'}}><Stack direction="row" gap={.6}><Chip size="small" label={c.id}/><Chip size="small" variant="outlined" label={c.typeLabel}/></Stack><Typography variant="body2" sx={{mt:.35}}>{c.text}</Typography></Box>)}
+            <Typography variant="caption" color="text.secondary">正本：既決事項・禁止事項。条件判定は成果物ごとに行う。</Typography>
+          </Box>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
             ...(detail?.improvement?.mode!=='active'&&!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
