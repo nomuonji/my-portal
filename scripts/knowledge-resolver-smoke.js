@@ -315,3 +315,40 @@ test('real short outcome requests route to existing domain capability without gu
  for(const [q,...ids] of cases){const reads=decisionReads(q);for(const id of ids)assert.ok(reads.some(x=>x.read.args.id===id),q+': '+id);assert.ok(reads.length<=8);}
  for(const q of ['お金がない','YouTubeの再生数は？','サイトのデプロイエラーを改善','CURIOの現在地','教材の削除','今日の天気'])assert.ok(!decisionReads(q).some(x=>['monetization-intelligence','curio-editorial-workflow','traffic-distribution-discovery','youtube-view-growth-intelligence','comprehension-design'].includes(x.read.args.id)),q);
 });
+
+test('portfolio outcome requests recover priorities and actual work before proposing changes',async()=>{
+ for(const q of ['システムの全体最適を改善して','システム全体の横断活用がうまくいっていない']){
+  const r=decisionReads(q);
+  assert.equal(r[0].read.args.id,'agent-agenda',q);
+  assert.equal(r[1].read.tool,'control_plane_overview',q);
+  assert.ok(r.some(x=>x.read.args.id==='W1Ezf9gmcFe7nwYePmd0'),q);
+  assert.ok(r.length<=4,q);
+ }
+ const audit=decisionReads('全体最適うまくいってる？');
+ assert.ok(audit.some(x=>x.read.tool==='control_plane_overview'));
+ assert.ok(!readIds(audit).includes('autonomous-capability-development'));
+ const item={id:'portfolio',title:'全体最適を改善して',status:'running',revision:1};
+ const r=await withClaimAdvice(item,async()=>{throw Error('portfolio alone does not require taste reads')});
+ assert.equal(r.status,'running');assert.equal(r.revision,1);
+ assert.ok(r.executionKnowledge.decisionReads.some(x=>x.read.tool==='control_plane_overview'));
+ assert.equal(r.executionKnowledge.coverage,undefined);
+ for(const q of ['配列の最適化','システム全体のAPI接続エラーを改善','今日の天気']){
+  assert.ok(!decisionReads(q).some(x=>x.read.tool==='control_plane_overview'),q);
+ }
+});
+test('commercial outcome and explicit edge alchemy recover the existing execution path, not just research',()=>{
+ for(const q of ['金ない。競合とかも考えて勝てるやつやってよ','システムフル活用して、エッジ錬金考えて','半オート錬金の実行','収益を増やしたい']){
+  const r=decisionReads(q),ids=r.map(x=>x.read.args.id);
+  assert.equal(ids[0],'alchemy-system',q);
+  assert.equal(ids[1],'alchemy-execution',q);
+  assert.ok(ids.includes('monetization-intelligence'),q);
+  assert.ok(ids.includes('market-research-orchestrator'),q);
+  assert.ok(ids.includes('consumer-model-context'),q);
+  assert.ok(ids.includes('personal-edge-inventory'),q);
+  assert.ok(r.length<=8,q);
+  assert.ok(!r.some(x=>x.read.tool==='control_plane_overview'),q);
+ }
+ for(const q of ['錬金の現在地','アフィリエイトAPI接続エラーを改善','お金がない','化学の錬金術について教えて']){
+  assert.ok(!decisionReads(q).some(x=>x.read.args.id==='alchemy-execution'),q);
+ }
+});
