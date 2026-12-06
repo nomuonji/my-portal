@@ -1,67 +1,16 @@
-# 世界観 Embedding — 無料・非公開
-
-## 現行の採用方針
-
-日本語テキストには Ruri v3 310m（768次元、Apache-2.0）を暫定採用。2026-12-07 JSTの合成データ12問の実測では Ruri 9/12、Google EmbeddingGemma 2 8/12、multilingual-e5-small 6/12 が1位正解、全モデル12/12が3位以内。MRRは0.875、0.833、0.736。この小規模な比較は本人の価値観再現能力や一般的なモデル優劣を証明しない。画像・音声については別途評価し、テキスト専用のRuri空間と混合しない。
-
-検証: https://github.com/nomuonji/my-portal/actions/runs/47681349389
-
-## My Portalで使う（推奨）
-
-1. GitHub Actionsの [Worldview embedding sync (owner-authorized)](https://github.com/nomuonji/my-portal/actions/workflows/worldview-embedding-sync.yml) を開き、mainで Run workflow を押す。
-2. 成功後、My Portalの自己モデル → 世界観マップを開く。更新した思想の根拠を確認し、点を選択して全次元のコサイン類似度で近い根拠を探索する。
-3. 自己モデルが更新されたらActionsを再実行する。同じモデル・版・原文ハッシュのベクトルは再利用する。
-
-2026-12-07 JSTの本人明示指示により、公開リポジトリのGitHub-hosted runnerへの本人データ投入を許可した。ただし、公開ログ、Artifacts、Git履歴、外部推論APIへの送信は行わない。初回はこの専用workflowのmain追加で起動し、その後はworkflow_dispatchによる任意実行。定期ジョブは新設しない。
-
-- Actionsは既存のNetlify production署名鍵で、操作・本文ハッシュ・期限を束縛した専用HTTPS経路を認証する。TursoとFirebaseのDB認証は本番側に残し、サーバーが固定本人UIDを検証し、自己モデルの現在の自己モデル全10種の記録を取得。履歴・他の個人情報は入力しない。子プロセスにはDB/Netlify認証情報を環境変数で引き継がず、入出力は非公開のプロセス間パイプを用いる。
-- 派生インデックスは既存DBの非公開所有者別シャードに保存し、モデル文書には原子的にmanifestを保存する。原文は複製しない。保存前にrevision・全記録ID・断片範囲・SHA-256・モデル版・768次元単位ベクトル・PCA座標を照合する。古い版は閲覧不可。削除時はインデックスも消去する。記録削除・モデル全消去は派生シャードも同一トランザクションで消去する。
-- 80断片単位で分割し、同期・DBトランザクションの安全上限として1500断片を設定する。超過時は部分結果を保存せず停止する。公開runnerの利用には本人データが処理中にGitHubのインフラ上に存在するという残余リスクがある。
-- ローカル実行は引き続き利用できる。以下は任意の代替手段。
-
-## Windowsで使う（ローカル代替）
-
-1. My Portal → 自己モデル → データ管理 → JSONを保存。原文入りのため非公開のローカルフォルダに保存する。
-2. Python 3.12をPCに導入し、my-portalリポジトリを更新する（初回はclone）。
-3. リポジトリ内で `powershell -NoProfile -File scripts/start-worldview-embedding.ps1` を実行する。最初だけCPU用の依存ライブラリと公開モデルの重みをダウンロードする。追加APIキーは不要。PowerShellの実行が許可されていない環境では、ポリシーを無効化せず下記CLIを使う。
-4. ファイル選択画面で自己モデルのJSONを選び、Git管理・同期フォルダではない出力先を選ぶ。
-5. ブラウザで思想マップが開く。点を選択して根拠と類似根拠を確認する。
-
-2回目以降は同じ出力先を選ぶと、モデル・設定が同じで変更されていない断片の計算を省略する。自己モデルが更新されたらJSONを再エクスポートする。
-
-## CLI（Windows / Linux）
-
-初回セットアップ: Python 3.12の専用仮想環境で次を実行する。
-
-```sh
-python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
-python -m pip install 'sentence-transformers==6.3.0' 'transformers==5.24.0'
-python -m pip check
-```
-
-GUI: `python scripts/worldview_embedding.py gui`（Tkinterが必要）。
-
-CLIの例（パスは自分の非公開ローカルフォルダに置き換える）。
-
-```sh
-python scripts/worldview_embedding.py embed --input /private/self-model.json --output /private/worldview-embeddings.json
-python scripts/worldview_embedding.py view --input /private/self-model.json --index /private/worldview-embeddings.json --output /private/worldview-map.html --open
-python scripts/worldview_embedding.py search --input /private/self-model.json --index /private/worldview-embeddings.json --query "検索したい自然文"
-```
-
-EmbeddingGemma 2を比較する場合のみ、対応するCPU torchvisionとPillowを追加し、`--model gemma2`を指定する。異なるモデルは別の出力先に保存する。公開モデルの取得は通信を伴うが、推論を外部APIに委託しない。
-
-## 設計と限界
-
-- 原典のレコードID・断片の開始/終了位置・SHA-256・モデル/版/次元を保持。全10種の記録を型付きで索引化し、本人根拠・参照資料・AI仮説・モデル記録・問いを明示区分する。リンクIDは意味テキストに混ぜず正本に保持し、観測と参考側面には関連概念名を付与する。未観測の数値はnullのまま。AI仮説を本人発言として使わない。根拠記述が要約の場合は原文と見なさない。
-- ベクトルJSONには本文を複製しない。オフラインHTMLには表示用の根拠本文を含む。両方とも私的データであり、共有・クラウド同期・リポジトリ投入を避ける。ローカルファイルの暗号化はOS側の責務。
-- 検索はモデル指定の非対称プレフィックスと全次元コサイン類似度。PCAマップは2次元の可視化で、距離が原空間を完全に保存するわけではない。
-- 出力元と自己モデルの版、断片ID、テキストのハッシュが一致しない場合は検索・可視化を拒否する。
-- 意味が近いことと思想への賛否、価値の重要性は別。既存の自己モデルの明示評価・葛藤・観測を上書きしない。本人固有の再現精度は評価ラベルを使い別途測る。
-- 比較用Actionsは合成データ専用。本人データはmain限定の専用同期workflowでのみ処理する。GitHubへのログ・Artifact・Git保存を避け、計算結果は本人認可のMy Portalの既存データストアに戻す。定期起動は追加しない。
-
-## 全件索引 v2
-
-現行レコードは全種類を対象とし、過去の監査イベントは重複と旧判断の混入を避けて対象外。履歴は正本で参照する。検索空間・明示数値軸・正本の参照関係を混同しない。旧v1索引はstale扱いにし、v2を全件再計算する。モデル・表現方式・チャンクハッシュが一致する場合だけ再利用する。可視化で種別フィルタと別記録単位の近傍を提供する。1500断片を超える場合は成功扱いせず、次段階でページ分割された検索・同期に移行する。
-
-同期経路は既存の本番APIに限定した署名付き input/save/verify であり、未署名リクエストは拒否する。HTTP単体の上限は4.5 MB（保存・取得の実効上限は1500断片より小さい場合がある）。上限超過は失敗として扱い、将来はページ分割へ移行する。第三者への公開、ログ出力、外部推論APIは引き続き行わない。
+# 世界観 Embedding / Cloudflare Workers AI
+## 本番運用
+Cloudflare Workers Free の EmbeddingGemma 2（@cf/google/embeddinggemma-2、768次元）で現在の全10種の自己モデル記録を索引化する。Tursoを引き続き使用し、Vectorizeや有料サーバーは追加しない。検索クエリも同じ提供元・モデル・次元・タスクプレフィックスで生成する。クラウドモデルの内部版は固定できないため提供元変更を検知した場合は再索引すること。
+### 必須設定（Netlify production の Functions/Runtime）
+- WORLDVIEW_CF_ACCOUNT_ID: Cloudflare account ID
+- WORLDVIEW_CF_AI_TOKEN: 対象accountのみの Workers AI Read権限を持つAPIトークン（推論エンドポイントの必要権限をDashboardで確認）。Secretに設定しGitやチャットに貼らない。
+- WORLDVIEW_CF_FREE_ONLY: Workers Freeプランであることを本人が確認した場合のみ confirmed-free と設定。Paidなら設定しない。Paidへ変更する前にこのフラグを解除する。
+設定後に本番を再デプロイし、自己モデルの世界観マップ「ベクトルを更新」を押す、またはMCP self_model_embedding_sync を実行する。初回135断片程度、32断片/リクエスト・最大3並列。GitHub Actionsは本番同期を起動するだけで、私的本文/ベクトルは受け取らない。以後の検索はActions不要。
+無料枠は10,000 Neurons/日。公式価格154 Neurons/100万入力token。Freeでは上限超過がエラーになる。Paidでは課金されるため、フラグだけでは契約状態を機械的に保証しない。確認できない場合はAPIを呼ばない。自動アップグレード・有料fallback・リトライなし。
+## 検索
+self_model_search は依頼目的の自然文を入力し、最大20件のレコードと参照根拠を返す。索引が古い時だけ差分同期を試み、認証・上限・通信エラーでは字句検索と理由を明示する。近さは賛否ではない。本人根拠、AI仮説、参照資料、問いを区別。削除/全消去時に派生索引を消去。現行全レコードが対象で監査履歴は別管理。
+## 保存
+元のデータは selfModelRecords、manifestは selfModels、80断片ずつのベクトルは selfModelEmbeddingShards。正本revision・全ID・断片・SHA-256・次元・正規化をトランザクションで検証する。初回/変更量200断片超は安全停止（現在の規模では問題なし）。検索は既存ベクトルと全768次元の内積、UIはPCA投影。旧Ruriベクトルを混ぜない。
+## プライバシー
+本人承認のCloudflare Workers AIへの推論送信のみ。モデル公式ページはZero data retentionと明記。APIキー・本文・ベクトルを公開ログやGitに出さない。ローカルPython CLIは別の代替経路で、クラウド索引に混ぜない。
+公式: https://developers.cloudflare.com/workers-ai/models/embeddinggemma-2/ と https://developers.cloudflare.com/workers-ai/platform/pricing/

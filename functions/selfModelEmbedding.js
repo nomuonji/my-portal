@@ -1,6 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const MODEL={model:'cl-nagoya/ruri-v3-310m',revision:'18b60fb8c2b9df296fb4212bb7d23ef94e579cd3',dimension:768,role:'document',normalized:true,chunkSize:360,overlap:60,representation:'typed-record-v2'};
+const MODEL={model:'@cf/google/embeddinggemma-2',revision:'cloudflare-managed-v1',dimension:768,role:'document',normalized:true,chunkSize:360,overlap:60,representation:'typed-record-v2'};
 const KINDS=new Set(['explicit','explicit_reaction','self_report','experience_report']);
 const LABELS={evidence:'根拠',axis:'価値観の軸',observation:'観測',hypothesis:'仮説',tension:'葛藤',trajectory:'変遷',role_model:'ロールモデル',role_aspect:'参考側面',unknown:'未解明',exploration:'探索'};
 const LINK_KEYS=new Set(['evidence','evidenceRefs','axes','aspectLinks','questionRefs','counterEvidenceRefs','axisId','roleModelId','supersedes','axisKey']);

@@ -242,7 +242,7 @@ async function getEmbeddingIndex(uid){
  return r.database.runTransaction(async tx=>{
   const snap=await tx.get(r.model);if(!snap.exists||!own(snap.data(),uid,r))err('SELF_MODEL_NOT_INITIALIZED',409);
   const m=snap.data(),manifest=m.embeddingManifest;
-  if(!manifest||manifest.sourceRevision!==m.revision||manifest.schemaVersion!==2)return {status:manifest||m.embeddingIndex?'stale':'missing',sourceRevision:m.revision};
+  if(!manifest||manifest.sourceRevision!==m.revision||manifest.schemaVersion!==2||!helper.sameModel(manifest.embedding))return {status:manifest||m.embeddingIndex?'stale':'missing',sourceRevision:m.revision};
   const index=await readEmbeddingShards(tx,r,uid,m),records=await completeEmbeddingRecords(tx,r,uid,m);
   if(!index||manifest.recordCount!==records.length)err('SELF_MODEL_EMBEDDING_SHARDS',409);
   const validated=helper.validate(index,records,m.revision);

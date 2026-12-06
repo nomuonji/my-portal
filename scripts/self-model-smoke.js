@@ -114,15 +114,25 @@ test('release proof is limited to a fresh exact fixed-action request and does no
 });
 
 
-test('embedding transfer proof is action/body bound and cannot select owner or authorize migration',()=>{
+test('embedding trigger proof is action/body bound and cannot authorize source transfer',()=>{
  const {makeProof,verifyProof,LIMIT}=require('../functions/selfModelEmbeddingRelease');
  const now=1700000000000,env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-embedding-signing-key-0123456789':undefined;
- const payload='{"sourceRevision":1}',p=makeProof(env,'save',payload,now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
- assert.equal(verifyProof(env,'save',payload,ts,sig,now),true);
- assert.equal(verifyProof(env,'input',payload,ts,sig,now),false);
- assert.equal(verifyProof(env,'save',payload+' ',ts,sig,now),false);
- assert.equal(verifyProof(env,'save',payload,ts,sig,now+120001),false);
- assert.equal(verifyProof(env,'save',payload,ts,null,now),false);
- assert.throws(()=>makeProof(env,'erase','{}',now));
- assert.throws(()=>makeProof(env,'save','x'.repeat(LIMIT+1),now),/CAPACITY/);
+ const p=makeProof(env,'sync','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
+ assert.equal(verifyProof(env,'sync','{}',ts,sig,now),true);
+ assert.equal(verifyProof(env,'status','{}',ts,sig,now),false);
+ assert.equal(verifyProof(env,'sync','{} ',ts,sig,now),false);
+ assert.equal(verifyProof(env,'sync','{}',ts,sig,now+120001),false);
+ assert.throws(()=>makeProof(env,'input','{}',now));
+ assert.throws(()=>makeProof(env,'sync','x'.repeat(LIMIT+1),now),/CAPACITY/);
+});
+test('Cloudflare embedding fails closed without explicit free configuration; validates vectors and prefixes',async()=>{
+ const cloud=require('../functions/selfModelCloudEmbedding');
+ const entries={WORLDVIEW_CF_ACCOUNT_ID:'a'.repeat(32),WORLDVIEW_CF_AI_TOKEN:'synthetic-token',WORLDVIEW_CF_FREE_ONLY:'confirmed-free'};
+ const read=n=>entries[n];let calls=0;
+ const fetcher=async(url,opts)=>{calls++;assert.match(url,/api\.cloudflare\.com/);const b=JSON.parse(opts.body);assert.equal(b.dimensions,768);assert.match(b.input[0],/^task: search result \| query: /);const v=Array(768).fill(0);v[0]=2;return {ok:true,json:async()=>({success:true,result:{model:'@cf/google/embeddinggemma-2',data:[{index:0,embedding:v}]}})};};
+ await assert.rejects(()=>cloud.embed(['test'],'query',{read:()=>'',fetcher}),/SETUP_REQUIRED/);assert.equal(calls,0);
+ const [v]=await cloud.embed(['test'],'query',{read,fetcher});assert.equal(v[0],1);assert.equal(v.length,768);
+ await assert.rejects(()=>cloud.embed(['test'],'query',{read,fetcher:async()=>({ok:false,status:429})}),/FREE_LIMIT/);
+ const xy=cloud.project([v,v]);assert.deepEqual(xy,[[0,0],[0,0]]);
+ assert.ok(cloud.lexical('日本語','日本語の検索')>cloud.lexical('日本語','other'));
 });

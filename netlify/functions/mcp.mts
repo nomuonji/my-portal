@@ -4,6 +4,8 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
+import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
+const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
 import * as selfModelToolsImport from "../../functions/selfModelToolSchemas.js";
 const selfModel:any = (selfModelImport as any).default ?? selfModelImport;
 const selfModelTools:any = (selfModelToolsImport as any).default ?? selfModelToolsImport;
@@ -1164,6 +1166,9 @@ async function handleRpc(message: any, auth: any) {
           if(name==="self_model_get")value=await selfModel.get(uid,args);
           else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
           else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_search")value=await selfModelCloud.search(uid,args);
+          else if(name==="self_model_embedding_sync")value=await selfModelCloud.sync(uid);
+          else if(name==="self_model_embedding_status"){const r=await selfModel.getEmbeddingIndex(uid);value={configured:!!selfModelCloud.config(),status:r.status,sourceRevision:r.index?.sourceRevision??r.sourceRevision,recordCount:r.recordCount??null,chunks:r.index?.rows.length??null};}
           else if(name==="self_model_exploration_plan")value=await selfModel.plan(uid);
           else if(name==="self_model_initialize")value=await selfModel.migrate(uid);
           else throw new Error("SELF_MODEL_INVALID_ACTION");
