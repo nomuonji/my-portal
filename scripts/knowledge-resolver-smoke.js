@@ -283,3 +283,20 @@ test('regression: reworded operation with identical detailed conditions surfaces
  assert.deepEqual(conditionOverlapCandidates(rows,{...input,operationHash:'original'}),[]);
  assert.deepEqual(conditionOverlapCandidates([{...a,conditions:'same'}],{...input,conditions:'same'}),[]);
 });
+
+
+test('regression: real short SNS improvement requests resolve existing approved execution and research before changing code',()=>{
+ for(const q of ['ついオペの投稿レベル上げたい','Tweets Operatorの投稿品質を改善したい','ツイオペの文体改善']){
+  const r=decisionReads(q);
+  assert.ok(r.some(x=>x.read.tool==='skill_pack_get'&&x.read.args.id==='viral-post-pack'&&x.read.args.resolve===true),q);
+  assert.ok(r.some(x=>x.read.tool==='improvement_plan'&&x.read.args.contextId==='ZDwVrySLVx0PjlqdyxDK'),q);
+  assert.ok(r.some(x=>x.read.args.id==='q0ySa5XOqGvywnNtjpmU'),q);
+  assert.ok(readIds(r).includes('consumer-model-context'),q);
+  assert.ok(readIds(r).includes('social-post-quality-gate'),q);
+ }
+ const production=decisionReads('SNSの投稿下書きを補充して');
+ assert.ok(production.some(x=>x.read.args.id==='viral-post-pack'));
+ assert.ok(readIds(production).includes('social-post-quality-gate'));
+ assert.ok(!production.some(x=>x.read.tool==='improvement_plan'));
+ for(const q of ['ツイオペのAPI接続エラーを改善','Threadsの投稿スケジュールを改善','SNSの投稿を削除して','今日の天気'])assert.ok(!decisionReads(q).some(x=>x.read.args.id==='viral-post-pack'),q);
+});
