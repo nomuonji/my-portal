@@ -107,7 +107,20 @@ def load_models():
                                   model_kwargs={"torch_dtype":torch.float32})
             for name,(model,rev) in MODELS.items()}
 
-def benchmark(payload, models):
+def style_graph(rows, sim, payload, duplicates, overlength):
+    import hashlib
+    nodes=[]
+    for i,r in enumerate(rows):
+        neighbors=[]
+        for verdict in ("pass","fail"):
+            pool=[j for j,b in enumerate(rows) if b["verdict"]==verdict and allowed(r,b) and norm(r["body"])!=norm(b["body"])]
+            for j in sorted(pool,key=lambda j:(-sim[i,j],rows[j]["id"]))[:3]:
+                neighbors.append({"id":rows[j]["id"],"score":float(sim[i,j])})
+        neighbors.sort(key=lambda e:(-e["score"],e["id"]))
+        nodes.append({"id":r["id"],"sha256":hashlib.sha256(r["body"].encode("utf-8")).hexdigest(),"verdict":r["verdict"],"neighbors":neighbors})
+    return {"version":1,"model":MODELS["mstyle"][0],"modelRevision":MODELS["mstyle"][1],"sourceRevision":payload["revision"],"binaryEligible":len(payload["rows"]),"duplicatesExcluded":duplicates,"overlengthExcluded":overlength,"nodes":nodes}
+
+def benchmark(payload, models, include_graph=False):
     rows=prepare(payload)
     dedup_count=len(rows)
     # Compare all models on identical untruncated texts. Record omissions; no labels enter the encoder.
@@ -132,14 +145,18 @@ def benchmark(payload, models):
     cut=int(n*.7); all_ids=list(range(n))
     splits={"leave_group_out":(all_ids,all_ids),"id_order_holdout":(all_ids[:cut],all_ids[cut:])}
     results={key:{name:measures(rows,score_matrix(rows,sim,train,test)) for name,sim in sims.items()} for key,(train,test) in splits.items()}
-    return {"schemaVersion":1,"revision":payload["revision"],"ratedCount":payload["ratedCount"],"binaryEligible":len(payload["rows"]),"duplicatesExcluded":len(payload["rows"])-dedup_count,"overlengthExcluded":dedup_count-n,"n":n,"positive":sum(r["verdict"]=="pass" for r in rows),"groups":len({r["runId"] for r in rows if r["runId"]}),"missingGroup":sum(not r["runId"] for r in rows),"idOrderTrain":cut,"idOrderTest":n-cut,"models":MODELS,"results":results}
+    result={"schemaVersion":1,"revision":payload["revision"],"ratedCount":payload["ratedCount"],"binaryEligible":len(payload["rows"]),"duplicatesExcluded":len(payload["rows"])-dedup_count,"overlengthExcluded":dedup_count-n,"n":n,"positive":sum(r["verdict"]=="pass" for r in rows),"groups":len({r["runId"] for r in rows if r["runId"]}),"missingGroup":sum(not r["runId"] for r in rows),"idOrderTrain":cut,"idOrderTest":n-cut,"models":MODELS,"results":results}
+
+    if include_graph:
+        result["styleGraph"]=style_graph(rows,sims["mstyle"],payload,len(payload["rows"])-dedup_count,dedup_count-n)
+    return result
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--prefetch",action="store_true");args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--prefetch",action="store_true");p.add_argument("--publish-references",action="store_true");args=p.parse_args()
     models=load_models()
     if args.prefetch:return
     if os.environ.get("HF_HUB_OFFLINE")!="1":raise ValueError("OFFLINE_REQUIRED")
-    result=benchmark(json.load(sys.stdin),models)
+    result=benchmark(json.load(sys.stdin),models,include_graph=args.publish_references)
     print(json.dumps(result,allow_nan=False,separators=(",",":")))
 if __name__=="__main__":
     try:main()

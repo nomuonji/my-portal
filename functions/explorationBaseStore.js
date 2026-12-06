@@ -2473,6 +2473,14 @@ function createStore(options) {
     return {schemaVersion:1,baseId:id,revision:before.revision,ratedCount:records.length,rows};
   }
 
+  // Exact current rated full drafts, without reading unrelated run history.
+  async function ratedCreativeReferencesByIds(ids){
+    const id='viral-post-method-discovery';
+    if(!Array.isArray(ids)||ids.length>16||ids.some(x=>typeof x!=='string'||!/^T-\d+$/.test(x)))throw Error('STYLE_REFERENCE_INVALID');
+    const records=(await Promise.all([...new Set(ids)].map(key=>trialRef(id,key).get()))).map(value);
+    return records.filter(t=>t?.baseId===id&&t.status==='rated'&&['pass','fail'].includes(t.verdict)&&typeof t.body==='string'&&t.body.trim()).map(t=>({...require('./dojoTextureEvidence').artifact(t),runId:t.runId||null,materialKey:t.materialKey||null,sourceIds:t.sourceIds||[]}));
+  }
+
   // Retarget a released legacy Intelligence workflow to its equivalent Skill Pack
   // without creating a fake release, changing the approved version or resetting H/T history.
   async function migrateLegacyPackTarget(input) {
@@ -2606,7 +2614,7 @@ function createStore(options) {
   // Compact summary used by the Agent Intelligence bundle resolver.
   async function brief(input) { return get({ id: input?.id, view: 'brief' }); }
 
-  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook, currentSkillCasebook, ratedCreativeBenchmarkCorpus };
+  return { create, list: listBases, get, remove, brief, graphGet, graphRelationUpsert, ruleProposalUpsert, seedSkillImprovementInbox, reviewSkillImprovement, setOutcome, setMethodVersion, migrateLegacyPackTarget, upsertItems, startRun, recordComparison, finishRun, recordUserReaction, recordFeedback, researchRead, researchSynthesize, prepareRecall, checkRecall, prospectiveReviewQueue, prospectiveReviewRecord, recordTrials, rateTrials, awaitingTrials, refreshLoop, trainersOf, skillCasebook, currentSkillCasebook, ratedCreativeBenchmarkCorpus, ratedCreativeReferencesByIds };
 }
 
 const store = createStore();

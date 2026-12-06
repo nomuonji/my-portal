@@ -71,7 +71,18 @@ function composeCreativeCases(casebook,budgetChars=2400){
 async function creativeReferences(uid,args={},deps={}){
  if(!uid||typeof args.topic!=='string'||!args.topic.trim()||chars(args.topic)>500||!Number.isInteger(args.budgetChars??2400)||(args.budgetChars??2400)<800||(args.budgetChars??2400)>6000)err('SELF_MODEL_INVALID');
  const fetchCases=deps.casebook||require('./explorationBaseStore').currentSkillCasebook;
+ if(args.referenceMode!==undefined&&!['lexical','style'].includes(args.referenceMode))err('SELF_MODEL_INVALID');
+ if(args.styleAnchorId!==undefined&&(args.referenceMode!=='style'||typeof args.styleAnchorId!=='string'||!/^T-\d+$/.test(args.styleAnchorId)))err('SELF_MODEL_INVALID');
  const cases=await fetchCases({baseId:'viral-post-method-discovery',topic:args.topic,limit:4});
- return composeCreativeCases(cases,args.budgetChars);
+ if(args.referenceMode!=='style')return composeCreativeCases(cases,args.budgetChars);
+ const anchorId=args.styleAnchorId||cases.cases?.find(x=>x.verdict==='pass')?.id;
+ if(!anchorId)return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:'NO_POSITIVE_ANCHOR'};
+ let style;
+ try{style=await (deps.styleContrast||require('./creativeStyleReferenceStore').contrast)(uid,{anchorId});}
+ catch{style={mode:'unavailable',reason:'INDEX_UNAVAILABLE'};}
+ if(style.mode!=='mstyle_seed_neighbors')return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:style.reason};
+ const out=composeCreativeCases({...cases,cases:style.cases,retrieval:{mode:style.mode}},args.budgetChars);
+ if(!out.coverage.pass||!out.coverage.nonpass)return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:'BUDGET_CONTRAST_INCOMPLETE'};
+ return {...out,style:{anchorId:style.anchorId,sourceRevision:style.sourceRevision,builtAt:style.builtAt,indexedCount:style.indexedCount},note:'Original owner-rated drafts. mStyleDistance proximity is precomputed around an actual seed, not a new draft embedding or quality verdict. Both pass and fail examples are retained with current exact body and verdict checked. Compare the actual language; do not imitate or infer approval.'};
 }
 module.exports={compose,context,composeCreativeCases,creativeReferences};
