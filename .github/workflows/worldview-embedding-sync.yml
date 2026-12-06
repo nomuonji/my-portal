@@ -8,6 +8,8 @@ on:
       - 'scripts/sync-worldview-embedding.js'
       - 'scripts/worldview_embedding.py'
       - 'functions/selfModelEmbedding.js'
+      - 'functions/selfModelEmbeddingRelease.js'
+      - 'functions/selfModelStore.js'
 permissions:
   contents: read
 concurrency:

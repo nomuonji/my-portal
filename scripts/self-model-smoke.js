@@ -112,3 +112,17 @@ test('release proof is limited to a fresh exact fixed-action request and does no
  assert.equal(verifyProof(proof,()=> 'different-synthetic-signing-key-0123456789',now),false);
  assert.equal(verifyProof(proof,()=>'',now),false);
 });
+
+
+test('embedding transfer proof is action/body bound and cannot select owner or authorize migration',()=>{
+ const {makeProof,verifyProof,LIMIT}=require('../functions/selfModelEmbeddingRelease');
+ const now=1700000000000,env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-embedding-signing-key-0123456789':undefined;
+ const payload='{"sourceRevision":1}',p=makeProof(env,'save',payload,now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
+ assert.equal(verifyProof(env,'save',payload,ts,sig,now),true);
+ assert.equal(verifyProof(env,'input',payload,ts,sig,now),false);
+ assert.equal(verifyProof(env,'save',payload+' ',ts,sig,now),false);
+ assert.equal(verifyProof(env,'save',payload,ts,sig,now+120001),false);
+ assert.equal(verifyProof(env,'save',payload,ts,null,now),false);
+ assert.throws(()=>makeProof(env,'erase','{}',now));
+ assert.throws(()=>makeProof(env,'save','x'.repeat(LIMIT+1),now),/CAPACITY/);
+});
