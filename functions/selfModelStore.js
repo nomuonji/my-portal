@@ -207,7 +207,7 @@ async function readEmbeddingShards(tx,r,uid,m){
  if(shards.length!==manifest.shardCount||shards.some((s,i)=>s.ordinal!==i||s.sourceRevision!==manifest.sourceRevision||!Array.isArray(s.rows)||s.rows.length>helper.SHARD_SIZE))err('SELF_MODEL_EMBEDDING_SHARDS',409);
  const rows=shards.flatMap(s=>s.rows);
  if(rows.length!==manifest.rowCount||new Set(rows.map(x=>x.recordId)).size!==manifest.recordCount)err('SELF_MODEL_EMBEDDING_SHARDS',409);
- return {schemaVersion:2,embedding:manifest.embedding,sourceRevision:manifest.sourceRevision,rows};
+ return {schemaVersion:2,embedding:manifest.embedding,sourceRevision:manifest.sourceRevision,rows,canaries:manifest.canaries};
 }
 async function embeddingInput(uid){
  const r=refs(uid),helper=require('./selfModelEmbedding');
@@ -233,7 +233,7 @@ async function saveEmbeddingIndex(uid,index){
    tx.set(r.shards.doc(id),{modelId:r.modelId,ownerId:uid,sourceRevision:m.revision,ordinal:i,rows:validated.rows.slice(i*helper.SHARD_SIZE,(i+1)*helper.SHARD_SIZE)});
   }
   for(const doc of old)if(!desired.has(doc.id))tx.delete(doc.ref);
-  tx.update(r.model,{embeddingIndex:null,embeddingManifest:{schemaVersion:2,embedding:validated.embedding,sourceRevision:m.revision,recordCount:records.length,rowCount:validated.rows.length,shardCount}});
+  tx.update(r.model,{embeddingIndex:null,embeddingManifest:{schemaVersion:2,embedding:validated.embedding,sourceRevision:m.revision,recordCount:records.length,rowCount:validated.rows.length,shardCount,canaries:validated.canaries}});
   return {sourceRevision:m.revision,count:validated.rows.length,recordCount:records.length,dimension:validated.embedding.dimension};
  });
 }

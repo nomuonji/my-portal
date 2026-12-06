@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import time
 
-DEFAULT_MODEL = "ruri"
+DEFAULT_MODEL = "gemma2"
 
 MODELS = {
     "gemma2": ("google/embeddinggemma-2", "f9972ac22e696a105c482202646979e33e4b5a1e", 768),
@@ -37,6 +37,7 @@ OVERLAP = 60
 LABELS = {"evidence":"根拠","axis":"価値観の軸","observation":"観測","hypothesis":"仮説","tension":"葛藤","trajectory":"変遷","role_model":"ロールモデル","role_aspect":"参考側面","unknown":"未解明","exploration":"探索"}
 LINK_KEYS = {"evidence","evidenceRefs","axes","aspectLinks","questionRefs","counterEvidenceRefs","axisId","roleModelId","supersedes","axisKey"}
 REPRESENTATION = "typed-record-v2"
+CANARIES = ["図書館で本を借りる手続き","A bicycle needs regular maintenance.","窓の断熱で熱の損失を減らす。"]
 
 def provenance(r):
     if r["kind"] == "evidence":
@@ -106,6 +107,9 @@ def scores(q, docs, expected):
             "recall_at_3": sum(r<=3 for r in ranks)/len(ranks),
             "mrr": sum(1/r for r in ranks)/len(ranks)}
 
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
 def encoder(name):
     import torch
     from sentence_transformers import SentenceTransformer
@@ -189,6 +193,8 @@ def run_actions():
     for i,row in enumerate(result["rows"]):
         row["vector"] = base64.b64encode(v[i].astype("<f4").tobytes()).decode("ascii")
         row["x"], row["y"] = map(float,xy[i])
+    canaries = encoder(DEFAULT_MODEL)(CANARIES,"query")
+    result["canaries"] = [base64.b64encode(x.astype("<f4").tobytes()).decode("ascii") for x in canaries]
     # Stdout is a private pipe to the Node runner, never a workflow log.
     json.dump(result,sys.stdout,allow_nan=False,separators=(",",":"))
 

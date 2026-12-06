@@ -1,10 +1,11 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const MODEL={model:'@cf/google/embeddinggemma-2',revision:'cloudflare-managed-v1',dimension:768,role:'document',normalized:true,chunkSize:360,overlap:60,representation:'typed-record-v2'};
+const MODEL={model:'google/embeddinggemma-2',revision:'f9972ac22e696a105c482202646979e33e4b5a1e',dimension:768,role:'document',normalized:true,chunkSize:360,overlap:60,representation:'typed-record-v2'};
 const KINDS=new Set(['explicit','explicit_reaction','self_report','experience_report']);
 const LABELS={evidence:'根拠',axis:'価値観の軸',observation:'観測',hypothesis:'仮説',tension:'葛藤',trajectory:'変遷',role_model:'ロールモデル',role_aspect:'参考側面',unknown:'未解明',exploration:'探索'};
 const LINK_KEYS=new Set(['evidence','evidenceRefs','axes','aspectLinks','questionRefs','counterEvidenceRefs','axisId','roleModelId','supersedes','axisKey']);
 const MAX_CHUNKS=1500,SHARD_SIZE=80;
+const CANARIES=['図書館で本を借りる手続き','A bicycle needs regular maintenance.','窓の断熱で熱の損失を減らす。'];
 const hash=text=>createHash('sha256').update(text,'utf8').digest('hex');
 function fail(){throw Object.assign(Error('SELF_MODEL_EMBEDDING_INVALID'),{status:400});}
 function stable(v){if(Array.isArray(v))return v.map(stable);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])]));return v;}
@@ -54,10 +55,11 @@ function validate(index,records,revision){
   decode(x.vector);
   return {...r,vector:x.vector,x:x.x,y:x.y};
  });
- return {schemaVersion:2,embedding:MODEL,sourceRevision:revision,rows};
+ const canaries=index.canaries;if(!Array.isArray(canaries)||canaries.length!==CANARIES.length)fail();for(const v of canaries)decode(v);
+ return {schemaVersion:2,embedding:MODEL,sourceRevision:revision,rows,canaries};
 }
 function prior(index){
  if(!index||index.schemaVersion!==2||!sameModel(index.embedding)||!Array.isArray(index.rows))return null;
  try{return {schemaVersion:2,embedding:MODEL,sourceRevision:index.sourceRevision,rows:index.rows.map(r=>({sha256:r.sha256,vector:decode(r.vector)}))};}catch{return null;}
 }
-module.exports={MODEL,KINDS,LABELS,MAX_CHUNKS,SHARD_SIZE,chunks,recordText,decode,validate,prior,sameModel};
+module.exports={MODEL,CANARIES,KINDS,LABELS,MAX_CHUNKS,SHARD_SIZE,chunks,recordText,decode,validate,prior,sameModel};

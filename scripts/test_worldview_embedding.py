@@ -84,7 +84,7 @@ class EmbeddingTests(unittest.TestCase):
         vec=np.zeros((1,768),dtype=np.float32);vec[0,0]=1
         env={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"nomuonji/my-portal","GITHUB_REF":"refs/heads/main","GITHUB_EVENT_NAME":"workflow_dispatch"}
         output=io.StringIO()
-        with patch.dict(os.environ,env),patch("sys.stdin",io.StringIO(json.dumps({"source":fixture("invented private source")}))),patch.object(w,"encoder",return_value=lambda x,y:vec),redirect_stdout(output):
+        with patch.dict(os.environ,env),patch("sys.stdin",io.StringIO(json.dumps({"source":fixture("invented private source")}))),patch.object(w,"encoder",return_value=lambda x,y:np.repeat(vec,len(x),axis=0)),redirect_stdout(output):
             w.run_actions()
         raw=output.getvalue()
         self.assertNotIn("invented private source",raw)

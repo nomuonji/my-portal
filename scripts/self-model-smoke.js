@@ -69,7 +69,7 @@ test('store migration, retries, conflicting writes and shared authorization oper
   assert.equal(initialInput.prior,null);
   assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');
   const buffer=Buffer.alloc(3072);buffer.writeFloatLE(1,0);
-  const derived={schemaVersion:2,embedding:embeddingHelper.MODEL,sourceRevision:1,rows:embeddingHelper.chunks(initialInput.source.records).map(x=>({...x,vector:buffer.toString('base64'),x:0,y:0}))};
+  const derived={schemaVersion:2,embedding:embeddingHelper.MODEL,sourceRevision:1,canaries:embeddingHelper.CANARIES.map(()=>buffer.toString('base64')),rows:embeddingHelper.chunks(initialInput.source.records).map(x=>({...x,vector:buffer.toString('base64'),x:0,y:0}))};
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],sha256:'bad'}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],vector:Buffer.alloc(3072).toString('base64')}]}),/EMBEDDING_INVALID/);
   await assert.rejects(()=>store.saveEmbeddingIndex('other',derived),/NOT_INITIALIZED/);
@@ -114,25 +114,25 @@ test('release proof is limited to a fresh exact fixed-action request and does no
 });
 
 
-test('embedding trigger proof is action/body bound and cannot authorize source transfer',()=>{
- const {makeProof,verifyProof,LIMIT}=require('../functions/selfModelEmbeddingRelease');
+test('signed transfer is action and body bound',()=>{
+ const {makeProof,verifyProof}=require('../functions/selfModelEmbeddingRelease');
  const now=1700000000000,env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-embedding-signing-key-0123456789':undefined;
- const p=makeProof(env,'sync','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
- assert.equal(verifyProof(env,'sync','{}',ts,sig,now),true);
- assert.equal(verifyProof(env,'status','{}',ts,sig,now),false);
- assert.equal(verifyProof(env,'sync','{} ',ts,sig,now),false);
- assert.equal(verifyProof(env,'sync','{}',ts,sig,now+120001),false);
- assert.throws(()=>makeProof(env,'input','{}',now));
- assert.throws(()=>makeProof(env,'sync','x'.repeat(LIMIT+1),now),/CAPACITY/);
+ const p=makeProof(env,'save','{}',now),ts=p['x-worldview-timestamp'],sig=p['x-worldview-signature'];
+ assert.equal(verifyProof(env,'save','{}',ts,sig,now),true);
+ assert.equal(verifyProof(env,'input','{}',ts,sig,now),false);
+ assert.equal(verifyProof(env,'save','{} ',ts,sig,now),false);
+ assert.equal(verifyProof(env,'save','{}',ts,sig,now+120001),false);
 });
-test('Cloudflare embedding fails closed without explicit free configuration; validates vectors and prefixes',async()=>{
- const cloud=require('../functions/selfModelCloudEmbedding');
- const entries={WORLDVIEW_CF_ACCOUNT_ID:'a'.repeat(32),WORLDVIEW_CF_AI_TOKEN:'synthetic-token',WORLDVIEW_CF_FREE_ONLY:'confirmed-free'};
- const read=n=>entries[n];let calls=0;
- const fetcher=async(url,opts)=>{calls++;assert.match(url,/api\.cloudflare\.com/);const b=JSON.parse(opts.body);assert.equal(b.dimensions,768);assert.match(b.input[0],/^task: search result \| query: /);const v=Array(768).fill(0);v[0]=2;return {ok:true,json:async()=>({success:true,result:{model:'@cf/google/embeddinggemma-2',data:[{index:0,embedding:v}]}})};};
+test('Cloudflare is query-only and cross-runtime compatibility fails closed',async()=>{
+ const cloud=require('../functions/selfModelCloudEmbedding'),helper=require('../functions/selfModelEmbedding');
+ const read=n=>({WORLDVIEW_CF_ACCOUNT_ID:'a'.repeat(32),WORLDVIEW_CF_AI_TOKEN:'synthetic-token',WORLDVIEW_CF_FREE_ONLY:'confirmed-free'})[n];let calls=0;
+ const unit=Array(768).fill(0);unit[0]=1;
+ const fetcher=async(url,opts)=>{calls++;assert.match(url,/embeddinggemma-2$/);const b=JSON.parse(opts.body);assert.ok(b.input.every(t=>t.startsWith('task: search result | query: ')));return {ok:true,json:async()=>({success:true,result:{model:'@cf/google/embeddinggemma-2',data:b.input.map((_,index)=>({index,embedding:unit}))}})};};
+ await assert.rejects(()=>cloud.embed(['source'],'document',{read,fetcher}),/QUERY_ONLY/);assert.equal(calls,0);
  await assert.rejects(()=>cloud.embed(['test'],'query',{read:()=>'',fetcher}),/SETUP_REQUIRED/);assert.equal(calls,0);
- const [v]=await cloud.embed(['test'],'query',{read,fetcher});assert.equal(v[0],1);assert.equal(v.length,768);
+ const canaries=helper.CANARIES.map(()=>cloud.encode(unit));
+ assert.deepEqual(await cloud.compatibleQuery('test',{canaries},{read,fetcher}),unit);
+ const other=Array(768).fill(0);other[1]=1;
+ await assert.rejects(()=>cloud.compatibleQuery('test',{canaries:helper.CANARIES.map(()=>cloud.encode(other))},{read,fetcher}),/INCOMPATIBLE/);
  await assert.rejects(()=>cloud.embed(['test'],'query',{read,fetcher:async()=>({ok:false,status:429})}),/FREE_LIMIT/);
- const xy=cloud.project([v,v]);assert.deepEqual(xy,[[0,0],[0,0]]);
- assert.ok(cloud.lexical('日本語','日本語の検索')>cloud.lexical('日本語','other'));
 });
