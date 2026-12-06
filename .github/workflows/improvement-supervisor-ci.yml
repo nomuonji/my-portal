@@ -1,0 +1,23 @@
+name: Improvement supervisor CI
+on:
+  pull_request:
+    paths:
+      - 'functions/improvementSupervisor.js'
+      - 'scripts/*improvement-supervisor*'
+      - 'scripts/run-supervised-improvement.js'
+      - 'netlify/functions/agent-ideas-api.mts'
+      - '.github/workflows/improvement-supervisor-ci.yml'
+permissions:
+  contents: read
+jobs:
+  supervisor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check functions/improvementSupervisor.js
+      - run: node --check scripts/run-supervised-improvement.js
+      - run: node --test scripts/improvement-supervisor-smoke.js scripts/improvement-supervisor-adapter-smoke.js
