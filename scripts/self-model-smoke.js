@@ -180,3 +180,21 @@ test('creative reference context preserves full rated texts and user verdicts, n
  let called=0;const result=await creativeReferences('owner',{topic:'日常',budgetChars:800},{casebook:async args=>{called++;assert.equal(args.baseId,'viral-post-method-discovery');return {baseId:args.baseId,releasedVersion:85,cases,retrieval:{mode:'task_conditioned_lexical_and_hypothesis'}};}});
  assert.equal(called,1);assert.equal(result.contextChars<=800,true);assert.deepEqual(result.records.map(x=>x.id),['p','f']);assert.equal(result.records[0].body,cases[0].body);assert.equal(result.records[1].userWords,'ボツ');assert.equal(result.records[1].relevance,0);assert.ok(result.omittedForBudget.includes('long'));
 });
+
+test('research discovery deduplicates exact public candidates, ranks relevance first and avoids repeated topics',async()=>{
+ const {discover,validate}=require('../functions/researchVectorDiscovery');
+ const q={query:'public objective',limit:3,candidates:[{id:'a',url:'https://example.com/a',summary:'a'},{id:'a2',url:'https://example.com/a#section',summary:'a again'},{id:'b',url:'https://example.com/b',summary:'b'},{id:'c',url:'https://example.com/c',summary:'c'},{id:'d',url:'https://example.com/d',summary:'d'}]};
+ const v=(a,b,c)=>{const x=Array(768).fill(0);x[0]=a;x[1]=b;x[2]=c;return x;};
+ let calls=0;
+ const out=await discover('owner',q,{history:async()=>({status:'ready',rows:[v(0,1,0)],indexedCount:1,canaries:[]}),embed:async input=>{calls++;assert.deepEqual(input,['public objective','a','b','c','d']);return [v(1,0,0),v(.8,.6,0),v(.79,.613,0),v(.75,0,.661),v(0,1,0)];}});
+ assert.equal(calls,1);assert.deepEqual(out.duplicates,['a2']);assert.deepEqual(out.selected.map(x=>x.id),['a','c','b']);assert.ok(out.excludedBelowRelevance.includes('d'));assert.ok(!('v' in out.selected[0]));assert.equal(out.worldview.status,'not_requested');
+ assert.throws(()=>validate({...q,candidates:[...q.candidates,{id:'a',url:'https://example.com/other',summary:'x'}]}));
+});
+test('research discovery reports missing snapshot and provider failure without invented scores',async()=>{
+ const {discover}=require('../functions/researchVectorDiscovery');
+ const args={query:'public task',candidates:[{id:'a',url:'https://example.com/a',summary:'a'},{id:'b',url:'https://example.com/b',summary:'b'}]};
+ const missing=await discover('owner',args,{history:async()=>({status:'missing'}),embed:async()=>{throw Error('must not call');}});
+ assert.equal(missing.mode,'unavailable');
+ const failure=await discover('owner',args,{history:async()=>({status:'ready',rows:[],canaries:[]}),embed:async()=>{throw Error('SELF_MODEL_EMBEDDING_FREE_LIMIT');}});
+ assert.equal(failure.reason,'SELF_MODEL_EMBEDDING_FREE_LIMIT');assert.equal(failure.selected,undefined);
+});
