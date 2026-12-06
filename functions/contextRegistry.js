@@ -4,6 +4,7 @@
  */
 const { getDocumentDb, FieldValue } = require('./documentDb');
 const crypto = require('node:crypto');
+const {projectConditions,checkConditions,conditionChanges}=require('./contextConditions');
 const {LEGACY:SELF_MODEL_CONTEXT,publicContext}=require('./selfModelSchema');
 const db = () => getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID || '(default)');
 const CONTEXTS = 'contexts';
@@ -159,7 +160,9 @@ async function get(input={}) {
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
  const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
- return {context:serialize(snap),...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
+ const context=serialize(snap);
+ const conditionSet=projectConditions(context);
+ return {context:{...context,...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={}) {
@@ -168,6 +171,9 @@ async function save(input={}) {
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
  if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
  const data=clean(input.context||{});
+ const conditionSet=projectConditions({...data,id});
+ if(conditionSet?.status==='invalid')throw Error('Invalid current condition list: '+JSON.stringify(conditionSet.issues));
+ if(conditionSet&&String(input.context?.decisions||'').trim().length>6500)throw Error('Condition list exceeds decisions limit');
  const expected=Number(input.expectedRevision ?? 0);
  if(!Number.isInteger(expected)||expected<0)throw new Error('Expected revision must be a nonnegative integer');
  const ref=id?db().collection(CONTEXTS).doc(id):db().collection(CONTEXTS).doc();
@@ -177,6 +183,16 @@ async function save(input={}) {
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
    if(data.status==='archived'&&old.status!=='archived'&&old.improvement?.mode==='active'){const graph=await require('./improvementCrossGraph').load(tx,ref.id);if(graph.docs.has(ref.id))throw Error('Remove cross-context relations before archiving');}
    if(old.improvement?.mode==='active'&&(data.currentState!==old.currentState||data.nextActions!==old.nextActions))throw new Error('Structured improvement is canonical; use improvement tools for position changes');
+   const changes=conditionChanges(projectConditions(old),conditionSet);
+   const conditionReason=txt(input.conditionChangeReason,1000);
+   if(changes.some(c=>c.operation!=='added')&&!conditionReason)throw Error('conditionChangeReason required to revise or remove current conditions');
+   if(changes.length){
+     const eventId=crypto.createHash('sha256').update(ref.id+'|conditions|'+(expected+1)).digest('hex');
+     tx.set(db().collection(EVENTS).doc(eventId),{contextId:ref.id,kind:'decision',
+       summary:'条件一覧更新: '+changes.map(c=>c.id+' '+c.operation).join(', ').slice(0,950),
+       detail:conditionReason||'Current condition list added through revision-checked Context save.',
+       conditionChanges:changes,contextRevision:expected+1,source:'context-save',sourceUrl:'',createdAt:FieldValue.serverTimestamp()});
+   }
    tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
@@ -225,4 +241,9 @@ async function remove(input={}) {
  await ref.delete();
  return {id,title:current.title,deletedEvents:events.docs.length,deleted:true,legacySourcesPreserved:true};
 }
-module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints};
+async function checkCurrentConditions(input={}){
+ const {context}=await get({id:input.id,includeHistory:false});
+ if(context.status!=='active')return {status:'unavailable',reason:'context_not_active',items:[]};
+ return checkConditions(context.conditionSet,input);
+}
+module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints,checkCurrentConditions};

@@ -31,6 +31,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const [saving,setSaving]=useState(false);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
+ const [conditionChangeReason,setConditionChangeReason]=useState('');
  const [eventKind,setEventKind]=useState('correction');
  const [eventSummary,setEventSummary]=useState('');
  const [eventDetail,setEventDetail]=useState('');
@@ -43,7 +44,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
   &&(domainFilter==='all'||c.domains?.includes(domainFilter))
   &&(!query||JSON.stringify(c).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const open = async c=>{
-   setError('');setEditing(false);setEventSummary('');setEventDetail('');setHistory([]);
+   setError('');setEditing(false);setConditionChangeReason('');setEventSummary('');setEventDetail('');setHistory([]);
    setLoading(true);
    try {
     const item=await api(`?resource=context&id=${encodeURIComponent(c.id)}`);
@@ -54,7 +55,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const create = ()=>{
    setDetail({id:null,revision:0,title:'新しいContext',projectIds:[],domains:[]});
    setDraft({...makeDraft(),title:'新しいContext'});
-   setHistory([]);setEditing(true);setError('');
+   setHistory([]);setEditing(true);setError('');setConditionChangeReason('');
  };
  const save = async ()=>{
    const body=encode(draft);
@@ -64,10 +65,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
    setSaving(true);setError('');
    try{
     const result=await api('',{method:'POST',body:JSON.stringify({
-      action:'context_save',id:detail.id||undefined,context:body,expectedRevision:detail.revision||0,confirm:true
+      action:'context_save',id:detail.id||undefined,context:body,conditionChangeReason,expectedRevision:detail.revision||0,confirm:true
     })});
     setDetail(result.context);setDraft(decode(result.context));setHistory(result.history||[]);
-    setEditing(false);await afterSave();
+    setEditing(false);setConditionChangeReason('');await afterSave();
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
  };
@@ -168,6 +169,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
           ].map(([k,label,rows])=><TextField key={k} label={label} value={draft[k]||''}
              multiline={rows>1} minRows={rows>1?rows:undefined} size="small"
              disabled={detail?.improvement?.mode==='active'&&['currentState','nextActions'].includes(k)} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))} fullWidth/> )}
+          {detail?.conditionSet&&draft.decisions!==detail.decisions&&<TextField label="既存条件の変更・撤回理由（該当時必須）" value={conditionChangeReason} onChange={e=>setConditionChangeReason(e.target.value)} fullWidth multiline/>}
           <Typography variant="subtitle2">関連Project</Typography>
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.6}>
             {projects.map(p=><Chip key={p.id} clickable onClick={()=>toggleProject(p.id)}
@@ -184,6 +186,12 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
         </>:<>
           <ImprovementPanel key={'improvement-'+detail?.id} context={detail} api={api} onChange={refreshImprovement} disabled={saving||loading}/>
           {detail?.improvement?.mode!=='active'&&<ResearchOutlinePanel key={detail?.id} context={detail} saving={saving} disabled={Boolean(error)} onSave={saveResearchCard}/>}
+          {detail?.conditionSet&&<Box sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.5}}>
+            <Typography variant="subtitle2" fontWeight={850}>現行条件一覧（{detail.conditionSet.items.length}件）</Typography>
+            {detail.conditionSet.status!=='ready'&&<Alert severity="error">条件の書式・IDに不整合があります。決定欄を修正してください。</Alert>}
+            {detail.conditionSet.items.map(c=><Box key={c.id} sx={{mt:1,overflowWrap:'anywhere'}}><Stack direction="row" gap={.6}><Chip size="small" label={c.id}/><Chip size="small" variant="outlined" label={c.typeLabel}/></Stack><Typography variant="body2" sx={{mt:.35}}>{c.text}</Typography></Box>)}
+            <Typography variant="caption" color="text.secondary">正本：既決事項・禁止事項。条件判定は成果物ごとに行う。</Typography>
+          </Box>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
             ...(detail?.improvement?.mode!=='active'&&!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),

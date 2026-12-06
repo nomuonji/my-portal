@@ -1,5 +1,6 @@
 'use strict';
 // Read federation; no new persistence, embeddings, or release authority.
+const {projectConditions}=require('./contextConditions');
 const DEFAULT_KINDS=["skill","pack","context","problem","research","memory"];
 const KINDS=[...DEFAULT_KINDS,"taste"];
 const normalized=v=>String(v??"").normalize("NFKC").toLowerCase().trim();
@@ -131,7 +132,11 @@ function createResolver(sources){
       e.authority="candidate discovery only; no verified executable topology";
     }
   }));
-  return {query:input.query,terms,results,coverage,...decisionProjection(input.query,input.phase),method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
+  const decision=decisionProjection(input.query,input.phase);
+  const routed=new Set((decision.decisionReads||[]).filter(x=>x.read.tool==='context_get').map(x=>x.read.args.id));
+  const conditionSets=(data.contexts||[]).filter(c=>c.status==='active'&&routed.has(c.id)&&!['private-agent-context','life-direction-model'].includes(c.id)).map(projectConditions).filter(Boolean);
+  const conditionCandidates=results.filter(x=>x.kind==='context'&&!routed.has(x.id)).flatMap(x=>{const set=projectConditions((data.contexts||[]).find(c=>c.id===x.id));return set?[{contextId:x.id,revision:set.revision,status:set.status,count:set.items.length,read:x.read}]:[];});
+  return {query:input.query,terms,results,coverage,...decision,...(routed.size||conditionCandidates.length?{conditionResolution:{coverage:coverage.contexts?.status||'not_requested',sets:conditionSets,candidates:conditionCandidates,readContextIds:[...routed],note:'Apply only conditions whose scope fits the task. Missing or invalid lists are not approval. Use context_get for current canonical conditions and context_conditions_check for completeness.'}}:{}),method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};
  };
 }
 
@@ -186,7 +191,7 @@ function decisionReads(task,phase){
  // For cross-system requests with a concrete commercial target, keep the
  // limited read budget on the target, rather than loading portfolio registries.
  if(!technical&&(domains.revenue||alchemy)){
-  add({tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},"現行の収益ボトルネック・実証済み成果・次操作を復元。新案や管理改修より、既存の許可済み利確経路を比較");
+  add({tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},"現行の収益ボトルネック・実証済み成果・次操作と固有エッジ・複利性・初期実行容易性等の条件一覧を復元し、企画・評価に適用する");
   add(skillRead("alchemy-execution"),"商材・集客・配信・成約・入金を既存Operator間で接続し、次の実行可能な操作を選ぶ。企画だけで終了しない");
  }
  if(portfolio&&!technical&&!Object.values(domains).some(Boolean)&&!social){
