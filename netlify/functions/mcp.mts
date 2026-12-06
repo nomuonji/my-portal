@@ -596,6 +596,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list(args));
   if (name === "context_get") return structured(await contextRegistry.get(args));
+  if (name === "context_conditions_check") return structured(await contextRegistry.checkCurrentConditions(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));
   if (name === "world_map_get" && args?.detail === "tree") {
     const tree = await worldMap.getTree();
