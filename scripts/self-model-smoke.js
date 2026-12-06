@@ -173,3 +173,10 @@ test('creative context does not propagate a broad exploration record into unrela
  const out=compose(records,[{record:records[0],score:.99},{record:records[2],score:.6}],{purpose:'creative',budgetChars:1500});
  assert.deepEqual(out.records.map(r=>r.id),['target']);
 });
+
+test('creative reference context preserves full rated texts and user verdicts, never promotes an unrated draft',async()=>{
+ const {creativeReferences}=require('../functions/selfModelContext');
+ const cases=[{id:'p',body:'合格本文\n  空白も保持。',verdict:'pass',userWords:'いい',relevance:1},{id:'f',body:'不採用の本文。',verdict:'fail',userWords:'ボツ',relevance:0},{id:'u',body:'未評価',verdict:null},{id:'long',body:'長'.repeat(1000),verdict:'pass'}];
+ let called=0;const result=await creativeReferences('owner',{topic:'日常',budgetChars:800},{casebook:async args=>{called++;assert.equal(args.baseId,'viral-post-method-discovery');return {baseId:args.baseId,releasedVersion:85,cases,retrieval:{mode:'task_conditioned_lexical_and_hypothesis'}};}});
+ assert.equal(called,1);assert.equal(result.contextChars<=800,true);assert.deepEqual(result.records.map(x=>x.id),['p','f']);assert.equal(result.records[0].body,cases[0].body);assert.equal(result.records[1].userWords,'ボツ');assert.equal(result.records[1].relevance,0);assert.ok(result.omittedForBudget.includes('long'));
+});

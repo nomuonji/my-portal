@@ -1168,6 +1168,7 @@ async function handleRpc(message: any, auth: any) {
           if(name==="self_model_get")value=await selfModel.get(uid,args);
           else if(name==="self_model_observe")value=await selfModel.observe(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
           else if(name==="self_model_revise")value=await selfModel.revise(uid,args,'mcp:'+selfModel.clientHash(auth.clientId));
+          else if(name==="self_model_creative_references")value=await selfModelContext.creativeReferences(uid,args);
           else if(name==="self_model_context")value=await selfModelContext.context(uid,args);
           else if(name==="self_model_search")value=await selfModelCloud.search(uid,args);
           else if(name==="self_model_embedding_status"){const r=await selfModel.getEmbeddingIndex(uid);value={configured:!!selfModelCloud.config(),status:r.status,sourceRevision:r.index?.sourceRevision??r.sourceRevision,recordCount:r.recordCount??null,chunks:r.index?.rows.length??null};}

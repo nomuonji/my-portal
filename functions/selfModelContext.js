@@ -57,4 +57,21 @@ async function context(uid,args={},deps={}){
  do{const page=await store.get(uid,{limit:100,...(cursor?{cursor}:{})});if(page.revision!==result.sourceRevision)err('SELF_MODEL_REVISION_CONFLICT',409);records.push(...page.items);if(page.nextCursor&&page.nextCursor===cursor)err('SELF_MODEL_REVISION_CONFLICT',409);cursor=page.nextCursor;}while(cursor);
  return {mode:result.mode,reason:result.reason,sourceRevision:result.sourceRevision,...compose(records,result.matches,args)};
 }
-module.exports={compose,context};
+// Keep voice examples independent from worldview: compare actual owner-rated artifacts, not summarized style labels.
+function composeCreativeCases(casebook,budgetChars=2400){
+ if(!Number.isInteger(budgetChars)||budgetChars<800||budgetChars>6000)err('SELF_MODEL_INVALID');
+ const eligible=(casebook.cases||[]).filter(c=>typeof c.body==='string'&&c.body.trim()&&['pass','partial','fail'].includes(c.verdict));
+ const selected=[],omitted=[];
+ for(const c of eligible){
+  const row={id:c.id,body:c.body,verdict:c.verdict,userWords:c.userWords,version:c.version,sourceIds:c.sourceIds,hypothesisIds:c.hypothesisIds,relevance:c.relevance,role:c.role};
+  if(chars(JSON.stringify([...selected,row]))<=budgetChars)selected.push(row);else omitted.push(c.id);
+ }
+ return {baseId:casebook.baseId,releasedVersion:casebook.releasedVersion,retrievalMode:casebook.retrieval?.mode,records:selected,contextChars:chars(JSON.stringify(selected)),budgetChars,omittedForBudget:omitted,coverage:{pass:selected.filter(x=>x.verdict==='pass').length,nonpass:selected.filter(x=>x.verdict!=='pass').length,ratedWithArtifacts:casebook.coverage?.ratedWithArtifacts??null},note:'Full rated trial drafts, not human-authored source posts. A verdict is not its cause. Relevance is lexical/hypothesis-based and may be zero; use for contrast, never close imitation, approval, or publication.'};
+}
+async function creativeReferences(uid,args={},deps={}){
+ if(!uid||typeof args.topic!=='string'||!args.topic.trim()||chars(args.topic)>500||!Number.isInteger(args.budgetChars??2400)||(args.budgetChars??2400)<800||(args.budgetChars??2400)>6000)err('SELF_MODEL_INVALID');
+ const fetchCases=deps.casebook||require('./explorationBaseStore').currentSkillCasebook;
+ const cases=await fetchCases({baseId:'viral-post-method-discovery',topic:args.topic,limit:4});
+ return composeCreativeCases(cases,args.budgetChars);
+}
+module.exports={compose,context,composeCreativeCases,creativeReferences};
