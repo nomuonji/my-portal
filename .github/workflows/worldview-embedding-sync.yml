@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/worldview-embedding-sync.yml'
+      - 'scripts/sync-worldview-embedding.js'
+      - 'scripts/worldview_embedding.py'
+      - 'functions/selfModelEmbedding.js'
 permissions:
   contents: read
 concurrency:
