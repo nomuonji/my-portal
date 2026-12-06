@@ -1,0 +1,48 @@
+# 世界観 Embedding — 無料・非公開
+
+## 現行の採用方針
+
+日本語テキストには Ruri v3 310m（768次元、Apache-2.0）を暫定採用。2026-12-07 JSTの合成データ12問の実測では Ruri 9/12、Google EmbeddingGemma 2 8/12、multilingual-e5-small 6/12 が1位正解、全モデル12/12が3位以内。MRRは0.875、0.833、0.736。この小規模な比較は本人の価値観再現能力や一般的なモデル優劣を証明しない。画像・音声については別途評価し、テキスト専用のRuri空間と混合しない。
+
+検証: https://github.com/nomuonji/my-portal/actions/runs/47681349389
+
+## Windowsで使う（毎回同じ手順）
+
+1. My Portal → 自己モデル → データ管理 → JSONを保存。原文入りのため非公開のローカルフォルダに保存する。
+2. Python 3.12をPCに導入し、my-portalリポジトリを更新する（初回はclone）。
+3. リポジトリ内で `powershell -NoProfile -File scripts/start-worldview-embedding.ps1` を実行する。最初だけCPU用の依存ライブラリと公開モデルの重みをダウンロードする。追加APIキーは不要。PowerShellの実行が許可されていない環境では、ポリシーを無効化せず下記CLIを使う。
+4. ファイル選択画面で自己モデルのJSONを選び、Git管理・同期フォルダではない出力先を選ぶ。
+5. ブラウザで思想マップが開く。点を選択して根拠と類似根拠を確認する。
+
+2回目以降は同じ出力先を選ぶと、モデル・設定が同じで変更されていない断片の計算を省略する。自己モデルが更新されたらJSONを再エクスポートする。
+
+## CLI（Windows / Linux）
+
+初回セットアップ: Python 3.12の専用仮想環境で次を実行する。
+
+```sh
+python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
+python -m pip install 'sentence-transformers==6.3.0' 'transformers==5.24.0'
+python -m pip check
+```
+
+GUI: `python scripts/worldview_embedding.py gui`（Tkinterが必要）。
+
+CLIの例（パスは自分の非公開ローカルフォルダに置き換える）。
+
+```sh
+python scripts/worldview_embedding.py embed --input /private/self-model.json --output /private/worldview-embeddings.json
+python scripts/worldview_embedding.py view --input /private/self-model.json --index /private/worldview-embeddings.json --output /private/worldview-map.html --open
+python scripts/worldview_embedding.py search --input /private/self-model.json --index /private/worldview-embeddings.json --query "検索したい自然文"
+```
+
+EmbeddingGemma 2を比較する場合のみ、対応するCPU torchvisionとPillowを追加し、`--model gemma2`を指定する。異なるモデルは別の出力先に保存する。公開モデルの取得は通信を伴うが、推論を外部APIに委託しない。
+
+## 設計と限界
+
+- 原典のレコードID・断片の開始/終了位置・SHA-256・モデル/版/次元を保持。本人の明示発言・反応・経験の根拠だけを採用し、AI仮説を本人発言として使わない。根拠記述が要約の場合は原文と見なさない。
+- ベクトルJSONには本文を複製しない。オフラインHTMLには表示用の根拠本文を含む。両方とも私的データであり、共有・クラウド同期・リポジトリ投入を避ける。ローカルファイルの暗号化はOS側の責務。
+- 検索はモデル指定の非対称プレフィックスと全次元コサイン類似度。PCAマップは2次元の可視化で、距離が原空間を完全に保存するわけではない。
+- 出力元と自己モデルの版、断片ID、テキストのハッシュが一致しない場合は検索・可視化を拒否する。
+- 意味が近いことと思想への賛否、価値の重要性は別。既存の自己モデルの明示評価・葛藤・観測を上書きしない。本人固有の再現精度は評価ラベルを使い別途測る。
+- 公開GitHub Actionsは合成データだけで3モデルの比較と回帰テストを実行する。本人データ、推論結果、秘密トークンのアップロードは行わない。実データの定期同期やバックエンドへの自動書き戻しは実装していない。今後クラウド処理を必要とするなら非公開・本人認可の実行経路を設計し直す。

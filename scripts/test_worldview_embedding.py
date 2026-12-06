@@ -1,0 +1,77 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+import numpy as np
+import worldview_embedding as w
+
+def fixture(text="a"*721):
+    return {"revision":1,"records":[
+        {"id":"e","kind":"evidence","data":{"evidenceKind":"explicit","statement":text}},
+        {"id":"h","kind":"evidence","data":{"evidenceKind":"agent_hypothesis","statement":"not owner evidence"}},
+        {"id":"p","kind":"evidence","data":{"evidenceKind":"public_case","statement":"not owner evidence"}},
+        {"id":"a","kind":"axis","data":{"statement":"not an evidence"}},
+    ]}
+
+class EmbeddingTests(unittest.TestCase):
+    def test_chunks_and_exclusions(self):
+        rows=w.chunks(fixture())
+        self.assertEqual([(r["start"],r["end"]) for r in rows],[(0,360),(300,660),(600,721)])
+        self.assertTrue(all(r["recordId"]=="e" for r in rows))
+        self.assertEqual(rows[0]["text"][-60:],rows[1]["text"][:60])
+        self.assertEqual(rows[0]["sha256"],rows[1]["sha256"])
+        self.assertFalse(rows[0]["verbatim"])
+        with self.assertRaises(ValueError): w.chunks({"records":[]})
+    def test_scores_and_invalid_vectors(self):
+        q=np.array([[1,0],[0,1]],dtype=np.float32)
+        d=np.array([[0,1],[1,0],[-1,0]],dtype=np.float32)
+        self.assertEqual(w.scores(q,d,[1,0])["recall_at_1"],1)
+        self.assertLess(w.scores(q,d,[2,0])["mrr"],1)
+        for v in ([[float("nan"),0]],[[0,0]],[[1,0,0]]):
+            with self.assertRaises(ValueError): w.check_vectors(v,1,2)
+    def test_private_ci_fails_closed_before_read(self):
+        with patch.dict(os.environ,{"GITHUB_ACTIONS":"true"}):
+            with self.assertRaises(SystemExit): w.run_private(SimpleNamespace(input="nonexistent",output="nonexistent",model="e5"))
+    def test_incremental_reuse_and_no_text_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            src=path/"in.json"; out=path/"out.json"
+            src.write_text(json.dumps(fixture("invented source text")),encoding="utf-8")
+            args=SimpleNamespace(input=str(src),output=str(out),model="e5")
+            vec=np.zeros((1,384),dtype=np.float32);vec[0,0]=1
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":""}),patch.object(w,"encoder",return_value=lambda x,y:vec) as model:
+                w.run_private(args);w.run_private(args)
+                self.assertEqual(model.call_count,1)
+            result=json.loads(out.read_text())
+            self.assertNotIn("text",result["rows"][0])
+            self.assertEqual(result["embedding"]["dimension"],384)
+            self.assertEqual(result["sourceRevision"],1)
+            (path/".git").mkdir()
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":""}):
+                with self.assertRaises(ValueError):w.run_private(args)
+
+    def test_map_and_search_index_reject_stale_source_and_escape_html(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)
+            src=path/"in.json"; out=path/"out.json"; report=path/"map.html"
+            malicious="invented </script><script>alert(1)</script> example"
+            src.write_text(json.dumps(fixture(malicious)),encoding="utf-8")
+            args=SimpleNamespace(input=str(src),output=str(out),model="e5")
+            vec=np.zeros((1,384),dtype=np.float32);vec[0,0]=1
+            with patch.dict(os.environ,{"GITHUB_ACTIONS":""}),patch.object(w,"encoder",return_value=lambda x,y:vec):
+                w.run_private(args)
+                w.run_view(SimpleNamespace(input=str(src),index=str(out),output=str(report)))
+            rendered=report.read_text()
+            self.assertNotIn(malicious,rendered)
+            self.assertIn(r"\u003c/script\u003e",rendered)
+            self.assertIn("connect-src 'none'",rendered)
+            self.assertIn("intfloat/multilingual-e5-small",rendered)
+            self.assertEqual(w.validated_rows(src,out)[1][0]["text"],malicious)
+            src.write_text(json.dumps(fixture("changed source")),encoding="utf-8")
+            with self.assertRaises(ValueError): w.validated_rows(src,out)
+
+if __name__=="__main__":
+    unittest.main()
