@@ -195,9 +195,8 @@ function decisionReads(task,phase){
   add(skillRead("alchemy-execution"),"商材・集客・配信・成約・入金を既存Operator間で接続し、次の実行可能な操作を選ぶ。企画だけで終了しない");
  }
  if(portfolio&&!technical&&!Object.values(domains).some(Boolean)&&!social){
-  add({tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},"人生の目的・重要課題・制約を復元し、局所タスクでなく成果への寄与で候補を比較");
-  add({tool:"control_plane_overview",args:{limit:35,includeLinear:false}},"既存の実行可能案件・実行中の所有・障害を確認し、重複作業や不要な新規管理を避ける");
-  add({tool:"routine_job_runs",args:{limit:12}},"coverageで全activeジョブの直近確定枠を確認。旧サーバでcoverageがなければroutine_job_listと対象jobId別履歴を確認し、履歴範囲外は不明とする。実行台帳だけで成果数を断定せず、疑わしい工程のみ担当正本の出力・受入側の実消費と照合し、供給追加と接続修復の機会費用を比較");
+  add({tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},"人生の目的・重要課題・対象外を含む本人の制約を先に復元し、局所タスクでなく成果への寄与で候補を比較");
+  add({tool:"control_plane_overview",args:{limit:35,includeLinear:false}},"対象内の既存実行案件・所有・障害だけ確認し、対象外の運用は監査せず、重複作業や不要な管理を避ける");
   add({tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},"既存の横断改善・失敗・未検証事項から実成果を変える施策を選択");
   if(OUTCOME_RE.test(t))add(skillRead("autonomous-capability-development"),"現行維持・置換・別課題を実成果と機会費用で比較し、最小の有益な実操作と検証を実施");
  }
