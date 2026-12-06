@@ -7,6 +7,10 @@ const worldMarketLiveSmoke: any = (worldMarketLiveSmokeImport as any).default ??
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as selfModelReleaseImport from "../../functions/selfModelRelease.js";
 import * as selfModelEmbeddingReleaseImport from "../../functions/selfModelEmbeddingRelease.js";
+import * as knowledgeVectorReleaseImport from "../../functions/knowledgeVectorRelease.js";
+import * as knowledgeVectorStoreImport from "../../functions/knowledgeVectorStore.js";
+const knowledgeVectorRelease:any=(knowledgeVectorReleaseImport as any).default??knowledgeVectorReleaseImport;
+const knowledgeVectorStore:any=(knowledgeVectorStoreImport as any).default??knowledgeVectorStoreImport;
 import * as creativeStyleReleaseImport from "../../functions/creativeStyleBenchmarkRelease.js";
 const creativeStyleRelease:any=(creativeStyleReleaseImport as any).default??creativeStyleReleaseImport;
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
@@ -205,6 +209,26 @@ export default async (request: Request) => {
         if(new TextEncoder().encode(body).length>1000000)return json({error:"CREATIVE_BENCHMARK_CAPACITY"},413);
         return new Response(body,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
       }catch(e){return json({error:"CREATIVE_BENCHMARK_UNAVAILABLE"},503);}
+    }
+    // Owner-only derived knowledge index. No arbitrary collection, source or owner selection.
+    if(url.pathname.startsWith("/api/agent-ideas/self-model/embedding-sync/knowledge-")){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const action=url.pathname.split("/").pop()||"";
+      if(Number(request.headers.get("content-length")||0)>knowledgeVectorRelease.LIMIT)return json({error:"KNOWLEDGE_VECTOR_CAPACITY"},413);
+      const raw=await request.text();
+      if(!knowledgeVectorRelease.verifyProof(env,action,raw,request.headers.get("x-knowledge-time"),request.headers.get("x-knowledge-signature")))return json({error:"KNOWLEDGE_VECTOR_FORBIDDEN"},403);
+      try{
+        const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin())),body=JSON.parse(raw);
+        if(action==="knowledge-status")return json(await knowledgeVectorStore.status(uid));
+        const methods:Record<string,string>={"knowledge-prepare":"prepare","knowledge-prior":"prior","knowledge-batch":"batch","knowledge-finalize":"finalize"};
+        const value=await knowledgeVectorStore[methods[action]](uid,body);
+        const response=JSON.stringify(value);
+        if(new TextEncoder().encode(response).length>selfModelEmbeddingRelease.LIMIT)return json({error:"KNOWLEDGE_VECTOR_CAPACITY"},413);
+        return new Response(response,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
+      }catch(e){
+        const code=e instanceof Error&&/^KNOWLEDGE_VECTOR_[A-Z_]+$/.test(e.message)?e.message:"KNOWLEDGE_VECTOR_UNAVAILABLE";
+        return json({error:code},Number((e as any)?.status)||503);
+      }
     }
     // Dedicated, narrowly scoped owner-authorized embedding transfer; no caller-selected owner.
     if (url.pathname.startsWith("/api/agent-ideas/self-model/embedding-sync/")) {
