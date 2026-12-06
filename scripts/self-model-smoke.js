@@ -63,6 +63,20 @@ test('store migration, retries, conflicting writes and shared authorization oper
 
   const migration=await store.initializeVerified(uid);assert.equal(migration.verified,true);assert.equal(migration.count,8);assert.equal((await store.initializeVerified(uid)).verified,true);assert.equal((await store.migrate(uid)).reused,true);
   assert.equal(documents.get('contexts/life-direction-model').revision,4);
+  const embeddingHelper=require('../functions/selfModelEmbedding');
+  const initialInput=await store.embeddingInput(uid);
+  assert.equal(initialInput.source.revision,1);assert.equal(initialInput.source.records.length,1);
+  assert.equal(initialInput.prior,null);
+  assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');
+  const buffer=Buffer.alloc(3072);buffer.writeFloatLE(1,0);
+  const derived={schemaVersion:1,embedding:embeddingHelper.MODEL,sourceRevision:1,rows:embeddingHelper.chunks(initialInput.source.records).map(x=>({...x,vector:buffer.toString('base64'),x:0,y:0}))};
+  await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],sha256:'bad'}]}),/EMBEDDING_INVALID/);
+  await assert.rejects(()=>store.saveEmbeddingIndex(uid,{...derived,rows:[{...derived.rows[0],vector:Buffer.alloc(3072).toString('base64')}]}),/EMBEDDING_INVALID/);
+  await assert.rejects(()=>store.saveEmbeddingIndex('other',derived),/NOT_INITIALIZED/);
+  assert.equal((await store.saveEmbeddingIndex(uid,derived)).count,1);
+  const readback=await store.getEmbeddingIndex(uid);assert.equal(readback.status,'ready');assert.deepEqual(readback.index,derived);
+  assert.equal((await store.embeddingInput(uid)).prior.rows[0].vector[0],1);
+  assert.equal((await store.get(uid)).revision,1);assert.equal((await store.get(uid)).recordCount,8);
   const first=await store.get(uid,{limit:3});assert.equal(first.items.length,3);assert.ok(first.nextCursor);
   const second=await store.get(uid,{limit:100,cursor:first.nextCursor});assert.equal(second.items.length,5);
   assert.equal((await store.get('other')).initialized,false);
@@ -72,12 +86,14 @@ test('store migration, retries, conflicting writes and shared authorization oper
   assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.match(results.find(x=>x.status==='rejected').reason.message,/REVISION_CONFLICT/);
   assert.equal((await store.revise(uid,a)).reused,true);
   await assert.rejects(()=>store.revise(uid,{...a,reason:'different'}),/IDEMPOTENCY_CONFLICT/);
+  assert.equal((await store.getEmbeddingIndex(uid)).status,'stale');
+  await assert.rejects(()=>store.saveEmbeddingIndex(uid,derived),/REVISION_CONFLICT/);
   fail=true;await assert.rejects(()=>store.revise(uid,make('unknown-c','test-key-c',2)),/injected/);fail=false;
   assert.equal((await store.get(uid)).recordCount,9);assert.equal((await store.history(uid)).items.length,2);
   const exported=await store.exportModel(uid);assert.equal(exported.records.length,9);assert.equal(exported.events.length,2);assert.ok(!Object.hasOwn(exported.events[0],'ownerId'));
   const vector=await store.vector(uid);assert.deepEqual(vector.projections.position.values,[null]);assert.deepEqual(vector.projections.position.mask,[false]);
   await assert.rejects(()=>store.removeRecords(uid,{ids:['E1'],expectedRevision:2,reason:'remove',idempotencyKey:'remove-bad'}),/REFERENCE/);
-  const removed=await store.removeRecords(uid,{ids:['unknown-a'],expectedRevision:2,reason:'remove synthetic',idempotencyKey:'remove-good'});assert.equal(removed.recordCount,8);assert.equal(removed.historyRetained,true);
+  const removed=await store.removeRecords(uid,{ids:['unknown-a'],expectedRevision:2,reason:'remove synthetic',idempotencyKey:'remove-good'});assert.equal(removed.recordCount,8);assert.equal(removed.historyRetained,true);assert.equal((await store.getEmbeddingIndex(uid)).status,'missing');assert.equal((await store.embeddingInput(uid)).prior,null);
   await assert.rejects(()=>store.erase(uid,{expectedRevision:3,confirmation:'wrong'}),/INVALID/);
   documents.set('selfModelGrants/retired',{modelId:createHash('sha256').update(JSON.stringify(uid)).digest('hex'),ownerId:uid,active:false});
   const erased=await store.erase(uid,{expectedRevision:3,confirmation:'ERASE SELF MODEL'});assert.equal(erased.erased,true);assert.ok([...documents.keys()].every(k=>k==='contexts/life-direction-model'));assert.equal((await store.get(uid)).migrationAvailable,false);await assert.rejects(()=>store.migrate(uid),/SOURCE_ERASED/);
