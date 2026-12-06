@@ -200,7 +200,7 @@ export default async (request: Request) => {
       if(!selfModelEmbeddingRelease.verifyProof(env,action,raw,request.headers.get("x-worldview-timestamp"),request.headers.get("x-worldview-signature")))return json({error:"SELF_MODEL_EMBEDDING_FORBIDDEN"},403);
       if(!["begin","batch","finalize"].includes(action)&&raw!=="{}")return json({error:"SELF_MODEL_INVALID"},400);
       try {
-        if(action==="status")return json({schemaVersion:3,available:true,model:'google/embeddinggemma-2'});
+        if(action==="status")return json({schemaVersion:3,available:true,model:'google/embeddinggemma-2',searchProbe:true});
         const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin()));
         if(action==="input"){
           const input=await selfModel.embeddingInput(uid);
@@ -211,6 +211,13 @@ export default async (request: Request) => {
         if(action==="begin")return json(await selfModel.beginEmbeddingUpload(uid,JSON.parse(raw)));
         if(action==="batch")return json(await selfModel.uploadEmbeddingBatch(uid,JSON.parse(raw)));
         if(action==="finalize")return json(await selfModel.finalizeEmbeddingUpload(uid,JSON.parse(raw)));
+        if(action==="search-probe"){
+          // Fixed public query; only aggregate diagnostics leave the owner-authorized runtime.
+          const started=Date.now();
+          const result=await selfModelCloud.search(uid,{query:"社会と個人の関係",limit:3});
+          const reason=typeof result.reason==="string"&&/^SELF_MODEL_[A-Z_]+$/.test(result.reason)?result.reason:null;
+          return json({mode:result.mode,reason,sourceRevision:result.sourceRevision,matchCount:result.matches.length,relatedCount:result.related.length,finiteScores:result.matches.every((m:any)=>Number.isFinite(m.score)),elapsedMs:Date.now()-started});
+        }
         if(action==="verify"){
           const result=await selfModel.getEmbeddingIndex(uid);
           if(result.status!=="ready")return json({status:result.status,sourceRevision:result.sourceRevision});

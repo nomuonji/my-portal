@@ -3,7 +3,7 @@
 // Each request is bound to its action, exact body digest and short validity window.
 const {createHmac,createHash,timingSafeEqual}=require('node:crypto');
 const {createAuthConfig}=require('./mcpAuthConfig');
-const ACTIONS=new Set(['status','input','begin','batch','finalize','verify']);
+const ACTIONS=new Set(['status','input','begin','batch','finalize','verify','search-probe']);
 const LIMIT=4500000;
 function sig(key,action,time,body){return createHmac('sha256',key).update('my-portal:self-model:embedding-sync:v2\n'+action+'\n'+time+'\n'+createHash('sha256').update(body,'utf8').digest('hex')).digest('hex');}
 function makeProof(env,action,body,now=Date.now()){

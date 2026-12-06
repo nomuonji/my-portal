@@ -1,0 +1,35 @@
+name: Worldview semantic search verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/worldview-search-probe.yml'
+      - 'scripts/probe-worldview-search.js'
+      - 'functions/selfModelCloudEmbedding.js'
+permissions:
+  contents: read
+concurrency:
+  group: worldview-search-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci --ignore-scripts
+          npm install --global netlify-cli@27.20.1
+      - name: Verify semantic search without exposing private records
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: netlify dev:exec --context production node scripts/probe-worldview-search.js

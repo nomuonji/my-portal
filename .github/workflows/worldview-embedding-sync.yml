@@ -9,7 +9,6 @@ on:
       - 'scripts/worldview_embedding.py'
       - 'functions/selfModelEmbedding.js'
       - 'functions/selfModelCloudEmbedding.js'
-      - 'functions/selfModelEmbeddingRelease.js'
       - 'functions/selfModelStore.js'
 permissions:
   contents: read
