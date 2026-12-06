@@ -146,7 +146,7 @@ const DECISION_PHASES=["ideation","production","evaluation","publication","revis
 // A domain mention alone (e.g. API status) does not imply creative production.
 const SOCIAL_DOMAIN_RE=/(?:ついオペ|ツイオペ|tweets\s*operator|threads|sns|x投稿|xの投稿|ツイート|バズ投稿)/i;
 const SOCIAL_CONTENT_RE=/(?:投稿|下書き|ネタ|文体|創作|補充|原稿)/i;
-const SOCIAL_TASK_RE=/(?:作[成る]|書[くい]|制作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
+const SOCIAL_TASK_RE=/(?:作[成る]|作って|書[くい]|制作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
 const OPERATIONAL_RE=/(?:api|認証|同期|デプロイ|投稿時刻|スケジュール|接続|エラー|ビルド|ci\/cd|コード修正|削除|権限)/i;
 const socialCreation=t=>(SOCIAL_DOMAIN_RE.test(t)||/投稿.{0,8}(?:ネタ|下書き|文体)/.test(t))&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!OPERATIONAL_RE.test(t);
 // Outcome-language is often the only intent signal in a real request. Match a
@@ -196,7 +196,7 @@ function decisionReads(task,phase){
  if(domains.youtube)add({tool:"skill_pack_get",args:{id:"youtube-view-growth-intelligence",resolve:true,manifestOnly:true}},"企画・実績分析を既存承認版へ接続");
  if(domains.revenue){add({tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},"既存の集客から初入金までの承認版を解決");add(skillRead("market-research-orchestrator"),"競合・支払い・販路の実証");}
  if(domains.learning)add(skillRead("comprehension-design"),"教材の理解・認知負荷の設計");
- if(market&&["ideation","production","revision","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・顧客の理解が必要な判断で使用。実測と区別");
+ if(market&&(creative||/市場探索|市場調査|購買市場|購買動機/.test(t))&&["ideation","production","revision","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・顧客の理解が必要な判断で使用。実測と区別");
  if(creative&&["ideation","revision"].includes(selected)){
   add(skillRead("human-md-creative-intelligence"),"候補を作る・選ぶ前");
   add(skillRead("primary-source-writing-gate"),"凡庸案と原典を先に照合");
@@ -207,7 +207,6 @@ function decisionReads(task,phase){
   add({tool:"taste_evidence_list",args:{domain:"ideas",evidenceKind:"explicit_user",limit:30}},"実物の選定・評価より先に関連する本人評価を確認");
  }
  if(creative&&selected==="production")add(skillRead("primary-source-writing-gate"),"着手する本文・制作物の素材と独自価値を確認");
- if(market&&(creative||/市場探索|市場調査|購買市場|購買動機/.test(t))&&["ideation","production","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・視聴者を理解する判断時。実測とは区別");
  if(editorial)add(skillRead("editorial-quality"),"企画・完成稿・公開可否の編集判断");
  if(/マネタイズ案|収益化案/.test(t)&&["ideation","revision"].includes(selected))add({tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},"承認済みの収益企画Packを先に解決");
  if(selected==="publication"&&(editorial||/public cms|公開記事/.test(t)))add(skillRead("public-content-publishing"),"公開操作より先に既存権限・審査・正本を照合");
