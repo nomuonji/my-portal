@@ -147,18 +147,33 @@ const DECISION_PHASES=["ideation","production","evaluation","publication","revis
 const SOCIAL_DOMAIN_RE=/(?:ついオペ|ツイオペ|tweets\s*operator|threads|sns|x投稿|xの投稿|ツイート|バズ投稿)/i;
 const SOCIAL_CONTENT_RE=/(?:投稿|下書き|ネタ|文体|創作|補充|原稿)/i;
 const SOCIAL_TASK_RE=/(?:作[成る]|書[くい]|制作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
-const socialCreation=t=>SOCIAL_DOMAIN_RE.test(t)&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!/(?:api|認証|同期|デプロイ|投稿時刻|スケジュール|接続|エラー|ビルド|ci\/cd|コード修正|削除|権限)/i.test(t);
+const OPERATIONAL_RE=/(?:api|認証|同期|デプロイ|投稿時刻|スケジュール|接続|エラー|ビルド|ci\/cd|コード修正|削除|権限)/i;
+const socialCreation=t=>(SOCIAL_DOMAIN_RE.test(t)||/投稿.{0,8}(?:ネタ|下書き|文体)/.test(t))&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!OPERATIONAL_RE.test(t);
+// Outcome-language is often the only intent signal in a real request. Match a
+// domain AND an outcome, not the domain name alone; never route a status query.
+const OUTCOME_RE=/(?:改善|改稿|品質|レベル|面白く|増や|伸ば|高め|上げ|向上|制作|作成|作って|企画|発掘|探索|稼[ぐぎげ]|収益化|売れる|勝てる)/i;
+function outcomeDomains(t){
+ if(!OUTCOME_RE.test(t)||OPERATIONAL_RE.test(t))return {};
+ return {
+  curio:/\bcurio\b|キュリオ/i.test(t),
+  growth:/(?:サイト|seo|ブログ|lp).{0,20}(?:集客|流入|検索順位|アクセス|売上)|(?:集客|流入|検索順位|アクセス).{0,20}(?:サイト|seo|ブログ)/i.test(t),
+  youtube:/(?:youtube|ユーチューブ).{0,24}(?:再生|登録者|視聴|企画|チャンネル)|(?:再生数|視聴者).{0,24}youtube/i.test(t),
+  revenue:/(?:収益|マネタイズ|稼[ぐぎげ]|利確|金脈|錬金|アフィリエイト).{0,32}(?:競合|市場|案|改善|探索|発掘|増や|伸ば|勝て|実行)|(?:競合|市場).{0,24}(?:収益|マネタイズ|稼[ぐぎげ]|金脈)|(?:金ない|お金がない).{0,50}(?:競合|勝てる|稼[ぐぎげ])/i.test(t),
+  learning:/(?:教材|学習コンテンツ)/.test(t)
+ };
+}
 function decisionReads(task,phase){
  const t=normalized(task);
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
  const social=socialCreation(t);
- const creative=social||CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
- const market=social||/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
+ const domains=outcomeDomains(t);
+ const creative=social||domains.curio||domains.growth||domains.youtube||domains.revenue||domains.learning||CREATIVE_RE.test(t)||/バズ投稿|ネタ探し|動画企画|記事企画|コンセプト|マネタイズ案|収益化案/i.test(t);
+ const market=social||domains.growth||domains.youtube||domains.revenue||/集客|市場探索|市場調査|購買市場|購買動機|売れた商材|商品発掘|広告|アフィリエイト|マネタイズ案|収益化案|seo|バズ|視聴者|読者|顧客/i.test(t);
  const personal=/本人評価|本人の好み|センス|curio|寒い|つまらな|ユーモア|大喜利/i.test(t);
- const editorial=/記事|サイト編集|seo|ランディングページ|lp制作/i.test(t);
+ const editorial=domains.growth||/記事|サイト編集|seo|ランディングページ|lp制作/i.test(t);
  const xSource=/(?:x\/twitter|twitter|x投稿|xの投稿|参考投稿).{0,24}(?:取得|検索|収集|分析|教材化|復元)|(?:取得|検索|収集|分析).{0,24}(?:x投稿|xの投稿|参考投稿)/i.test(t);
  const failure=/スロップ|slop|凡庸|同じ失敗|手戻り|低独自性/i.test(t)||(creative&&/既視感|ありきたり|独自性.{0,8}(?:ない|不足)|(?:内容|企画|中身).{0,12}薄い|つまらな|退屈/.test(t));
- const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル上げ|品質向上/.test(t)||failure)?"revision":/制作|執筆|作成|補充|書いて/.test(t)?"production":"ideation");
+ const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル.{0,5}上げ|品質向上|面白くしたい|増やしたい|伸ばしたい/.test(t)||failure)?"revision":/制作|執筆|作成|作って|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
  if(xSource&&!technical)add(skillRead("x-post-retrieval"),"X原典の取得・検証より先");
@@ -174,6 +189,14 @@ function decisionReads(task,phase){
   if(["ideation","production","revision"].includes(selected))add(skillRead("consumer-model-context"),"読者モデルは企画・選別側で必要時に利用");
   add(skillRead("social-post-quality-gate"),"投稿本文の独立した品質判定");
  }
+ // Prioritize existing domain-specific authority and complementary knowledge
+ // before broad creative advice; a pointer does not authorize execution.
+ if(domains.curio)add({tool:"context_get",args:{id:"curio-editorial-workflow",includeHistory:false}},"本人評価・実物の正負例と編集方針を復元");
+ if(domains.growth){add(skillRead("traffic-distribution-discovery"),"実際の集客導線と競合を観測");add(skillRead("editorial-quality"),"記事の独自価値と既存成果を確認");}
+ if(domains.youtube)add({tool:"skill_pack_get",args:{id:"youtube-view-growth-intelligence",resolve:true,manifestOnly:true}},"企画・実績分析を既存承認版へ接続");
+ if(domains.revenue){add({tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},"既存の集客から初入金までの承認版を解決");add(skillRead("market-research-orchestrator"),"競合・支払い・販路の実証");}
+ if(domains.learning)add(skillRead("comprehension-design"),"教材の理解・認知負荷の設計");
+ if(market&&["ideation","production","revision","evaluation"].includes(selected))add(skillRead("consumer-model-context"),"対象読者・顧客の理解が必要な判断で使用。実測と区別");
  if(creative&&["ideation","revision"].includes(selected)){
   add(skillRead("human-md-creative-intelligence"),"候補を作る・選ぶ前");
   add(skillRead("primary-source-writing-gate"),"凡庸案と原典を先に照合");
@@ -200,7 +223,7 @@ function executionScope(result){
  const title=[b?.section?.title,b?.current?.title,w?.title,w?.objective,a?.action,a?.operationKey].filter(Boolean).join(" ");
  const text=[title,w?.resultSummary,...(w?.nextActions||[]),...attempts.map(a=>a.operationKey)].filter(Boolean).join(" ");
  const technical=w&&/エントロピー|再発防止|実装基盤|システム修復|技術修正|technical fix/i.test(w.title||"");
- return {keys,text,title,creative:!technical&&(CREATIVE_RE.test(title)||socialCreation(normalized(title))),decisionTask:a?[a.action,a.operationKey].filter(Boolean).join(" "):[w?.title,w?.objective,w?.nextActions?.[0],b?.current?.title,b?.current?.nextAction,b?.section?.title].filter(Boolean).join(" ")};
+ return {keys,text,title,creative:!technical&&(CREATIVE_RE.test(title)||socialCreation(normalized(title))||Object.values(outcomeDomains(normalized(title))).some(Boolean)),decisionTask:a?[a.action,a.operationKey].filter(Boolean).join(" "):[w?.title,w?.objective,w?.nextActions?.[0],b?.current?.title,b?.current?.nextAction,b?.section?.title].filter(Boolean).join(" ")};
 }
 function matchExecutionTaste(scope,items){
  const hay=normalized(scope.text);
