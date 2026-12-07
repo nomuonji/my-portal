@@ -72,7 +72,7 @@ function rank(entries,terms,limit,explicit=[]){
 
 // Explicit Context identity is stronger than incidental keyword relevance.
  // Reuse canonical registry rows: new named projects need no bespoke code route.
-function namedConditionContexts(contexts,query){
+function namedContexts(contexts,query){
  const q=normalized(query);
  const hasName=name=>{
   const n=normalized(name);
@@ -87,7 +87,7 @@ function namedConditionContexts(contexts,query){
   return q.includes(n);
  };
  return contexts.filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
-  (hasName(c.id)||hasName(String(c.title||"").split(/[｜|]/)[0].trim()))&&projectConditions(c));
+  (hasName(c.id)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
 }
 function createResolver(sources){
  return async function resolve(input={}){
@@ -152,17 +152,19 @@ function createResolver(sources){
     }
   }));
   const decision=decisionProjection(input.query,input.phase);
-  const named=namedConditionContexts(data.contexts||[],input.query);
+  const named=namedContexts(data.contexts||[],input.query);
+  const contextTargets=named.map(c=>({contextId:c.id,title:c.title,revision:c.revision,conditionStatus:projectConditions(c)?.status||'legacy_decisions',read:{tool:'context_get',args:{id:c.id,includeHistory:false}},...(c.improvement?.mode==='active'?{continuation:{tool:'improvement_plan',args:{contextId:c.id}}}:{})}));
+  if(contextTargets.length)decision.contextResolution={status:contextTargets.length===1?'explicit_target':'ambiguous',targets:contextTargets,note:'Use the current Context decisions even when no structured condition list exists. Active structured improvement uses its canonical plan. Ambiguity is not approval; do not merge unrelated constraints.'};
   // Unique explicitly named target is authoritative for condition scope, even
   // if a generic revenue/creative route also matched. Ambiguity is not approval.
   if(named.length===1){
    const id=named[0].id;
    const existing=decision.decisionReads||[];
-   const direct=existing.find(x=>x.read.tool==='context_get'&&x.read.args.id===id)||{when:input.phase||existing[0]?.when||'ideation',read:{tool:'context_get',args:{id,includeHistory:false}},why:'依頼に明示された担当Contextの現行条件。採否・作業再開前に復元し、適用範囲を照合する'};
+   const direct=existing.find(x=>x.read.tool==='context_get'&&x.read.args.id===id)||{when:input.phase||existing[0]?.when||'ideation',read:{tool:'context_get',args:{id,includeHistory:false}},why:'依頼に明示された担当Contextの現行決定・条件・現在地。採否・作業再開前に復元し、適用範囲を照合する'};
    decision.decisionReads=[direct,...existing.filter(x=>x!==direct)].slice(0,8);
   }
   const routed=new Set((decision.decisionReads||[]).filter(x=>x.read.tool==='context_get').map(x=>x.read.args.id));
-  const scoped=named.length===1?new Set([named[0].id]):named.length>1?new Set():routed;
+  const scoped=named.length===1&&projectConditions(named[0])?new Set([named[0].id]):named.length>1?new Set():routed;
   const conditionSets=(data.contexts||[]).filter(c=>c.status==='active'&&scoped.has(c.id)&&!['private-agent-context','life-direction-model'].includes(c.id)).map(projectConditions).filter(Boolean);
   const conditionCandidates=results.filter(x=>x.kind==='context'&&!scoped.has(x.id)).flatMap(x=>{const set=projectConditions((data.contexts||[]).find(c=>c.id===x.id));return set?[{contextId:x.id,revision:set.revision,status:set.status,count:set.items.length,read:x.read}]:[];});
   return {query:input.query,terms,results,coverage,...decision,...(routed.size||conditionCandidates.length||named.length?{conditionResolution:{coverage:coverage.contexts?.status||'not_requested',sets:conditionSets,candidates:conditionCandidates,readContextIds:[...scoped],...(named.length>1?{scopeAmbiguous:named.map(c=>({contextId:c.id,read:{tool:'context_get',args:{id:c.id,includeHistory:false}}}))}:{}),...(named.length===1?{scopeSource:'explicit_context_identity'}:{}),note:'Apply only conditions whose scope fits the task. Missing or invalid lists are not approval. Use context_get for current canonical conditions and context_conditions_check for completeness.'}}:{}),method:"lexical metadata/selected current fields; no semantic completeness claim",note:"Discovery only. Follow each read pointer for current authoritative instructions and evidence; registry metadata is not an approval or solution. Empty results do not establish absence."};

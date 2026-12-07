@@ -330,10 +330,14 @@ async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./kno
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
   const c=r.conditionResolution;
-  if(c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
-   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],conditionResolution:c,contextLookup:r.coverage?.contexts?.status||'unknown'}};
+  if(r.contextResolution||c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
+   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
   }
-  return {taskRouting:{...base.taskRouting,...(c?{conditionResolution:c}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
+  // A project shorthand may refer to several Contexts. Expose existing
+  // ranked title/ID hits as candidates, never silently select or authorize one.
+  const subject=q.normalize("NFKC").toLowerCase().replace(/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/g,"").trim();
+  const contextCandidates=subject.length>=3?(r.results||[]).filter(x=>x.kind==='context'&&(x.matchedTerms||[]).some(t=>t.length>=3&&subject.includes(t)&&[x.title,x.id].some(v=>String(v||'').normalize("NFKC").toLowerCase().includes(t)))).slice(0,3).map(x=>({contextId:x.id,title:x.title,revision:x.revision,read:x.read})):[];
+  return {taskRouting:{...base.taskRouting,...(c?{conditionResolution:c}:{}),...(contextCandidates.length?{contextCandidates,contextCandidateNote:'Possible existing targets, not selected. Restore only the relevant Context before acting.'}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
  }catch{
   return {taskRouting:{...base.taskRouting,contextLookup:'unavailable'}};
  }

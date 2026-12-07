@@ -473,3 +473,65 @@ test('task-aware fresh bootstrap restores new Context conditions without scannin
  const unavailable=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,async()=>{throw Error('offline')});
  assert.equal(unavailable.taskRouting.contextLookup,'unavailable');
 });
+
+test('named legacy Context and structured improvement are recovered without converting prose to hard conditions',async()=>{
+ const legacy=ctx('archive-workshop','旧方針工房｜制作','制作契約',{decisions:'明示公開承認がない場合は公開しない。',nextActions:'未完成の試作品を改善する。'});
+ const active=ctx('active-workshop','実験工房｜改善','制作改善',{improvement:{mode:'active',problems:[]}});
+ const secret=ctx('private-agent-context','秘密工房｜記録','private',{decisions:'PRIVATE_FIXTURE'});
+ const inactive={...legacy,id:'inactive-workshop',title:'停止工房',status:'archived'};
+ const resolve=createResolver(sources({contexts:async()=>({items:[legacy,active,secret,inactive,ownerConditions]})}));
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const a=await bootstrapTaskRouting([],'旧方針工房続き',undefined,resolve);
+ assert.equal(a.taskRouting.contextResolution.status,'explicit_target');
+ assert.equal(a.taskRouting.contextResolution.targets[0].conditionStatus,'legacy_decisions');
+ assert.equal(a.taskRouting.decisionReads[0].read.args.id,legacy.id);
+ assert.deepEqual(a.taskRouting.conditionResolution.sets,[]);
+ const b=await bootstrapTaskRouting([],'実験工房再開',undefined,resolve);
+ assert.deepEqual(b.taskRouting.contextResolution.targets[0].continuation,{tool:'improvement_plan',args:{contextId:active.id}});
+ const c=await resolve({query:'旧方針工房と実験工房を比較',kinds:['context'],memoryPages:0,limit:1});
+ assert.equal(c.contextResolution.status,'ambiguous');
+ assert.equal(c.contextResolution.targets.length,2);
+ for(const query of ['秘密工房続き','停止工房続き','公開承認がない場合']){
+  const r=await resolve({query,kinds:['context'],memoryPages:0});
+  assert.ok(!r.contextResolution,query);
+  assert.ok(!JSON.stringify(r).includes('PRIVATE_FIXTURE'));
+ }
+ const commerce=await resolve({query:'旧方針工房の収益化を考えて',kinds:['context'],memoryPages:0});
+ assert.equal(commerce.contextResolution.targets[0].contextId,legacy.id);
+ assert.ok(commerce.conditionResolution.sets.some(s=>s.contextId==='alchemy-system'));
+});
+
+test('canonical titles with explanatory parenthetical suffixes resolve natural continuation names',async()=>{
+ const world=ctx('world-model-development','世界モデル開発（市場→社会→多声的創作）','世界モデル',{decisions:'## 条件一覧\n- WM-01｜禁止｜追加エンジン'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[world]})}));
+ const r=await resolve({query:'世界モデル開発再開',kinds:['context'],memoryPages:0});
+ assert.equal(r.contextResolution.targets[0].contextId,world.id);
+ assert.equal(r.conditionResolution.sets[0].items[0].id,'WM-01');
+ assert.equal(r.decisionReads[0].read.args.id,world.id);
+ assert.ok(r.decisionReads.some(x=>x.read.args.id==='consumer-model-context'));
+});
+
+test('condition checks distinguish unrelated canonical sections without permitting global pass or hard bypass',()=>{
+ const c=ctx('multi-scope','世界モデル','複数工程',{decisions:'## 条件一覧｜開発\n- WM-01｜禁止｜エンジン追加\n## 条件一覧｜画像創作\n- WV-01｜必須｜画像実物のレビュー'});
+ const set=projectConditions(c);
+ const checked=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'pass',evidence:'開発差分にエンジン追加なし'}]});
+ assert.equal(checked.status,'incomplete');
+ assert.deepEqual(checked.scopeChecks.map(s=>[s.scope,s.status,s.blockingIds]),[['条件一覧｜開発','pass',[]],['条件一覧｜画像創作','incomplete',['WV-01']]]);
+ const bypass=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'pass',evidence:'開発差分'},{id:'WV-01',result:'not_applicable',evidence:'未確認'}]});
+ assert.equal(bypass.status,'incomplete');
+ const failed=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'fail',evidence:'追加エンジンあり'},{id:'WV-01',result:'pass',evidence:'画像実物レビュー済み'}]});
+ assert.equal(failed.status,'fail');
+ assert.deepEqual(failed.scopeChecks.map(s=>s.status),['fail','pass']);
+});
+
+test('short shared project name exposes bounded existing Context candidates without inventing a target',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const a=ctx('curio-editorial-workflow','Curio 制作工程','候補受渡し',{decisions:'現行制作判断'});
+ const b=ctx('curio-interest-research','Curio 関心データ研究','研究',{decisions:'原典観測'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[a,b]})}));
+ const r=await bootstrapTaskRouting([],'CURIO続き',undefined,resolve);
+ assert.ok(!r.taskRouting.contextResolution);
+ assert.deepEqual(new Set(r.taskRouting.contextCandidates.map(x=>x.contextId)),new Set([a.id,b.id]));
+ const vague=await bootstrapTaskRouting([],'続行',undefined,resolve);
+ assert.ok(!vague.taskRouting.contextCandidates);
+});

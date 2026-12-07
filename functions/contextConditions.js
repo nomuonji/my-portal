@@ -45,7 +45,11 @@ function checkConditions(set,{expectedRevision,judgments=[]}={}){
   if(result==='not_applicable'&&['required','prohibited'].includes(c.kind))result='unverified';
   return {...c,result,evidence,blocking:c.kind!=='preferred'&&result!=='pass'&&!(c.kind==='check'&&result==='not_applicable')};
  });
- return {contextId:set.contextId,revision:set.revision,status:items.some(x=>x.blocking&&x.result==='fail')?'fail':items.some(x=>x.blocking)?'incomplete':'pass',items,note:'Completeness of supplied judgments only; does not independently verify evidence or authorize publication.'};
+ const statusOf=rows=>rows.some(x=>x.blocking&&x.result==='fail')?'fail':rows.some(x=>x.blocking)?'incomplete':'pass';
+ const groups=new Map();
+ for(const item of items){if(!groups.has(item.scope))groups.set(item.scope,[]);groups.get(item.scope).push(item);}
+ const scopeChecks=[...groups].map(([scope,rows])=>({scope,status:statusOf(rows),conditionIds:rows.map(x=>x.id),blockingIds:rows.filter(x=>x.blocking).map(x=>x.id)}));
+ return {contextId:set.contextId,revision:set.revision,status:statusOf(items),items,scopeChecks,note:'Completeness of supplied judgments only. Scope checks describe individual canonical condition sections; one passing section is not whole-Context approval. All applicable scopes must be evaluated. Does not independently verify evidence or authorize publication.'};
 }
 function conditionChanges(before,after){
  const old=new Map((before?.items||[]).map(x=>[x.id,x]));
