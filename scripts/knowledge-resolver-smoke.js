@@ -459,3 +459,17 @@ test('new named Context conditions resolve without domain-specific code and surv
  assert.equal(next.conditionResolution.sets[0].revision,8);
  assert.equal(next.conditionResolution.sets[0].items[0].text,'更新された条件');
 });
+
+test('task-aware fresh bootstrap restores new Context conditions without scanning on ordinary startup',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const novel=ctx('unseen-atelier','未登録ルート工房｜選別','収集',{decisions:'## 条件一覧\n- UA-01｜必須｜本人の好み'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[novel]})}));
+ let calls=0;const lookup=async input=>{calls++;assert.deepEqual(input.kinds,['context']);assert.equal(input.memoryPages,0);return resolve(input);};
+ const empty=await bootstrapTaskRouting([],undefined,undefined,lookup);assert.deepEqual(empty,{});assert.equal(calls,0);
+ await bootstrapTaskRouting([],'今日の天気',undefined,lookup);assert.equal(calls,0);
+ const result=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,lookup);
+ assert.equal(calls,1);assert.equal(result.taskRouting.decisionReads[0].read.args.id,novel.id);
+ assert.equal(result.taskRouting.conditionResolution.sets[0].items[0].id,'UA-01');
+ const unavailable=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,async()=>{throw Error('offline')});
+ assert.equal(unavailable.taskRouting.contextLookup,'unavailable');
+});
