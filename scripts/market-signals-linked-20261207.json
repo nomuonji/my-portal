@@ -1,0 +1,183 @@
+[
+  {
+    "id": "linked:miracle-detective-localization",
+    "signal": "Overseas buyers of a Japanese-only indie game",
+    "observed_at": "2026-12-07",
+    "trigger": "Developer reports overseas demand before English demo",
+    "observations": {
+      "game": "Miracle Detective",
+      "demand": "Developer self-reports overseas wishlists, demo downloads and full-game purchases despite initially Japanese-only release.",
+      "supply": "Developer subsequently released English demo; Steam listing is public."
+    },
+    "sources": [
+      "https://www.reddit.com/r/IndieGameWishlist/comments/1vqn5m2/i_released_my_first_solodeveloped_game_miracle/",
+      "https://store.steampowered.com/app/3972370/Miracle_Detective/",
+      "https://www.reddit.com/r/IndieGameWishlist/comments/1wdga60/ive_released_the_english_demo_of_my_japanese/",
+      "https://saikeystudios.com/en/publishing/",
+      "https://asiaindie.com/en/developers/",
+      "https://next.games.passed.jp/"
+    ],
+    "counterevidence": "English demo already supplied; revenue-share publishing and review-language analytics already exist. No independently audited sales or unsupplied language cohort.",
+    "route": "Compare language-specific paid demand with current supported languages before approaching any owner.",
+    "missing": [
+      "Actual net payments",
+      "Still-unserved language and buyer cohort",
+      "Permission",
+      "Distinct distribution advantage"
+    ],
+    "priority": "exclude_generic",
+    "evidence_grade": "developer_self_report_plus_current_product",
+    "payment_kind": "reported_purchase",
+    "classification": "market_signal_only",
+    "approved_goldmine": false
+  },
+  {
+    "id": "linked:fcp-paid-feature-gap",
+    "signal": "Paid Final Cut Pro caption workflow complaints versus newer supply",
+    "observed_at": "2026-12-07",
+    "trigger": "2025–2026 customer discussion and newer feature documentation",
+    "observations": {
+      "requested": [
+        "word highlighting",
+        "batch workflow",
+        "import/export friction",
+        "apostrophe handling"
+      ],
+      "current_supply": [
+        "Native timeline caption word fill",
+        "Caption Cut Pro word timing",
+        "FinalCap timeline drag workflow"
+      ]
+    },
+    "sources": [
+      "https://www.reddit.com/r/finalcutpro/comments/1mhmvse/i_built_a_fully_customizable_captioning_plugin/",
+      "https://support.apple.com/en-asia/guide/final-cut-pro/verd6d52c4e8/12.4/mac/26.6",
+      "https://www.captioncut.com/caption-cut-pro/",
+      "https://apps.apple.com/us/app/finalcap-ultimate/id6748661641?mt=12"
+    ],
+    "counterevidence": "Some requested functionality already exists in native or competing products; exact remaining unmet issues and compatibility are not verified.",
+    "route": "Use old paid complaints as leads; match versions and verify current alternatives before building.",
+    "missing": [
+      "Repeat paid demand for a still-missing workflow",
+      "Exact supported versions",
+      "Switching costs and acquisition"
+    ],
+    "priority": "exclude_generic",
+    "evidence_grade": "public_customer_discussion_plus_vendor_docs",
+    "payment_kind": "customer_report",
+    "classification": "market_signal_only",
+    "approved_goldmine": false
+  },
+  {
+    "id": "linked:vendor-display-addons",
+    "signal": "Paid 3D display accessory requests and creator response",
+    "observed_at": "2026-12-07",
+    "trigger": "Buyer request for compatible divider tray; later creator offering",
+    "observations": {
+      "request": "Divider tray compatible with an existing foldable keychain vendor display lid.",
+      "response": "A later free bins-with-lids listing includes a three-compartment version; related design, not proven exact fulfillment."
+    },
+    "sources": [
+      "https://cults3d.com/en/users/RKDesignATDigital/comments?topic=remix_request",
+      "https://3dfinder.io/model/makerworld/3037660-bins-with-lids-for-foldable-vendor-display?lang=en"
+    ],
+    "counterevidence": "Cults page available only through search excerpt; response is an aggregator listing. Exact compatibility and license are unverified. Existing creator may already serve demand.",
+    "route": "Investigate genuinely repeated, version-specific paid accessory requests with rights cleared.",
+    "missing": [
+      "Direct source access",
+      "Exact compatibility",
+      "Repeat buyer demand",
+      "Rights and physical validation"
+    ],
+    "priority": "investigate_only",
+    "evidence_grade": "search_excerpt_plus_aggregator",
+    "payment_kind": "reported_purchase",
+    "classification": "market_signal_only",
+    "approved_goldmine": false
+  },
+  {
+    "id": "linked:rail-retirement-sold",
+    "signal": "Rail retirement announcements linked to sold collectible listings",
+    "observed_at": "2026-12-07",
+    "trigger": "500-series retirement planned for 2027 and official 2026 October merchandise launches",
+    "observations": {
+      "official_prices_jpy": {
+        "keychain": 1600,
+        "mini_pouch": 4400,
+        "sacoche": 7700
+      },
+      "sold_listing_types": [
+        "500-series keychain",
+        "500-series cushion",
+        "500-series mini pouch",
+        "500-series sacoche"
+      ],
+      "sold_prices_for_exact_skus": null,
+      "other_product_sold_jpy": {
+        "E5_seat_fabric_cushion": 2999
+      }
+    },
+    "sources": [
+      "https://prtimes.jp/main/html/rd/p/000002322.000095753.html",
+      "https://rail.hobidas.com/news/549195/",
+      "https://travel.watch.impress.co.jp/docs/news/2146720.html",
+      "https://jp.mercari.com/item/m66461233595",
+      "https://jp.mercari.com/item/m45214308894",
+      "https://jp.mercari.com/item/m58948993811",
+      "https://jp.mercari.com/item/m95702405843",
+      "https://jp.mercari.com/item/m43020675129",
+      "https://market.jr-central.co.jp/shop/c/cmoquet/",
+      "https://prtimes.jp/main/html/rd/p/000000148.000050139.html",
+      "https://raillab.jp/news/goods"
+    ],
+    "counterevidence": "Sold status visible in search snippets; exact 500-series transaction prices unavailable. E5 cushion is a different SKU. Existing rail merchandise marketplace and news aggregator. No margin or unique distribution demonstrated.",
+    "route": "Join future retirement/supply events to exact SKU completed transactions; do not use cross-SKU price differences as arbitrage.",
+    "missing": [
+      "Same SKU paid prices",
+      "Fees and fulfillment",
+      "Current availability",
+      "Repeatable cash revenue channel"
+    ],
+    "priority": "investigate_only",
+    "evidence_grade": "official_launch_plus_sold_search_excerpt",
+    "payment_kind": "sold_listing_not_cash_receipt",
+    "classification": "market_signal_only",
+    "approved_goldmine": false
+  },
+  {
+    "id": "linked:rail-overseas-channel",
+    "signal": "Foreign analogue demand versus actual monetization constraints",
+    "observed_at": "2026-12-07",
+    "trigger": "London rail-fabric cushion listing and Japanese resale program terms",
+    "observations": {
+      "uk_listing_gbp": 67.59,
+      "uk_historic_sold_count": 3,
+      "uk_observation": "2025-04-03 cached listing; listed price or best offer, not actual transaction price.",
+      "japan_example_sold_jpy": 2999,
+      "mercari_reward_pct": 2,
+      "mercari_reward_kind": "points, not cash",
+      "mercari_cap_points_per_item": 1000
+    },
+    "sources": [
+      "https://www.ebay.co.uk/itm/285150591366",
+      "https://shop.ltmuseum.co.uk/pages/furniture-landing-page",
+      "https://jp.mercari.com/item/m43020675129",
+      "https://help.jp.mercari.com/guide/articles/1485/",
+      "https://jp-news.mercari.com/info/?p=32672",
+      "https://zenmarket.jp/en/blog/post/11835/zenmarket-affiliate-program-japan?affid=ZMENLP23&en_linkpage=affiliate"
+    ],
+    "counterevidence": "Different goods and markets, no same-SKU price gap established. UK analogue demand does not imply demand for Japanese goods. Mercari rewards are expiring points; cash affiliate economics and eligibility unverified.",
+    "route": "Use comparable demand only for discovery, and require exact product and cash-channel verification before promoting.",
+    "missing": [
+      "Same SKU overseas completed sales",
+      "Cash affiliate eligibility",
+      "Traffic and conversion",
+      "Net contribution after fees"
+    ],
+    "priority": "investigate_only",
+    "evidence_grade": "historic_listing_plus_official_terms",
+    "payment_kind": "mixed_analogue_not_arbitrage",
+    "classification": "market_signal_only",
+    "approved_goldmine": false
+  }
+]
