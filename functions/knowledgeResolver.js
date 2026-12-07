@@ -87,7 +87,7 @@ function namedContexts(contexts,query){
   return q.includes(n);
  };
  return contexts.filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
-  (hasName(c.id)||hasName(String(c.title||"").split(/[｜|]/)[0].trim())));
+  (hasName(c.id)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
 }
 function createResolver(sources){
  return async function resolve(input={}){
