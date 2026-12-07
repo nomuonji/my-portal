@@ -330,8 +330,8 @@ async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./kno
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
   const c=r.conditionResolution;
-  if(c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
-   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],conditionResolution:c,contextLookup:r.coverage?.contexts?.status||'unknown'}};
+  if(r.contextResolution||c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
+   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
   }
   return {taskRouting:{...base.taskRouting,...(c?{conditionResolution:c}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
  }catch{
