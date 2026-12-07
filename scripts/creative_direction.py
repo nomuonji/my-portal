@@ -51,8 +51,12 @@ def fit(rows, vectors, train, groups, allowed):
             if d is not None:directions["paired_ridge"]=(d,center)
     return directions,len(diffs)
 
-def score_split(rows, vectors, train, test, groups, allowed):
-    sim=vectors@vectors.T
+def similarity_matrix(vectors):
+    return vectors @ vectors.T
+
+def score_split(rows, vectors, train, test, groups, allowed, sim=None):
+    if sim is None:
+        sim=similarity_matrix(vectors)
     dirs,num=fit(rows,vectors,train,groups,allowed)
     result={name:[] for name in ("nearest","centroid","paired","paired_ridge")}
     for i in test:
@@ -78,11 +82,12 @@ def evaluate(rows, representations, allowed, measures):
     for name,v in representations.items():
         v=np.asarray(v,dtype=float)
         if v.ndim!=2 or v.shape[0]!=len(rows) or not np.isfinite(v).all():raise ValueError("DIRECTION_INVALID")
+        sim=similarity_matrix(v)
         out={k:[] for k in ("nearest","centroid","paired","paired_ridge")}
         for tr,te in folds:
-            scores,_=score_split(rows,v,tr,te,groups,allowed)
+            scores,_=score_split(rows,v,tr,te,groups,allowed,sim=sim)
             for key,rs in scores.items():out[key].extend(rs)
-        held,pairs=score_split(rows,v,train,test,groups,allowed)
+        held,pairs=score_split(rows,v,train,test,groups,allowed,sim=sim)
         # All ranking metrics are computed on same held-out rows when a method
         # is available. Missing coverage is visible rather than silently imputed.
         report["results"][name]={"leave_component_out":{k:measures(rows,s) for k,s in out.items()},"id_order_holdout":{k:measures(rows,s) for k,s in held.items()},"holdoutPairComponents":pairs}
