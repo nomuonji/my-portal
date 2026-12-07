@@ -523,3 +523,15 @@ test('condition checks distinguish unrelated canonical sections without permitti
  assert.equal(failed.status,'fail');
  assert.deepEqual(failed.scopeChecks.map(s=>s.status),['fail','pass']);
 });
+
+test('short shared project name exposes bounded existing Context candidates without inventing a target',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const a=ctx('curio-editorial-workflow','Curio 制作工程','候補受渡し',{decisions:'現行制作判断'});
+ const b=ctx('curio-interest-research','Curio 関心データ研究','研究',{decisions:'原典観測'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[a,b]})}));
+ const r=await bootstrapTaskRouting([],'CURIO続き',undefined,resolve);
+ assert.ok(!r.taskRouting.contextResolution);
+ assert.deepEqual(new Set(r.taskRouting.contextCandidates.map(x=>x.contextId)),new Set([a.id,b.id]));
+ const vague=await bootstrapTaskRouting([],'続行',undefined,resolve);
+ assert.ok(!vague.taskRouting.contextCandidates);
+});
