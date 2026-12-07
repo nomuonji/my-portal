@@ -384,3 +384,33 @@ test('exact revenue route returns current owner conditions even when ranking lim
  const technical=await resolve({query:'API認証エラーの修正',kinds:['context'],memoryPages:0});assert.ok(!technical.conditionResolution?.sets?.length);
  const skipped=await resolve({query:'エッジ錬金考えて',kinds:['skill'],memoryPages:0});assert.equal(skipped.conditionResolution.coverage,'not_requested');assert.deepEqual(skipped.conditionResolution.sets,[]);
 });
+
+test('owner reflection and world-model routes are selective, bounded and respect private use',async()=>{
+ const has=(q,tool,id)=>decisionReads(q).some(x=>x.read.tool===tool&&(!id||x.read.args.id===id));
+ for(const q of ['俺に合う新しい活動を考えて','自分に向いている活動を探したい','俺の人生の方向性を考えて']){
+  assert.ok(has(q,'self_model_context'),q);assert.ok(has(q,'chat_skill_get','consumer-model-context'),q);
+  assert.ok(has(q,'context_get','personal-edge-inventory'),q);
+ }
+ for(const q of ['SF作家として現代において新しいものを考えるとしたら？','社会風刺のアイデアを考えて','界隈形成の仕組みを考えて','人間関係の相互作用を描きたい','社会制度の変化を分析して']){
+  assert.ok(has(q,'chat_skill_get','consumer-model-context'),q);assert.ok(!has(q,'self_model_context'),q);
+ }
+ assert.ok(has('俺の思想を整理して','self_model_context'));
+ for(const q of ['自己理解とは何か','私に合う服を探して','俺の思想を公開記事にして','俺に合う活動をSNS投稿で宣伝して','配列の最適化','世界モデルのAPI接続エラーを改善','今日の天気']){
+  assert.ok(!has(q,'self_model_context'),q);
+ }
+ for(const q of ['配列の最適化','世界モデルのAPI接続エラーを改善','今日の天気','私に合う服を探して'])assert.ok(!has(q,'chat_skill_get','consumer-model-context'),q);
+ assert.ok(!decisionReads('俺の思想を整理して','publication').some(x=>x.read.tool==='self_model_context'));
+ const item={id:'private-boundary',title:'俺に合う新しい活動を考えて',status:'running',revision:1};
+ const result=await withClaimAdvice(item,async()=>({items:[]}));
+ assert.ok(!result.executionKnowledge?.decisionReads?.some(x=>x.read.tool==='self_model_context'));
+ const r=await createResolver(sources())({query:'俺に合う新しい活動を考えて',memoryPages:0});
+ assert.ok(r.decisionReads.some(x=>x.read.tool==='self_model_context'));
+ assert.ok(!JSON.stringify(r).includes('slop secret'));
+});
+
+ test('private model queries use bounded fixed mechanism text, not raw task',()=>{
+ const q='俺の思想を整理して。識別文字 PRIVATE_EXAMPLE_123';
+ const p=decisionReads(q).find(x=>x.read.tool==='self_model_context');
+ assert.ok(p);assert.equal(p.read.args.purpose,'thinking');assert.equal(p.read.args.budgetChars,3600);assert.ok(!p.read.args.query.includes('PRIVATE_EXAMPLE_123'));
+ for(const t of ['俺の思想を第三者向けに公開して','俺の思想で顧客を説得して','俺の価値観をプロフィールにして'])assert.ok(!decisionReads(t).some(x=>x.read.tool==='self_model_context'),t);
+ });
