@@ -1,0 +1,36 @@
+name: Public semantic discovery probe
+on:
+  pull_request:
+    paths: ['.github/workflows/vector-taste-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare visual and title vectors from public museum API
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import urlopen,Request
+          from urllib.parse import urlencode
+          q=["workers at a street market with improvised shop signs and handmade tools","ordinary people selling food from a mobile cart or a makeshift roadside kitchen","a crowd watching a modest local performance with improvised stage scenery"]
+          for i,query in enumerate(q):
+              for model in ["image","title"]:
+                  url="https://semantic-art-search.com/api/search/?"+urlencode({"query":query,"limit":12,"model":model})
+                  try:
+                      with urlopen(Request(url,headers={"User-Agent":"Research comparison/1.0","Accept":"application/json"}),timeout=25) as res:d=json.load(res)
+                      print("RESULT",i,model,json.dumps(d,ensure_ascii=False)[:40000])
+                  except Exception as e:print("API_ERROR",i,model,type(e).__name__,str(e)[:250])
+          # Anonymous budget only, no key, no payment.
+          q="How ordinary workers develop their own vernacular visual culture through the decoration of commercial vehicles, market stalls and everyday tools"
+          u="https://api.openalex.org/works?"+urlencode({"search.semantic":q,"per_page":10,"select":"id,display_name,publication_year,doi"})
+          try:
+              with urlopen(Request(u,headers={"User-Agent":"Research comparison/1.0"}),timeout=25) as res:d=json.load(res)
+              print("OPENALEX",json.dumps(d,ensure_ascii=False)[:20000])
+          except Exception as e:print("OPENALEX_ERROR",type(e).__name__,str(e)[:250])
+          PY
