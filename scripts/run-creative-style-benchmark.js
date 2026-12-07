@@ -18,6 +18,22 @@ function validate(result){
   }
   if(Object.keys(out.results[split]).length!==safeNames.size)throw Error('BENCHMARK_INVALID');
  }
+ const dir=result.directions;
+ const counts=['components','mixedComponents','largestComponent','holdoutTrain','holdoutTest','purgedTrain'];
+ if(!dir||!counts.every(k=>safeCount(dir[k]))||dir.holdoutTrain+dir.holdoutTest+dir.purgedTrain!==result.n)throw Error('DIRECTION_INVALID');
+ out.directions=Object.fromEntries(counts.map(k=>[k,dir[k]]));out.directions.results={};
+ for(const model of ['style_features','semantic','mstyle']){
+  const d=dir.results?.[model];if(!d||!safeCount(d.holdoutPairComponents))throw Error('DIRECTION_INVALID');
+  const row={holdoutPairComponents:d.holdoutPairComponents};
+  for(const split of ['leave_component_out','id_order_holdout']){
+   row[split]={};
+   for(const method of ['nearest','centroid','paired','paired_ridge']){
+    const m=d[split]?.[method];if(!m||!safeCount(m.n)||!safeCount(m.positive)||Object.keys(m).some(k=>!safeMetrics.has(k)||!(m[k]===null||typeof m[k]==='number'&&Number.isFinite(m[k]))))throw Error('DIRECTION_INVALID');
+    row[split][method]=m;
+   }
+  }
+  out.directions.results[model]=row;
+ }
  return out;
 }
 async function main(){
