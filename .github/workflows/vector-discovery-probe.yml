@@ -1,4 +1,4 @@
-name: Vector discovery probe
+name: Vector demand-supply probe
 on:
   pull_request:
     paths: ['.github/workflows/vector-discovery-probe.yml']
@@ -7,63 +7,66 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
       OPENBLAS_NUM_THREADS: '2'
-      OMP_NUM_THREADS: '2'
     steps:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy pyarrow huggingface-hub
-      - name: Scan original vectors and compare individual and joint neighborhoods
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install 'sentence-transformers>=5,<6' 'huggingface-hub>=0.34,<2' numpy pyarrow
+      - name: Discover recurring complaint clusters before reading individual candidates
         run: |
           python - <<'PY'
-          import json,heapq,numpy as np, pyarrow.parquet as pq
+          import datetime as dt,json,re,numpy as np,pyarrow.parquet as pq,torch
+          from collections import Counter
           from huggingface_hub import hf_hub_download
-          pairs=[("violentmonkey/violentmonkey","ankitects/anki"),("yt-dlp/yt-dlp","obsidianmd/obsidian-releases")]
-          seeds=set(sum((list(p) for p in pairs),[]))
-          path=hf_hub_download("Puzer/github-repo-embeddings","repo_embeddings_with_meta.parquet",repo_type="dataset",revision="e92aac54dd26caa2cd928bb7e36d304b18920cdc",token=False)
-          pf=pq.ParquetFile(path)
-          found={}
-          for batch in pf.iter_batches(batch_size=16384,columns=["repo_name","embedding"]):
-              names=batch.column(0).to_pylist()
-              for i,n in enumerate(names):
-                  if n in seeds:
-                      v=np.array(batch.column(1)[i].as_py(),dtype=np.float32)
-                      found[n]=v/np.linalg.norm(v)
-              if seeds==found.keys():break
-          if seeds!=found.keys():raise RuntimeError("missing seeds "+str(seeds-found.keys()))
-          queries=np.stack([found[s] for p in pairs for s in p])
-          heaps={(i,kind):[] for i in range(len(pairs)) for kind in ("a","b","joint","small_joint","lexical")}
-          words=[("anki","violentmonkey","userscript"),("obsidian","yt-dlp","youtube")]
-          scanned=0
-          for batch in pf.iter_batches(batch_size=8192,columns=["repo_name","embedding","stars"]):
-              names=batch.column(0).to_pylist(); stars=batch.column(2).to_pylist()
-              v=np.asarray(batch.column(1).to_pylist(),dtype=np.float32)
-              norm=np.linalg.norm(v,axis=1)
-              valid=np.isfinite(norm)&(norm>0)
-              v[valid]/=norm[valid,None]; scores=v@queries.T
-              scanned+=len(names)
-              for i,p in enumerate(pairs):
-                  a,b=scores[:,2*i],scores[:,2*i+1]
-                  joint=np.minimum(a,b)
-                  for kind,score in (("a",a),("b",b),("joint",joint),("small_joint",joint),("lexical",joint)):
-                      mask=valid.copy()
-                      if kind=="small_joint":mask &= np.array([10<=(s or 0)<=1500 for s in stars])
-                      if kind=="lexical":mask &= np.array([any(w in (n or "").lower() for w in words[i]) for n in names])
-                      mask &= np.array([bool(n) and n not in seeds for n in names])
-                      idx=np.flatnonzero(mask)
-                      if not len(idx):continue
-                      k=min(15,len(idx)); top=idx[np.argpartition(score[idx],-k)[-k:]]
-                      h=heaps[i,kind]
-                      for j in top:
-                          item=(float(score[j]),names[j],int(stars[j] or 0),float(a[j]),float(b[j]))
-                          if len(h)<15:heapq.heappush(h,item)
-                          elif item>h[0]:heapq.heapreplace(h,item)
-          print("SCAN",scanned)
-          for i,p in enumerate(pairs):
-              print("PAIR",p,"seed_similarity",float(queries[2*i]@queries[2*i+1]))
-              for kind in ("a","b","joint","small_joint","lexical"):
-                  print("RESULT",i,kind,json.dumps(sorted(heaps[i,kind],reverse=True)))
+          from sentence_transformers import SentenceTransformer
+          from sklearn.cluster import KMeans
+          torch.set_num_threads(4)
+          repo="Ya-Alex/anki-addons"; rev="3c1ab41cc786e73bd2299deaf30876b675d4d1e0"
+          def read(name): return pq.read_table(hf_hub_download(repo,"latest/parquet/"+name+".parquet",repo_type="dataset",revision=rev,token=False)).to_pylist()
+          addons=read("data"); reviews=read("reviews")
+          lookup={a["id"]:a for a in addons}
+          chosen=[];seen=set()
+          for r in reviews:
+              t=re.sub(r"\s+"," ",r.get("text") or "").strip()
+              key=(r["addon_id"],t.casefold())
+              if r["vote"]!="dislike" or not r["date"] or r["date"]<dt.date(2026,1,1) or len(t)<40 or key in seen or r["addon_id"] not in lookup:continue
+              seen.add(key);chosen.append({**r,"text":t})
+          if len(chosen)<50:raise ValueError("insufficient complaints")
+          def paid(a):return "paid" in ((a.get("ai") or {}).get("tags") or [])
+          m=SentenceTransformer("intfloat/multilingual-e5-small",revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",device="cpu")
+          m.max_seq_length=160
+          v=m.encode(["query: "+r["text"] for r in chosen],normalize_embeddings=True,batch_size=64,show_progress_bar=False)
+          docs=[a for a in addons if (a.get("anki_web") or {}).get("title") and not a.get("duplicate_of")]
+          u=m.encode(["passage: "+a["anki_web"]["title"]+" "+((a.get("ai") or {}).get("summary") or a["anki_web"].get("description") or "")[:600] for a in docs],normalize_embeddings=True,batch_size=64,show_progress_bar=False)
+          if v.shape!=(len(chosen),384) or u.shape!=(len(docs),384) or not np.isfinite(v).all() or not np.isfinite(u).all():raise ValueError("invalid vectors")
+          k=min(24,len(chosen)//12);km=KMeans(n_clusters=k,n_init=10,random_state=42).fit(v)
+          print("CORPUS",json.dumps({"addons":len(addons),"reviews":len(reviews),"recent_dislikes":len(chosen),"paid_tag_dislikes":sum(paid(lookup[r["addon_id"]]) for r in chosen),"supply_vectors":len(docs),"clusters":k}))
+          for c in range(k):
+              idx=np.flatnonzero(km.labels_==c); center=km.cluster_centers_[c];center/=np.linalg.norm(center)
+              sorted_idx=idx[np.argsort(-(v[idx]@center))]
+              distinct={chosen[i]["addon_id"] for i in idx}
+              if len(distinct)<3:continue
+              samples=[];used=set()
+              # Representatives across multiple independent addons; paid-tag examples retained separately.
+              for i in sorted_idx:
+                  r=chosen[i];a=lookup[r["addon_id"]]
+                  if r["addon_id"] in used:continue
+                  used.add(r["addon_id"])
+                  samples.append({"id":r["addon_id"],"title":a["anki_web"]["title"],"date":str(r["date"]),"paid_tag":paid(a),"excerpt":r["text"][:140]})
+                  if len(samples)==4:break
+              paid_examples=[]
+              for i in sorted_idx:
+                  r=chosen[i];a=lookup[r["addon_id"]]
+                  if paid(a):
+                      paid_examples.append({"id":r["addon_id"],"title":a["anki_web"]["title"],"excerpt":r["text"][:140]})
+                      if len(paid_examples)==2:break
+              nearest=np.argsort(-(u@center))[:5]
+              supply=[{"id":docs[j]["id"],"title":docs[j]["anki_web"]["title"],"summary":((docs[j].get("ai") or {}).get("summary") or "")[:180],"paid_tag":paid(docs[j]),"score":round(float(u[j]@center),3)} for j in nearest]
+              print("CLUSTER",json.dumps({"cluster":c,"n":len(idx),"distinct_addons":len(distinct),"paid_tag_reviews":sum(paid(lookup[chosen[i]["addon_id"]]) for i in idx),"samples":samples,"paid_examples":paid_examples,"supply":supply},ensure_ascii=False))
           PY
