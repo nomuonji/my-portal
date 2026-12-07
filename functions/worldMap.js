@@ -321,6 +321,23 @@ function taskRouting(routes,task,phase){
  const hints=require('./knowledgeResolver').decisionProjection(q,phase);
  return {taskRouting:{routeCandidates:compactRoutes(matched.map(x=>x.route)),...hints,note:"Candidates for the current decision only. Follow canonical Guide and applicable tool pointers; skip sources already read. No action or approval implied."}};
 }
+// Only task-aware continuation/condition decisions need registry fallback.
+ // Default bootstrap stays lightweight; no private model, memory or Skill scans.
+async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve){
+ const base=taskRouting(routes,task,phase);
+ const q=String(task||'').trim();
+ if(!q||!/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/i.test(q))return base;
+ try{
+  const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
+  const c=r.conditionResolution;
+  if(c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
+   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],conditionResolution:c,contextLookup:r.coverage?.contexts?.status||'unknown'}};
+  }
+  return {taskRouting:{...base.taskRouting,...(c?{conditionResolution:c}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
+ }catch{
+  return {taskRouting:{...base.taskRouting,contextLookup:'unavailable'}};
+ }
+}
 async function getBootstrap(input={}) {
   const [result]=await Promise.allSettled([ensureAgentGuide()]);
   const directory=directoryView(result);
@@ -330,7 +347,7 @@ async function getBootstrap(input={}) {
     generatedAt:directory.generatedAt,metadataRevision:directory.metadataRevision,
     agentGuide:directory.agentGuide,agentGuideStorage:directory.agentGuideStorage,
     layers:LAYERS,routes:compactRoutes(directory.routes),boundaries:directory.boundaries,
-    ...taskRouting(directory.routes,input.task,input.phase),
+    ...await bootstrapTaskRouting(directory.routes,input.task,input.phase),
     coverage:Object.fromEntries(deferred.map(name=>[name,'not_loaded'])),
     warnings:result.status==='rejected'
       ?[`directory: unavailable (${safeText(result.reason?.message || result.reason,160)})`]
@@ -404,4 +421,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, taskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };

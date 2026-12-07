@@ -434,3 +434,42 @@ test('information pool routes to its own owner conditions, not generic revenue g
  }
  assert.equal(checkConditions(set,{expectedRevision:7,judgments:[{id:'IP-03',result:'pass',evidence:'模擬'}]}).status,'incomplete');
 });
+
+test('new named Context conditions resolve without domain-specific code and survive ranking limits',async()=>{
+ const novel=ctx('novel-market-lab','新市場工房｜研究','新分野',{decisions:'## 条件一覧｜新市場工房\n- NM-01｜必須｜初回条件'});
+ const other=ctx('novel-market-lab-extra','別市場工房｜研究','新分野',{decisions:'## 条件一覧\n- NX-01｜必須｜別条件'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[ownerConditions,novel,other]})}));
+ for(const query of ['新市場工房続き','novel-market-lab の収益化を考えて']){
+  const r=await resolve({query,kinds:['context'],limit:1,memoryPages:0});
+  assert.equal(r.decisionReads[0].read.args.id,novel.id);
+  assert.deepEqual(r.conditionResolution.sets.map(s=>s.contextId),[novel.id]);
+  assert.equal(r.conditionResolution.scopeSource,'explicit_context_identity');
+ }
+ const otherOnly=await resolve({query:'novel-market-lab-extra 再開',kinds:['context'],memoryPages:0});
+ assert.deepEqual(otherOnly.conditionResolution.sets.map(s=>s.contextId),[other.id]);
+ const ambiguous=await resolve({query:'新市場工房と別市場工房を比較',kinds:['context'],memoryPages:0});
+ assert.deepEqual(ambiguous.conditionResolution.sets,[]);
+ assert.equal(ambiguous.conditionResolution.scopeAmbiguous.length,2);
+ const incidental=await resolve({query:'初回条件を調べたい',kinds:['context'],memoryPages:0});
+ assert.ok(!incidental.conditionResolution?.sets?.length);
+ const generic=await resolve({query:'エッジ錬金を考えて',kinds:['context'],memoryPages:0});
+ assert.deepEqual(generic.conditionResolution.sets.map(s=>s.contextId),['alchemy-system']);
+ const updated=createResolver(sources({contexts:async()=>({items:[{...novel,revision:8,decisions:'## 条件一覧\n- NM-01｜必須｜更新された条件'}]})}));
+ const next=await updated({query:'新市場工房続き',kinds:['context'],memoryPages:0});
+ assert.equal(next.conditionResolution.sets[0].revision,8);
+ assert.equal(next.conditionResolution.sets[0].items[0].text,'更新された条件');
+});
+
+test('task-aware fresh bootstrap restores new Context conditions without scanning on ordinary startup',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const novel=ctx('unseen-atelier','未登録ルート工房｜選別','収集',{decisions:'## 条件一覧\n- UA-01｜必須｜本人の好み'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[novel]})}));
+ let calls=0;const lookup=async input=>{calls++;assert.deepEqual(input.kinds,['context']);assert.equal(input.memoryPages,0);return resolve(input);};
+ const empty=await bootstrapTaskRouting([],undefined,undefined,lookup);assert.deepEqual(empty,{});assert.equal(calls,0);
+ await bootstrapTaskRouting([],'今日の天気',undefined,lookup);assert.equal(calls,0);
+ const result=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,lookup);
+ assert.equal(calls,1);assert.equal(result.taskRouting.decisionReads[0].read.args.id,novel.id);
+ assert.equal(result.taskRouting.conditionResolution.sets[0].items[0].id,'UA-01');
+ const unavailable=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,async()=>{throw Error('offline')});
+ assert.equal(unavailable.taskRouting.contextLookup,'unavailable');
+});
