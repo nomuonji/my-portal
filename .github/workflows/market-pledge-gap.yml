@@ -1,0 +1,35 @@
+name: Market pledge gap
+on:
+  pull_request:
+    paths:
+      - scripts/market-pledge-gap.py
+      - .github/workflows/market-pledge-gap.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/market-pledge-gap.py
+      - .github/workflows/market-pledge-gap.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: market-pledge-gap-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/market-pledge-gap.py --test
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: python -m pip install "sentence-transformers>=5,<6" "huggingface-hub>=0.34,<2" numpy pyarrow
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/market-pledge-gap.py --upload
