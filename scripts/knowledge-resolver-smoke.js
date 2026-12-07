@@ -473,3 +473,30 @@ test('task-aware fresh bootstrap restores new Context conditions without scannin
  const unavailable=await bootstrapTaskRouting([],'未登録ルート工房続き',undefined,async()=>{throw Error('offline')});
  assert.equal(unavailable.taskRouting.contextLookup,'unavailable');
 });
+
+test('named legacy Context and structured improvement are recovered without converting prose to hard conditions',async()=>{
+ const legacy=ctx('archive-workshop','旧方針工房｜制作','制作契約',{decisions:'明示公開承認がない場合は公開しない。',nextActions:'未完成の試作品を改善する。'});
+ const active=ctx('active-workshop','実験工房｜改善','制作改善',{improvement:{mode:'active',problems:[]}});
+ const secret=ctx('private-agent-context','秘密工房｜記録','private',{decisions:'PRIVATE_FIXTURE'});
+ const inactive={...legacy,id:'inactive-workshop',title:'停止工房',status:'archived'};
+ const resolve=createResolver(sources({contexts:async()=>({items:[legacy,active,secret,inactive,ownerConditions]})}));
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const a=await bootstrapTaskRouting([],'旧方針工房続き',undefined,resolve);
+ assert.equal(a.taskRouting.contextResolution.status,'explicit_target');
+ assert.equal(a.taskRouting.contextResolution.targets[0].conditionStatus,'legacy_decisions');
+ assert.equal(a.taskRouting.decisionReads[0].read.args.id,legacy.id);
+ assert.deepEqual(a.taskRouting.conditionResolution.sets,[]);
+ const b=await bootstrapTaskRouting([],'実験工房再開',undefined,resolve);
+ assert.deepEqual(b.taskRouting.contextResolution.targets[0].continuation,{tool:'improvement_plan',args:{contextId:active.id}});
+ const c=await resolve({query:'旧方針工房と実験工房を比較',kinds:['context'],memoryPages:0,limit:1});
+ assert.equal(c.contextResolution.status,'ambiguous');
+ assert.equal(c.contextResolution.targets.length,2);
+ for(const query of ['秘密工房続き','停止工房続き','公開承認がない場合']){
+  const r=await resolve({query,kinds:['context'],memoryPages:0});
+  assert.ok(!r.contextResolution,query);
+  assert.ok(!JSON.stringify(r).includes('PRIVATE_FIXTURE'));
+ }
+ const commerce=await resolve({query:'旧方針工房の収益化を考えて',kinds:['context'],memoryPages:0});
+ assert.equal(commerce.contextResolution.targets[0].contextId,legacy.id);
+ assert.ok(commerce.conditionResolution.sets.some(s=>s.contextId==='alchemy-system'));
+});
