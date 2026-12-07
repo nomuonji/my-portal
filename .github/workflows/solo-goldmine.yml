@@ -1,0 +1,41 @@
+name: Solo goldmine evidence
+on:
+  pull_request:
+    paths:
+      - scripts/solo-goldmine.py
+      - .github/workflows/solo-goldmine.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/solo-goldmine.py
+      - .github/workflows/solo-goldmine.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: solo-goldmine-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install "sentence-transformers>=5,<6" "huggingface-hub>=0.34,<2" numpy pyarrow
+      - name: Validate selection and real embeddings
+        if: github.event_name == 'pull_request'
+        run: python scripts/solo-goldmine.py --embed
+      - name: Build and save to private Hugging Face
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::HF_TOKEN repository Actions secret is missing. Add a scoped write token and run this workflow again."
+            exit 1
+          fi
+          python scripts/solo-goldmine.py --embed --upload
