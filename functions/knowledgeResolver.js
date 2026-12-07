@@ -187,6 +187,12 @@ function decisionReads(task,phase){
  const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル.{0,5}上げ|品質向上|面白くしたい|増やしたい|伸ばしたい/.test(t)||failure)?"revision":/制作|執筆|作成|作って|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
+ // Information-pool admission is a distinct owner contract, not business approval.
+ // Explicit task names and the owner's shorthand are routed before generic revenue advice.
+ if(/情報プール|information[- ]pool|ベクトルエッジ探索/i.test(t)){
+  add({tool:"context_get",args:{id:"information-pool",includeHistory:false}},"情報プール収録の本人条件を復元し、事業案の最終採否と混同しない。採用前に根拠付きで照合");
+  return reads;
+ }
  // Resolve the existing execution contract before broad creative advice.
  // For cross-system requests with a concrete commercial target, keep the
  // limited read budget on the target, rather than loading portfolio registries.
