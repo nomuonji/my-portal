@@ -102,7 +102,7 @@
     "trigger": "500-series retirement planned for 2027 and official 2026 October merchandise launches",
     "observations": {
       "official_prices_jpy": {
-        "keychain": 1600,
+        "keychain_tax_inclusive_reported": 1760,
         "mini_pouch": 4400,
         "sacoche": 7700
       },
@@ -112,10 +112,28 @@
         "500-series mini pouch",
         "500-series sacoche"
       ],
-      "sold_prices_for_exact_skus": null,
       "other_product_sold_jpy": {
         "E5_seat_fabric_cushion": 2999
-      }
+      },
+      "matched_sold_examples": [
+        {
+          "sku": "500-series ordinary-car moquette keychain",
+          "retail_tax_inclusive_reported_jpy": 1760,
+          "sold_display_jpy": 2300,
+          "shipping_jpy": 215,
+          "fee_rate": 0.1,
+          "estimated_contribution_before_other_costs_jpy": 95
+        },
+        {
+          "sku": "500-series ordinary-car mini pouch",
+          "retail_jpy": 4400,
+          "sold_display_jpy": 11400,
+          "shipping_jpy": 455,
+          "fee_rate": 0.1,
+          "estimated_contribution_before_other_costs_jpy": 5405
+        }
+      ],
+      "calculation_basis": "Displayed sold price minus original list price, reported shipping, and standard selling fee. Assumes list-price acquisition; excludes packaging, transport, withdrawal, tax, inventory risk. Not verified seller profit."
     },
     "sources": [
       "https://prtimes.jp/main/html/rd/p/000002322.000095753.html",
@@ -128,18 +146,22 @@
       "https://jp.mercari.com/item/m43020675129",
       "https://market.jr-central.co.jp/shop/c/cmoquet/",
       "https://prtimes.jp/main/html/rd/p/000000148.000050139.html",
-      "https://raillab.jp/news/goods"
+      "https://raillab.jp/news/goods",
+      "https://dc.watch.impress.co.jp/docs/news/2146057.html",
+      "https://raillab.jp/news/article/35545",
+      "https://funtrivia.hatenablog.com/entry/2026/10/07/033000",
+      "https://help.jp.mercari.com/guide/articles/65/"
     ],
-    "counterevidence": "Sold status visible in search snippets; exact 500-series transaction prices unavailable. E5 cushion is a different SKU. Existing rail merchandise marketplace and news aggregator. No margin or unique distribution demonstrated.",
+    "counterevidence": "Two exact-item sold-display price matches found, not audited cash receipts; keychain margin nearly disappears after fee and shipping, pouch has a historical premium but replenishment and repeatability are unverified. Existing retail/news aggregators. Keychain original tax-inclusive price is secondary-source reported.",
     "route": "Join future retirement/supply events to exact SKU completed transactions; do not use cross-SKU price differences as arbitrage.",
     "missing": [
-      "Same SKU paid prices",
-      "Fees and fulfillment",
-      "Current availability",
+      "Current inventory at original price",
+      "Repeated exact-SKU transactions and dates",
+      "Packaging and transport costs",
       "Repeatable cash revenue channel"
     ],
     "priority": "investigate_only",
-    "evidence_grade": "official_launch_plus_sold_search_excerpt",
+    "evidence_grade": "launch_reports_plus_sold_listing_price_and_fee_terms",
     "payment_kind": "sold_listing_not_cash_receipt",
     "classification": "market_signal_only",
     "approved_goldmine": false
