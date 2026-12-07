@@ -2423,7 +2423,7 @@ function createStore(options) {
     const snap=await baseRef(id).get(),base=value(snap);
     if(!base||Number(base.method?.bodyRef?.versionNumber)!==Number(input.releasedVersion))
       throw Error('Skill casebook release changed; resolve the approved version again');
-    const topic=input.topic||'', limit=input.limit===2?2:4, hypothesisIds=input.hypothesisIds;
+    const topic=input.topic||'', limit=input.limit===2?2:4, hypothesisIds=input.hypothesisIds,textOnly=input.textOnly===true;
     // Unrated trials cannot enter the casebook. Do not fetch them.
     const readRated=async()=>{
       const rated=await db().collection(COLLECTIONS.trials)
@@ -2434,19 +2434,19 @@ function createStore(options) {
     // full item pool in that path rather than silently narrowing the search.
     if(topic){
       const [items,trials]=await Promise.all([loadItems(id),readRated()]);
-      return selectCasebook({base,items,trials,limit,topic,hypothesisIds});
+      return selectCasebook({base,items,trials,limit,topic,hypothesisIds,textOnly});
     }
     // Without a topic, selection depends only on trials, branch IDs and
     // released rule links. Hydrate only the selected cases' source/hypothesis
     // documents. Use the same selector so artifact/verdict order is unchanged.
     const trials=await readRated();
-    const selection=selectCasebook({base,trials,limit,topic,hypothesisIds});
+    const selection=selectCasebook({base,trials,limit,topic,hypothesisIds,textOnly});
     const ids=[...new Set(selection.cases.flatMap(t=>[...t.sourceIds,...t.hypothesisIds]))]
       .filter(key=>typeof key==='string'&&key&&!key.includes('/'));
     const items=(await Promise.all(ids.map(key=>itemRef(id,key).get())))
       .map(value).filter(item=>item&&item.baseId===id)
       .sort((a,b)=>String(a.id).localeCompare(String(b.id)));
-    return selectCasebook({base,items,trials,limit,topic,hypothesisIds});
+    return selectCasebook({base,items,trials,limit,topic,hypothesisIds,textOnly});
   }
 
   // Read-only current release casebook without loading unrelated run history.
