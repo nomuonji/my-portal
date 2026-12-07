@@ -1,0 +1,55 @@
+name: Temporary purchase intent vector probe
+on:
+  pull_request:
+    paths: ['.github/workflows/rental-intent-vector-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '4'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install 'sentence-transformers>=5,<6' 'huggingface-hub>=0.34,<2' numpy pyarrow
+      - name: Match temporary-use situations to original product vectors and judged search intents
+        run: |
+          python - <<'PY'
+          import json,re,numpy as np,pyarrow.parquet as pq
+          from collections import defaultdict
+          from huggingface_hub import hf_hub_download
+          from sentence_transformers import SentenceTransformer
+          repo="Qdrant/esci-products-multilingual-e5-small-embeddings";rev="5bbbfa8bef61f9e3603205bb0ef2916e78ff1aa7"
+          def load(p):return pq.read_table(hf_hub_download(repo,p,repo_type="dataset",revision=rev,token=False))
+          p=load("data/train-00000-of-00001.parquet")
+          ids=p["product_id"].to_pylist();titles=p["title"].to_pylist();index={s:i for i,s in enumerate(ids)}
+          v=np.asarray(p["vector"].to_pylist(),dtype=np.float32);del p
+          assert v.shape==(164900,384) and np.isfinite(v).all()
+          v/=np.maximum(np.linalg.norm(v,axis=1,keepdims=True),1e-8)
+          judgments=load("judgments/test-00000-of-00001.parquet").to_pylist()
+          byid=defaultdict(list)
+          for row in judgments:
+              for j in row["judgments"]:
+                  if j["label"]=="E":byid[j["product_id"]].append(row["query"])
+          m=SentenceTransformer("intfloat/multilingual-e5-small",revision="614241f622f53c4eeff9890bdc4f31cfecc418b3",device="cpu")
+          queries=["An expensive specialized piece of physical equipment that a household needs for a single weekend event rather than owning it permanently","Equipment for a one-time household restoration or seasonal maintenance project that is stored unused for most of the year","Specialized equipment to try a new hobby or preserve a family memory on a short trip without investing in permanent ownership"]
+          q=m.encode(["query: "+s for s in queries],normalize_embeddings=True)
+          print("CORPUS",json.dumps({"rows":len(ids),"judged_intents":len(judgments),"model":m.__class__.__name__,"dimension":v.shape[1]}))
+          for i,s in enumerate(queries):
+              scores=v@q[i];order=np.argsort(-scores)
+              used=set();out=[]
+              for j in order[:1000]:
+                  if not byid.get(ids[j]):continue
+                  intent=byid[ids[j]][0]
+                  if intent.casefold() in used:continue
+                  used.add(intent.casefold())
+                  out.append({"id":ids[j],"title":titles[j],"judged_search_intent":intent,"score":round(float(scores[j]),4)})
+                  if len(out)>=30:break
+              print("RESULT",i,json.dumps(out,ensure_ascii=False))
+          PY
