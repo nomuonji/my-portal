@@ -510,3 +510,16 @@ test('canonical titles with explanatory parenthetical suffixes resolve natural c
  assert.equal(r.decisionReads[0].read.args.id,world.id);
  assert.ok(r.decisionReads.some(x=>x.read.args.id==='consumer-model-context'));
 });
+
+test('condition checks distinguish unrelated canonical sections without permitting global pass or hard bypass',()=>{
+ const c=ctx('multi-scope','世界モデル','複数工程',{decisions:'## 条件一覧｜開発\n- WM-01｜禁止｜エンジン追加\n## 条件一覧｜画像創作\n- WV-01｜必須｜画像実物のレビュー'});
+ const set=projectConditions(c);
+ const checked=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'pass',evidence:'開発差分にエンジン追加なし'}]});
+ assert.equal(checked.status,'incomplete');
+ assert.deepEqual(checked.scopeChecks.map(s=>[s.scope,s.status,s.blockingIds]),[['条件一覧｜開発','pass',[]],['条件一覧｜画像創作','incomplete',['WV-01']]]);
+ const bypass=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'pass',evidence:'開発差分'},{id:'WV-01',result:'not_applicable',evidence:'未確認'}]});
+ assert.equal(bypass.status,'incomplete');
+ const failed=checkConditions(set,{expectedRevision:7,judgments:[{id:'WM-01',result:'fail',evidence:'追加エンジンあり'},{id:'WV-01',result:'pass',evidence:'画像実物レビュー済み'}]});
+ assert.equal(failed.status,'fail');
+ assert.deepEqual(failed.scopeChecks.map(s=>s.status),['fail','pass']);
+});
