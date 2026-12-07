@@ -66,3 +66,21 @@ class TestDirection(unittest.TestCase):
         t=exploration_target(np.array([0.,1.]),np.array([1.,0.]),.2)
         self.assertGreater(t[0],0)
         self.assertAlmostEqual(np.linalg.norm(t),1)
+
+    def test_similarity_reused_for_all_splits(self):
+        from unittest.mock import patch
+        import creative_direction as cd
+        rows=[row(i,i%2==0) for i in range(12)]
+        rows[0]["sourceIds"]=["a"];rows[1]["sourceIds"]=["a"]
+        rng=np.random.default_rng(7)
+        v=rng.normal(size=(12,5))
+        v/=np.linalg.norm(v,axis=1,keepdims=True)
+        groups=cd.components(rows,allowed)
+        tr=list(range(2,12));te=[0,1]
+        uncached=cd.score_split(rows,v,tr,te,groups,allowed)
+        cached=cd.score_split(rows,v,tr,te,groups,allowed,sim=v@v.T)
+        self.assertEqual(uncached,cached)
+        with patch.object(cd,"similarity_matrix",wraps=cd.similarity_matrix) as build:
+            report=cd.evaluate(rows,{"a":v,"b":v.copy()},allowed,measures)
+            self.assertEqual(build.call_count,2)
+        self.assertEqual(report["results"]["a"],report["results"]["b"])
