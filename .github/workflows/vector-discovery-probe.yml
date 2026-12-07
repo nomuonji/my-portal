@@ -1,0 +1,69 @@
+name: Vector discovery probe
+on:
+  pull_request:
+    paths: ['.github/workflows/vector-discovery-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pyarrow huggingface-hub
+      - name: Scan original vectors and compare individual and joint neighborhoods
+        run: |
+          python - <<'PY'
+          import json,heapq,numpy as np, pyarrow.parquet as pq
+          from huggingface_hub import hf_hub_download
+          pairs=[("violentmonkey/violentmonkey","ankitects/anki"),("yt-dlp/yt-dlp","obsidianmd/obsidian-releases")]
+          seeds=set(sum((list(p) for p in pairs),[]))
+          path=hf_hub_download("Puzer/github-repo-embeddings","repo_embeddings_with_meta.parquet",repo_type="dataset",revision="e92aac54dd26caa2cd928bb7e36d304b18920cdc",token=False)
+          pf=pq.ParquetFile(path)
+          found={}
+          for batch in pf.iter_batches(batch_size=16384,columns=["repo_name","embedding"]):
+              names=batch.column(0).to_pylist()
+              for i,n in enumerate(names):
+                  if n in seeds:
+                      v=np.array(batch.column(1)[i].as_py(),dtype=np.float32)
+                      found[n]=v/np.linalg.norm(v)
+              if seeds==found.keys():break
+          if seeds!=found.keys():raise RuntimeError("missing seeds "+str(seeds-found.keys()))
+          queries=np.stack([found[s] for p in pairs for s in p])
+          heaps={(i,kind):[] for i in range(len(pairs)) for kind in ("a","b","joint","small_joint","lexical")}
+          words=[("anki","violentmonkey","userscript"),("obsidian","yt-dlp","youtube")]
+          scanned=0
+          for batch in pf.iter_batches(batch_size=8192,columns=["repo_name","embedding","stars"]):
+              names=batch.column(0).to_pylist(); stars=batch.column(2).to_pylist()
+              v=np.asarray(batch.column(1).to_pylist(),dtype=np.float32)
+              norm=np.linalg.norm(v,axis=1)
+              valid=np.isfinite(norm)&(norm>0)
+              v[valid]/=norm[valid,None]; scores=v@queries.T
+              scanned+=len(names)
+              for i,p in enumerate(pairs):
+                  a,b=scores[:,2*i],scores[:,2*i+1]
+                  joint=np.minimum(a,b)
+                  for kind,score in (("a",a),("b",b),("joint",joint),("small_joint",joint),("lexical",joint)):
+                      mask=valid.copy()
+                      if kind=="small_joint":mask &= np.array([10<=(s or 0)<=1500 for s in stars])
+                      if kind=="lexical":mask &= np.array([any(w in (n or "").lower() for w in words[i]) for n in names])
+                      mask &= np.array([bool(n) and n not in seeds for n in names])
+                      idx=np.flatnonzero(mask)
+                      if not len(idx):continue
+                      k=min(15,len(idx)); top=idx[np.argpartition(score[idx],-k)[-k:]]
+                      h=heaps[i,kind]
+                      for j in top:
+                          item=(float(score[j]),names[j],int(stars[j] or 0),float(a[j]),float(b[j]))
+                          if len(h)<15:heapq.heappush(h,item)
+                          elif item>h[0]:heapq.heapreplace(h,item)
+          print("SCAN",scanned)
+          for i,p in enumerate(pairs):
+              print("PAIR",p,"seed_similarity",float(queries[2*i]@queries[2*i+1]))
+              for kind in ("a","b","joint","small_joint","lexical"):
+                  print("RESULT",i,kind,json.dumps(sorted(heaps[i,kind],reverse=True)))
+          PY
