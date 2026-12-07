@@ -198,3 +198,19 @@ test('research discovery reports missing snapshot and provider failure without i
  const failure=await discover('owner',args,{history:async()=>({status:'ready',rows:[],canaries:[]}),embed:async()=>{throw Error('SELF_MODEL_EMBEDDING_FREE_LIMIT');}});
  assert.equal(failure.reason,'SELF_MODEL_EMBEDDING_FREE_LIMIT');assert.equal(failure.selected,undefined);
 });
+
+test('creative budget reserves contrasting verdicts even when the first example would crowd them out',()=>{
+ const {composeCreativeCases}=require('../functions/selfModelContext');
+ const cases=[{id:'long',body:'長'.repeat(690),verdict:'pass',userWords:'いい'},{id:'neg',body:'失'.repeat(170),verdict:'fail',userWords:'ボツ'},{id:'short',body:'短い合格\n 原文保持',verdict:'pass',userWords:'合格'}];
+ const out=composeCreativeCases({cases},800);
+ assert.deepEqual(out.records.map(x=>x.id),['neg','short']);assert.equal(out.records[1].body,cases[2].body);
+ assert.equal(out.coverage.contrastStatus,'complete');assert.ok(out.contextChars<=800);assert.deepEqual(out.omittedForBudget,['long']);
+ assert.equal(composeCreativeCases({cases:[cases[0],{...cases[1],body:'失'.repeat(650)}]},800).coverage.contrastStatus,'budget_insufficient');
+ assert.equal(composeCreativeCases({cases:[cases[0]]},800).coverage.contrastStatus,'source_incomplete');
+});
+test('style context falls back if its anchor cannot fit with a contrast',async()=>{
+ const {creativeReferences}=require('../functions/selfModelContext');
+ const anchor={id:'T-1',body:'長'.repeat(690),verdict:'pass'},neg={id:'T-2',body:'失'.repeat(170),verdict:'fail'},pos={id:'T-3',body:'合格',verdict:'pass'};
+ const out=await creativeReferences('owner',{topic:'日常',referenceMode:'style',styleAnchorId:'T-1',budgetChars:800},{casebook:async()=>({cases:[pos,neg],retrieval:{mode:'lexical'}}),styleContrast:async()=>({mode:'mstyle_seed_neighbors',anchorId:'T-1',cases:[anchor,neg,pos]})});
+ assert.equal(out.styleFallbackReason,'BUDGET_CONTRAST_INCOMPLETE');assert.equal(out.retrievalMode,'lexical');assert.equal(out.coverage.contrastStatus,'complete');assert.equal(out.style,undefined);
+});
