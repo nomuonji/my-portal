@@ -87,9 +87,16 @@ def validate(rows):
     if not rows or len({r["id"] for r in rows})!=len(rows): raise ValueError("empty or duplicate signals")
     for r in rows:
         if r["approved_goldmine"] or r["classification"]!="market_signal_only" or not r["counterevidence"] or not r["missing"] or not r["sources"]: raise ValueError("unjustified promotion")
-def build(out):
-    d,h=fetch(BOUNTY_URL); w,h2=fetch(WP_URL)
-    rows=static()+[aggregate_bounty(d)]+wp_rows(w)
+def build(out, linked=False):
+    if linked:
+        raw=Path(__file__).with_name("market-signals-linked-20261207.json").read_bytes()
+        rows=json.loads(raw)
+        source_hashes={"linked_batch":hashlib.sha256(raw).hexdigest()}
+        if any(not r.get("evidence_grade") or not r.get("payment_kind") for r in rows): raise ValueError("missing evidence distinction")
+    else:
+        d,h=fetch(BOUNTY_URL); w,h2=fetch(WP_URL)
+        rows=static()+[aggregate_bounty(d)]+wp_rows(w)
+        source_hashes={"bounty":h,"wp":h2}
     validate(rows)
     import numpy as np
     import pyarrow as pa, pyarrow.parquet as pq
@@ -97,25 +104,27 @@ def build(out):
     m=SentenceTransformer(MODEL,revision=MODEL_REV,device="cpu")
     vec=m.encode(["passage: "+r["signal"]+" "+r["trigger"]+" "+json.dumps(r["observations"],ensure_ascii=False)+" "+r["counterevidence"] for r in rows],normalize_embeddings=True)
     if vec.shape!=(len(rows),384) or not np.isfinite(vec).all() or not np.allclose(np.linalg.norm(vec,axis=1),1,atol=1e-4): raise ValueError("invalid embeddings")
-    q=m.encode("query: paid software code review shift reviewer",normalize_embeddings=True)
+    q=m.encode("query: rail retirement collectible sold listings" if linked else "query: paid software code review shift reviewer",normalize_embeddings=True)
     ids=[rows[i]["id"] for i in np.argsort(-(vec@q))[:3]]
-    if "signal:paid-code-review-shift" not in ids: raise ValueError("retrieval check failed")
+    if ("linked:rail-retirement-sold" if linked else "signal:paid-code-review-shift") not in ids: raise ValueError("retrieval check failed")
     (out/"observations.jsonl").write_text("".join(json.dumps(r,ensure_ascii=False)+"\n" for r in rows),encoding="utf-8")
     pq.write_table(pa.table({"id":[r["id"] for r in rows],"embedding":pa.array(vec.tolist(),type=pa.list_(pa.float32(),384))}),out/"vectors.parquet")
-    receipt={"rows":len(rows),"vector_rows":len(rows),"classification":"market_signal_only","counts":dict(Counter(r["priority"] for r in rows)),"approved_goldmines":0,"source_hashes":{"bounty":h,"wp":h2},"bounty_attribution":"Munim Inc., bounty-flood, CC BY 4.0; aggregated sample, not independent audit","embedding_model":MODEL,"model_revision":MODEL_REV,"dimension":384,"retrieval_check":"pass","comparables":["goldmine/solo-v1","goldmine/solo-v2"],"comparables_role":"background_only_not_edge"}
+    receipt={"rows":len(rows),"vector_rows":len(rows),"classification":"market_signal_only","counts":dict(Counter(r["priority"] for r in rows)),"approved_goldmines":0,"source_hashes":source_hashes,"embedding_model":MODEL,"model_revision":MODEL_REV,"dimension":384,"retrieval_check":"pass","comparables":["goldmine/solo-v1","goldmine/solo-v2"],"comparables_role":"background_only_not_edge"}
+    if not linked: receipt["bounty_attribution"]="Munim Inc., bounty-flood, CC BY 4.0; aggregated sample, not independent audit"
     (out/"receipt.json").write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"validated":len(rows),"counts":receipt["counts"],"approved_goldmines":0}))
-def upload(out):
+def upload(out,prefix=PREFIX):
     from huggingface_hub import HfApi,hf_hub_download
     token=os.environ["HF_TOKEN"]; api=HfApi(token=token); info=api.repo_info(REPO,repo_type="dataset")
     if not info.private: raise ValueError("destination must remain private")
-    commit=api.upload_folder(repo_id=REPO,repo_type="dataset",folder_path=out,path_in_repo=PREFIX,parent_commit=info.sha,commit_message="Store structural market signals separately from revenue comparables").oid
+    if any(p.startswith(prefix+"/") for p in api.list_repo_files(REPO,repo_type="dataset",revision=info.sha)): raise ValueError("snapshot already exists; do not overwrite")
+    commit=api.upload_folder(repo_id=REPO,repo_type="dataset",folder_path=out,path_in_repo=prefix,parent_commit=info.sha,commit_message="Store structural market signals separately from revenue comparables").oid
     for p in out.iterdir():
-        remote=Path(hf_hub_download(REPO,f"{PREFIX}/{p.name}",repo_type="dataset",token=token,revision=commit))
+        remote=Path(hf_hub_download(REPO,f"{prefix}/{p.name}",repo_type="dataset",token=token,revision=commit))
         if remote.read_bytes()!=p.read_bytes(): raise ValueError("readback mismatch")
     print(json.dumps({"saved":True,"revision":commit}))
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--upload",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--upload",action="store_true");p.add_argument("--linked",action="store_true");a=p.parse_args()
     with tempfile.TemporaryDirectory() as t:
-        out=Path(t);build(out)
-        if a.upload:upload(out)
+        out=Path(t);build(out,a.linked)
+        if a.upload:upload(out,"market-signals/linked-purchase-20261207-v1" if a.linked else PREFIX)
