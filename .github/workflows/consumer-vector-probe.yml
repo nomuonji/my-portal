@@ -1,0 +1,89 @@
+name: Consumer vector discovery
+on:
+  pull_request:
+    paths: ['.github/workflows/consumer-vector-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '4'
+      OMP_NUM_THREADS: '4'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pyarrow huggingface-hub scikit-learn
+      - name: Discover semantic neighborhoods from all judged shopping intents
+        run: |
+          python - <<'PY'
+          import json,re,numpy as np,pyarrow.parquet as pq
+          from collections import defaultdict,Counter
+          from huggingface_hub import hf_hub_download
+          from sklearn.cluster import MiniBatchKMeans
+          repo="Qdrant/esci-products-multilingual-e5-small-embeddings"; rev="5bbbfa8bef61f9e3603205bb0ef2916e78ff1aa7"
+          def load(p):return pq.read_table(hf_hub_download(repo,p,repo_type="dataset",revision=rev,token=False))
+          p=load("data/train-00000-of-00001.parquet")
+          ids=p["product_id"].to_pylist(); titles=p["title"].to_pylist(); index={s:i for i,s in enumerate(ids)}
+          v=np.asarray(p["vector"].to_pylist(),dtype=np.float32)
+          del p
+          assert v.shape==(164900,384) and np.isfinite(v).all() and len(index)==len(ids)
+          norms=np.linalg.norm(v,axis=1);assert np.all(norms>0);v/=norms[:,None]
+          q=load("judgments/test-00000-of-00001.parquet").to_pylist()
+          def norm(x):return x/max(np.linalg.norm(x),1e-8)
+          intents=[];centers=[];byprod=defaultdict(list)
+          for row in q:
+              labels=defaultdict(list)
+              for j in row["judgments"]:
+                  if j["product_id"] in index:labels[j["label"]].append(index[j["product_id"]])
+              e=sorted(set(labels["E"]));s=sorted(set(labels["S"]));c=sorted(set(labels["C"]))
+              if not e:continue
+              center=norm(v[e].mean(axis=0))
+              i=len(intents);intents.append((row["query"],e,s,c));centers.append(center)
+              for j in e:byprod[j].append(i)
+          x=np.stack(centers);km=MiniBatchKMeans(n_clusters=100,random_state=42,batch_size=1024,n_init=5).fit(x)
+          # Intent neighborhoods with comparatively few exact matches and many judged substitutes.
+          # No demand-volume claims: queries are historical judged benchmark records.
+          groups=[]
+          for k in range(100):
+              ii=np.flatnonzero(km.labels_==k)
+              if len(ii)<10:continue
+              gap=[int(i) for i in ii if len(intents[i][1])<=2 and len(intents[i][2])>=4]
+              if len(gap)<3:continue
+              ctr=norm(x[ii].mean(axis=0))
+              gap=sorted(gap,key=lambda i:float(x[i]@ctr),reverse=True)
+              reps=[]
+              for i in gap[:12]:
+                  query,e,s,c=intents[i]
+                  if any(query.lower()==r["q"].lower() for r in reps):continue
+                  reps.append({"q":query,"E":len(e),"S":len(s),"exact":[titles[j] for j in e],"substitutes":[titles[j] for j in sorted(s,key=lambda j:float(v[j]@x[i]),reverse=True)[:2]]})
+                  if len(reps)>=5:break
+              groups.append({"cluster":k,"n":len(ii),"gap_n":len(gap),"fraction":len(gap)/len(ii),"reps":reps})
+          # Products judged exact for two distinct intent clusters. Require low query token overlap
+          # and independent exact-match alternatives to avoid centroids based solely on one item.
+          bridges=[]
+          def tokens(s):return set(re.findall(r"[a-z0-9]+",s.lower()))
+          for j,ii in byprod.items():
+              if len(ii)<2:continue
+              for a in range(len(ii)):
+                  for b in range(a+1,len(ii)):
+                      i,l=ii[a],ii[b]
+                      qa,ea,_,_=intents[i];qb,eb,_,_=intents[l]
+                      if len(ea)<2 or len(eb)<2 or km.labels_[i]==km.labels_[l]:continue
+                      ta,tb=tokens(qa),tokens(qb)
+                      if not ta or not tb or len(ta&tb)/len(ta|tb)>.15:continue
+                      va=norm(v[[z for z in ea if z!=j]].mean(axis=0));vb=norm(v[[z for z in eb if z!=j]].mean(axis=0))
+                      joint=min(float(v[j]@va),float(v[j]@vb));distance=1-float(va@vb)
+                      if joint<.65 or distance<.10:continue
+                      bridges.append((joint*distance,j,i,l,joint,distance))
+          print("CORPUS",json.dumps({"products":len(ids),"queries":len(q),"queries_with_exact":len(x),"judgments":sum(len(r["judgments"]) for r in q),"clusters":100,"qualified_groups":len(groups),"bridges":len(bridges)}))
+          for g in sorted(groups,key=lambda g:(g["fraction"]*min(g["gap_n"],20)),reverse=True)[:15]:print("GAP",json.dumps(g,ensure_ascii=False))
+          used=set()
+          for score,j,i,l,joint,dist in sorted(bridges,reverse=True):
+              if j in used:continue
+              used.add(j)
+              print("BRIDGE",json.dumps({"id":ids[j],"title":titles[j],"query_a":intents[i][0],"query_b":intents[l][0],"joint":joint,"distance":dist,"score":score},ensure_ascii=False))
+              if len(used)>=25:break
+          PY
