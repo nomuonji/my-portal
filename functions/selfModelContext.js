@@ -60,13 +60,22 @@ async function context(uid,args={},deps={}){
 // Keep voice examples independent from worldview: compare actual owner-rated artifacts, not summarized style labels.
 function composeCreativeCases(casebook,budgetChars=2400){
  if(!Number.isInteger(budgetChars)||budgetChars<800||budgetChars>6000)err('SELF_MODEL_INVALID');
- const eligible=(casebook.cases||[]).filter(c=>typeof c.body==='string'&&c.body.trim()&&['pass','partial','fail'].includes(c.verdict));
- const selected=[],omitted=[];
- for(const c of eligible){
-  const row={id:c.id,body:c.body,verdict:c.verdict,userWords:c.userWords,version:c.version,sourceIds:c.sourceIds,hypothesisIds:c.hypothesisIds,relevance:c.relevance,role:c.role};
-  if(chars(JSON.stringify([...selected,row]))<=budgetChars)selected.push(row);else omitted.push(c.id);
+ const rows=(casebook.cases||[]).filter(c=>typeof c.body==='string'&&c.body.trim()&&['pass','partial','fail'].includes(c.verdict)).map(c=>({id:c.id,body:c.body,verdict:c.verdict,userWords:c.userWords,version:c.version,sourceIds:c.sourceIds,hypothesisIds:c.hypothesisIds,relevance:c.relevance,role:c.role}));
+ const chosen=new Set();
+ const fits=indices=>chars(JSON.stringify(indices.map(i=>rows[i])))<=budgetChars;
+ const pass=r=>r.verdict==='pass';
+ // Reserve a feasible positive/nonpass pair before spending the budget on additional examples.
+ // Preserve the original relevance ordering; never truncate a rated artifact.
+ pair:for(let i=0;i<rows.length;i++){
+  for(let j=i+1;j<rows.length;j++){
+   if(pass(rows[i])!==pass(rows[j])&&fits([i,j])){chosen.add(i);chosen.add(j);break pair;}
+  }
  }
- return {baseId:casebook.baseId,releasedVersion:casebook.releasedVersion,retrievalMode:casebook.retrieval?.mode,records:selected,contextChars:chars(JSON.stringify(selected)),budgetChars,omittedForBudget:omitted,coverage:{pass:selected.filter(x=>x.verdict==='pass').length,nonpass:selected.filter(x=>x.verdict!=='pass').length,ratedWithArtifacts:casebook.coverage?.ratedWithArtifacts??null},note:'Full rated trial drafts, not human-authored source posts. A verdict is not its cause. Relevance is lexical/hypothesis-based and may be zero; use for contrast, never close imitation, approval, or publication.'};
+ for(let i=0;i<rows.length;i++)if(!chosen.has(i)&&fits([...chosen,i]))chosen.add(i);
+ const selected=rows.filter((_,i)=>chosen.has(i)),omitted=rows.filter((_,i)=>!chosen.has(i)).map(r=>r.id);
+ const positive=selected.filter(pass).length,nonpass=selected.length-positive;
+ const contrastStatus=positive&&nonpass?'complete':rows.some(pass)&&rows.some(r=>!pass(r))?'budget_insufficient':'source_incomplete';
+ return {baseId:casebook.baseId,releasedVersion:casebook.releasedVersion,retrievalMode:casebook.retrieval?.mode,records:selected,contextChars:chars(JSON.stringify(selected)),budgetChars,omittedForBudget:omitted,coverage:{pass:positive,nonpass,contrastStatus,ratedWithArtifacts:casebook.coverage?.ratedWithArtifacts??null},note:'Full rated trial drafts, not human-authored source posts. A verdict is not its cause. Relevance is lexical/hypothesis-based and may be zero; use for contrast, never close imitation, approval, or publication.'};
 }
 async function creativeReferences(uid,args={},deps={}){
  if(!uid||typeof args.topic!=='string'||!args.topic.trim()||chars(args.topic)>500||!Number.isInteger(args.budgetChars??2400)||(args.budgetChars??2400)<800||(args.budgetChars??2400)>6000)err('SELF_MODEL_INVALID');
@@ -82,7 +91,7 @@ async function creativeReferences(uid,args={},deps={}){
  catch{style={mode:'unavailable',reason:'INDEX_UNAVAILABLE'};}
  if(style.mode!=='mstyle_seed_neighbors')return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:style.reason};
  const out=composeCreativeCases({...cases,cases:style.cases,retrieval:{mode:style.mode}},args.budgetChars);
- if(!out.coverage.pass||!out.coverage.nonpass)return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:'BUDGET_CONTRAST_INCOMPLETE'};
+ if(!out.coverage.pass||!out.coverage.nonpass||!out.records.some(r=>r.id===style.anchorId))return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:'BUDGET_CONTRAST_INCOMPLETE'};
  return {...out,style:{anchorId:style.anchorId,sourceRevision:style.sourceRevision,builtAt:style.builtAt,indexedCount:style.indexedCount},note:'Original owner-rated drafts. mStyleDistance proximity is precomputed around an actual seed, not a new draft embedding or quality verdict. Both pass and fail examples are retained with current exact body and verdict checked. Compare the actual language; do not imitate or infer approval.'};
 }
 module.exports={compose,context,composeCreativeCases,creativeReferences};
