@@ -500,3 +500,13 @@ test('named legacy Context and structured improvement are recovered without conv
  assert.equal(commerce.contextResolution.targets[0].contextId,legacy.id);
  assert.ok(commerce.conditionResolution.sets.some(s=>s.contextId==='alchemy-system'));
 });
+
+test('canonical titles with explanatory parenthetical suffixes resolve natural continuation names',async()=>{
+ const world=ctx('world-model-development','世界モデル開発（市場→社会→多声的創作）','世界モデル',{decisions:'## 条件一覧\n- WM-01｜禁止｜追加エンジン'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[world]})}));
+ const r=await resolve({query:'世界モデル開発再開',kinds:['context'],memoryPages:0});
+ assert.equal(r.contextResolution.targets[0].contextId,world.id);
+ assert.equal(r.conditionResolution.sets[0].items[0].id,'WM-01');
+ assert.equal(r.decisionReads[0].read.args.id,world.id);
+ assert.ok(r.decisionReads.some(x=>x.read.args.id==='consumer-model-context'));
+});
