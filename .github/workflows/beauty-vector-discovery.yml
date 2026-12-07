@@ -1,0 +1,76 @@
+name: Beauty purchase vector discovery
+on:
+  pull_request:
+    paths: ['.github/workflows/beauty-vector-discovery.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '4'
+      OMP_NUM_THREADS: '4'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pyarrow huggingface-hub scikit-learn
+      - name: Discover recurring purchase complaints from public original vectors
+        run: |
+          python - <<'PY'
+          import json,numpy as np,pyarrow.parquet as pq
+          from collections import Counter
+          from huggingface_hub import hf_hub_download
+          from sklearn.cluster import MiniBatchKMeans
+          repo="fzoll/with_embeddings_Amazon-Reviews-2023_raw_review_All_Beauty"
+          rev="ab4834e27498d8e459174999fd77f9c2d74fc018"
+          def load(shard):
+              p=hf_hub_download(repo,f"data/full-{shard:05d}-of-00007.parquet",repo_type="dataset",revision=rev,token=False)
+              pf=pq.ParquetFile(p)
+              rows=[]; vectors=[]; offset=0
+              for b in pf.iter_batches(batch_size=4096,columns=["rating","title","text","parent_asin","timestamp","verified_purchase","embedding"]):
+                  a=b.to_pydict()
+                  for i in range(len(b)):
+                      if not a["verified_purchase"][i] or a["timestamp"][i]<1577836800000 or a["rating"][i] not in (1,2,4,5) or not a["parent_asin"][i] or len(a["text"][i] or "")<30:continue
+                      v=np.asarray(a["embedding"][i],dtype=np.float32)
+                      if v.ndim!=1 or not np.isfinite(v).all() or np.linalg.norm(v)==0:continue
+                      rows.append({"shard":shard,"row":offset+i,"rating":a["rating"][i],"id":a["parent_asin"][i],"title":a["title"][i] or ""})
+                      vectors.append(v/np.linalg.norm(v))
+                  offset+=len(b)
+              return rows,np.stack(vectors),offset
+          a,x,n0=load(0); b,y,n1=load(6)
+          assert x.shape[1]==y.shape[1]
+          # Split by product identity to avoid repeated products validating themselves.
+          trainids={r["id"] for r in a}
+          keep=np.array([i for i,r in enumerate(b) if r["id"] not in trainids])
+          b=[b[i] for i in keep];y=y[keep]
+          if len(b)<1000:raise ValueError("insufficient independent holdout")
+          negative=np.array([r["rating"]<=2 for r in a]); testneg=np.array([r["rating"]<=2 for r in b])
+          mean=x.mean(axis=0)
+          def center(v):
+              z=v-mean; return z/np.maximum(np.linalg.norm(z,axis=1,keepdims=True),1e-8)
+          x=center(x);y=center(y)
+          k=48
+          km=MiniBatchKMeans(n_clusters=k,random_state=42,batch_size=1024,n_init=5).fit(x[negative])
+          c=km.cluster_centers_;c/=np.maximum(np.linalg.norm(c,axis=1,keepdims=True),1e-8)
+          la=(x@c.T).argmax(axis=1);lb=(y@c.T).argmax(axis=1)
+          base=float(testneg.mean());out=[]
+          for i in range(k):
+              ai=np.flatnonzero((la==i)&negative); bi=np.flatnonzero((lb==i)&testneg); allb=np.flatnonzero(lb==i)
+              distinct=len({b[j]["id"] for j in bi})
+              if len(ai)<20 or len(bi)<20 or distinct<10:continue
+              # Title-only representative observations, no user IDs or review bodies in logs.
+              reps=[]
+              for rows,v,ix in [(a,x,ai),(b,y,bi)]:
+                  used=set();rr=[]
+                  for j in ix[np.argsort(-(v[ix]@c[i]))]:
+                      r=rows[j]
+                      if r["id"] in used:continue
+                      used.add(r["id"]);rr.append({**r,"title":r["title"][:110]})
+                      if len(rr)>=6:break
+                  reps.append(rr)
+              out.append({"cluster":i,"train_negative":len(ai),"holdout_negative":len(bi),"holdout_total":len(allb),"holdout_products":distinct,"negative_rate":round(len(bi)/len(allb),3),"lift":round(len(bi)/len(allb)/base,2),"representatives":reps})
+          print("CORPUS",json.dumps({"raw_rows":n0+n1,"train":len(a),"independent_holdout":len(b),"train_negative":int(negative.sum()),"holdout_negative":int(testneg.sum()),"base_negative_rate":base,"dimension":x.shape[1],"clusters":k,"replicated_clusters":len(out)}))
+          for z in sorted(out,key=lambda z:(z["lift"]*min(z["holdout_products"],80)),reverse=True)[:18]:print("CLUSTER",json.dumps(z,ensure_ascii=False))
+          PY
