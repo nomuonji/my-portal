@@ -1,0 +1,60 @@
+name: Cross category visual discovery
+on:
+  pull_request:
+    paths: ['.github/workflows/vector-content-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '4'
+      OMP_NUM_THREADS: '4'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pyarrow huggingface-hub
+      - name: Find visual analogues across different product types
+        run: |
+          python - <<'PY'
+          import json,re,numpy as np,pyarrow.parquet as pq
+          from collections import defaultdict
+          from huggingface_hub import hf_hub_download
+          repo="Qdrant/amazon-berkeley-objects-clip-ViT-B-32-embeddings"
+          rev="52a6d6f1cf3ab01f069f8004e33089f0b6beefc7"
+          t=pq.read_table(hf_hub_download(repo,"data/train-00000-of-00001.parquet",repo_type="dataset",revision=rev,token=False))
+          v=np.asarray(t["vector"].to_pylist(),dtype=np.float32)
+          rows=t.drop(["vector"]).to_pylist()
+          assert v.shape==(44932,512) and np.isfinite(v).all()
+          v/=np.maximum(np.linalg.norm(v,axis=1,keepdims=True),1e-8)
+          groups=defaultdict(list)
+          for i,r in enumerate(rows):
+              if r["product_type"] and r["name"]:groups[r["product_type"]].append(i)
+          rng=np.random.default_rng(42)
+          seeds=np.concatenate([rng.choice(ii,min(len(ii),10),replace=False) for ii in groups.values()])
+          def tokens(s):return set(re.findall(r"[a-z0-9]{3,}",s.lower()))
+          names=[tokens(r["name"] or "") for r in rows]
+          types=np.array([r["product_type"] or "" for r in rows])
+          candidates=[]
+          for start in range(0,len(seeds),128):
+              batch=seeds[start:start+128];scores=v[batch]@v.T
+              for a,i in enumerate(batch):
+                  scores[a,types==types[i]]=-np.inf
+                  ix=np.argpartition(scores[a],-20)[-20:]
+                  for j in ix:
+                      if scores[a,j]<.76 or scores[a,j]>.98:continue
+                      if not names[i] or not names[j] or len(names[i]&names[j])/len(names[i]|names[j])>.12:continue
+                      if rows[i]["brand"] and rows[i]["brand"]==rows[j]["brand"]:continue
+                      candidates.append((float(scores[a,j]),int(i),int(j)))
+          used=set();pairtypes=set();out=[]
+          for s,i,j in sorted(candidates,reverse=True):
+              key=tuple(sorted((types[i],types[j])))
+              if i in used or j in used or key in pairtypes:continue
+              used.update((i,j));pairtypes.add(key)
+              out.append({"similarity":round(s,4),"a":rows[i],"b":rows[j]})
+              if len(out)==50:break
+          print("CORPUS",json.dumps({"products":len(rows),"types":len(groups),"seeds":len(seeds),"candidate_pairs":len(candidates),"selected_pairs":len(out)}))
+          for x in out:print("PAIR",json.dumps(x,ensure_ascii=False))
+          PY
