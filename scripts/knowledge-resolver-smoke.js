@@ -414,3 +414,23 @@ test('owner reflection and world-model routes are selective, bounded and respect
  assert.ok(p);assert.equal(p.read.args.purpose,'thinking');assert.equal(p.read.args.budgetChars,3600);assert.ok(!p.read.args.query.includes('PRIVATE_EXAMPLE_123'));
  for(const t of ['俺の思想を第三者向けに公開して','俺の思想で顧客を説得して','俺の価値観をプロフィールにして'])assert.ok(!decisionReads(t).some(x=>x.read.tool==='self_model_context'),t);
  });
+
+test('information pool routes to its own owner conditions, not generic revenue gates',async()=>{
+ const pool=ctx('information-pool','情報プール','収集・ベクトル探索',{decisions:'## 条件一覧｜情報プール\n- IP-01｜必須｜収益性 OR 本人の好み\n- IP-03｜禁止｜件数のみで採用'});
+ const resolve=createResolver(sources({contexts:async()=>({items:[ownerConditions,pool]})}));
+ for(const query of ['情報プール続き','information-pool の収益性を重視して収集','ベクトルエッジ探索再開']){
+  const r=await resolve({query,kinds:['context'],limit:1,memoryPages:0});
+  assert.equal(r.decisionReads[0].read.args.id,'information-pool',query);
+  assert.deepEqual(r.conditionResolution.sets.map(s=>s.contextId),['information-pool'],query);
+  assert.equal(r.conditionResolution.sets[0].items[0].id,'IP-01');
+  assert.ok(!r.decisionReads.some(x=>x.read.args.id==='alchemy-system'));
+ }
+ for(const query of ['エッジ錬金考えて','ベクトルで世界モデルを改善','配列の最適化']){
+  assert.ok(!decisionReads(query).some(x=>x.read.args.id==='information-pool'),query);
+ }
+ const set=projectConditions(pool);
+ for(const evidence of ['模擬：収益性のみ','模擬：本人の好みのみ','模擬：両方']){
+  assert.equal(checkConditions(set,{expectedRevision:7,judgments:[{id:'IP-01',result:'pass',evidence},{id:'IP-03',result:'pass',evidence:'模擬：件数ではなく根拠'}]}).status,'pass');
+ }
+ assert.equal(checkConditions(set,{expectedRevision:7,judgments:[{id:'IP-03',result:'pass',evidence:'模擬'}]}).status,'incomplete');
+});
