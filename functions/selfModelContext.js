@@ -82,7 +82,7 @@ async function creativeReferences(uid,args={},deps={}){
  const fetchCases=deps.casebook||require('./explorationBaseStore').currentSkillCasebook;
  if(args.referenceMode!==undefined&&!['lexical','style'].includes(args.referenceMode))err('SELF_MODEL_INVALID');
  if(args.styleAnchorId!==undefined&&(args.referenceMode!=='style'||typeof args.styleAnchorId!=='string'||!/^T-\d+$/.test(args.styleAnchorId)))err('SELF_MODEL_INVALID');
- const cases=await fetchCases({baseId:'viral-post-method-discovery',topic:args.topic,limit:4});
+ const cases=await fetchCases({baseId:'viral-post-method-discovery',topic:args.topic,limit:4,textOnly:true});
  if(args.referenceMode!=='style')return composeCreativeCases(cases,args.budgetChars);
  const anchorId=args.styleAnchorId||cases.cases?.find(x=>x.verdict==='pass')?.id;
  if(!anchorId)return {...composeCreativeCases(cases,args.budgetChars),styleFallbackReason:'NO_POSITIVE_ANCHOR'};
