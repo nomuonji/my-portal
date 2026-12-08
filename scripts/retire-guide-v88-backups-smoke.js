@@ -10,7 +10,8 @@ function mock(values){
  const rows=new Map(values.map(x=>[x.target.id,structuredClone(x.data)]));
  return {rows,collection:name=>{assert.equal(name,'agentMemories');return {doc:id=>({id})}},async runTransaction(fn){
   const writes=[];
-  const tx={get:async r=>({exists:rows.has(r.id),data:()=>structuredClone(rows.get(r.id))}),update:(r,p)=>writes.push([r.id,p])};
+  let reading=false;
+  const tx={get:async r=>{if(reading)throw Error('Concurrent requests on a transaction stream');reading=true;try{await Promise.resolve();return {exists:rows.has(r.id),data:()=>structuredClone(rows.get(r.id))};}finally{reading=false;}},update:(r,p)=>writes.push([r.id,p])};
   const result=await fn(tx);
   for(const [id,p] of writes)rows.set(id,{...rows.get(id),...p});
   return result;
