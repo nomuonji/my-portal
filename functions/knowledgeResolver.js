@@ -27,6 +27,13 @@ function searchTerms(input){
  return [...new Set([...explicit,q,...compounds.slice(0,6),...words])].slice(0,20);
 }
 
+// Operational provenance and preregistration are audit evidence, not learned knowledge.
+// Keep exact-ID and explicit Agent Memory access intact; never promote these into normal discovery.
+function isKnowledgeMemory(x){
+ if(!x||['archived','rejected'].includes(x.status))return false;
+ const operational=x.kind==='experience'&&Array.isArray(x.domains)&&x.domains.includes('submarine-execution')&&x.domains.includes('viral-content');
+ return !(operational&&(/^SIWC provider receipt [a-f0-9]{12}$/i.test(x.title||'')||/^SIWC local text experiment: [^\r\n]+$/.test(x.title||'')));
+}
 function project(data){
  const out=[];
  const add=(kind,x,body,read,extra={})=>{if(!x?.id||!x?.title)return;out.push({kind,id:x.id,title:x.title,summary:String(x.summary||"").slice(0,240),revision:x.revision??x.currentVersionNumber??null,status:x.status??null,read,...extra,searchText:[body].flat(Infinity).filter(Boolean).join(" ")})};
@@ -42,7 +49,7 @@ function project(data){
   }
  }
  for(const x of data.research||[])if(x.status==="active")add("research",x,[x.summary,x.outcome?.statement,x.target?.id,x.lastRun?.objective,x.lastRun?.summary],{tool:"exploration_base_get",args:{id:x.id,view:"brief"}},{authority:"research contract and observations; hypotheses not adopted automatically",targetId:x.target?.id??null});
- for(const x of data.memory||[])if(x.status!=="archived"&&x.status!=="rejected")add("memory",{...x,summary:""},[x.domains,x.preview?.observation,x.preview?.inference,x.preview?.validation,x.sourceUrls,x.materialIds,x.matchedTerms],{tool:"agent_memory_get",args:{id:x.id}},{authority:"research candidate only; not approved knowledge"});
+ for(const x of data.memory||[])if(isKnowledgeMemory(x))add("memory",{...x,summary:""},[x.domains,x.preview?.observation,x.preview?.inference,x.preview?.validation,x.sourceUrls,x.materialIds,x.matchedTerms],{tool:"agent_memory_get",args:{id:x.id}},{authority:"research candidate only; not approved knowledge"});
  for(const x of data.taste||[])if(x.status==="active"&&x.evidenceKind==="explicit_user")add("taste",{...x,summary:x.detail},[x.target?.key,x.target?.label,x.facets,x.topicKey],{tool:"taste_evidence_get",args:{id:x.id}},{authority:"explicit user evidence; applies only to recorded target and scope",direction:x.direction,target:x.target??null,caveat:x.caveat??"",appliesTo:x.appliesTo??[]});
  return out;
 }
@@ -117,7 +124,7 @@ function createResolver(sources){
         if(r.nextCursor===before)throw Error("repeated cursor");before=r.nextCursor;
       }
       const recentCursor=before??null;
-      const eligible=e=>!['archived','rejected'].includes(e.status);
+      const eligible=isKnowledgeMemory;
       const matches=(e,t)=>normalized(e.title).includes(t)||normalized(e.id).includes(t)||normalized([e.domains,e.sourceUrls,e.materialIds,e.preview?.observation,e.preview?.inference,e.preview?.validation,e.matchedTerms].flat(Infinity).join(" ")).includes(t);
       const missing=explicit.filter(t=>!items.some(e=>eligible(e)&&matches(e,t)));
       let fallback=null;
@@ -340,4 +347,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,DECISION_PHASES};
