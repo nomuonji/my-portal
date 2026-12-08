@@ -262,7 +262,11 @@ try {
     const audited=(await contexts.list({currentOnly:true,includeArchived:true})).items.find(x=>x.id==='structured-fixture');
     assert.equal(audited.nextActions,'OLD model prohibition');
     await assert.rejects(()=>contexts.save({id:'structured-fixture',expectedRevision:1,confirm:true,context:{title:'Structured',domains:['test'],decisions:'Current binding decision',nextActions:'overwrite legacy'}}),/Structured improvement is canonical/);
-    await contexts.save({id:'structured-fixture',expectedRevision:1,confirm:true,context:{title:'Structured updated',domains:['test'],decisions:'Current binding decision'}});
+    const readsBeforeSave=collectionReads.length;
+    const compactSave=await contexts.save({id:'structured-fixture',expectedRevision:1,confirm:true,context:{title:'Structured updated',domains:['test'],decisions:'Current binding decision'}},{includeHistory:false});
+    assert.equal(compactSave.historyIncluded,false);
+    assert.equal(compactSave.context.nextActions,undefined);
+    assert.ok(!collectionReads.slice(readsBeforeSave).includes('contextEvents'),'compact save does not read history');
     assert.equal(documentMap.get('contexts/structured-fixture').nextActions,'OLD model prohibition');
     assert.equal(documentMap.get('contexts/structured-fixture').improvement.problems[0].nextAction,'Current action');
     assert.equal((await contexts.get({id:'structured-fixture',includeHistory:false})).context.nextActions,undefined);
