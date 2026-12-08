@@ -34,6 +34,13 @@ function serialize(doc) {
   legacySpaceId:d.legacySpaceId||null,source:d.source||null,revision:Number(d.revision)||0,
   createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt),...(d.improvement?{improvement:d.improvement}:{})});
 }
+// Never feed pre-migration position prose back into a current execution read.
+// The audit view retains it, and the structured improvement remains untouched.
+function currentView(context) {
+ if(context.improvement?.mode!=='active')return context;
+ const {currentState,nextActions,...current}=context;
+ return {...current,canonicalPosition:require('./improvementStore').position(context.improvement),legacyTextHistorical:true};
+}
 function clean(input={}) {
  const title=txt(input.title,220);if(!title)throw new Error('Context title required');
  const projectIds=strings(input.projectIds,30,140);
@@ -98,7 +105,7 @@ async function list(input={}) {
  const items=docs.docs.map(serialize).filter(x=>(!projectId||x.projectIds.includes(projectId)) &&
  (!domain||x.domains.includes(domain)) && (input.includeArchived===true||x.status!=='archived'))
  .sort((a,b)=>a.title.localeCompare(b.title));
- return {items,count:items.length,filters:{projectId:projectId||null,domain:domain||null},
+ return {items:input.currentOnly===true&&input.includeArchived!==true?items.map(currentView):items,count:items.length,filters:{projectId:projectId||null,domain:domain||null},
    sourceOfTruth:'contexts collection',legacyPolicy:'non-destructive copy, old Spaces only for provenance'};
 }
 async function listEvents(input={}) {
@@ -165,10 +172,10 @@ async function get(input={}) {
  const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
  const context=serialize(snap);
  const conditionSet=projectConditions(context);
- return {context:{...context,...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
+ return {context:{...(historyIncluded?context:currentView(context)),...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
-async function save(input={}) {
+async function save(input={},options={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const id=txt(input.id,160);
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
@@ -185,7 +192,14 @@ async function save(input={}) {
    const old=snap.exists?snap.data():{};
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
    if(data.status==='archived'&&old.status!=='archived'&&old.improvement?.mode==='active'){const graph=await require('./improvementCrossGraph').load(tx,ref.id);if(graph.docs.has(ref.id))throw Error('Remove cross-context relations before archiving');}
-   if(old.improvement?.mode==='active'&&(data.currentState!==old.currentState||data.nextActions!==old.nextActions))throw new Error('Structured improvement is canonical; use improvement tools for position changes');
+   if(old.improvement?.mode==='active'){
+     for(const k of ['currentState','nextActions']){
+       // Omitted historical fields in a current-view round trip are not deletion.
+       if(Object.prototype.hasOwnProperty.call(input.context||{},k)&&data[k]!==old[k])
+         throw new Error('Structured improvement is canonical; use improvement tools for position changes');
+       data[k]=old[k]||'';
+     }
+   }
    const changes=conditionChanges(projectConditions(old),conditionSet);
    const conditionReason=txt(input.conditionChangeReason,1000);
    if(changes.some(c=>c.operation!=='added')&&!conditionReason)throw Error('conditionChangeReason required to revise or remove current conditions');
@@ -199,7 +213,7 @@ async function save(input={}) {
    tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
- return get({id:ref.id});
+ return get({id:ref.id,includeHistory:options.includeHistory!==false});
 }
 async function addEvent(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');

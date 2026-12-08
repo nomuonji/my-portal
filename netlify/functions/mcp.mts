@@ -602,8 +602,8 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (name === "improvement_attempt_start") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
-  if (name === "context_list") return structured(await contextRegistry.list(args));
-  if (name === "context_get") return structured(await contextRegistry.get(args));
+  if (name === "context_list") return structured(await contextRegistry.list({ ...args, currentOnly: true }));
+  if (name === "context_get") return structured(await contextRegistry.get({ ...args, includeHistory: args.includeHistory === true }));
   if (name === "context_conditions_check") return structured(await contextRegistry.checkCurrentConditions(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));
   if (name === "world_map_get" && args?.detail === "tree") {
@@ -861,9 +861,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     };
   }
   if (name === "context_save") {
-    // The full event history is read with context_get; echoing it after every save cost tens of thousands of tokens.
-    const saved: any = await contextRegistry.save(args);
-    return structured({ context: saved.context, linkedProjects: saved.linkedProjects, historyCount: (saved.history || []).length });
+    // Do not query historical events merely to discard them from the save response.
+    const saved: any = await contextRegistry.save(args, { includeHistory: false });
+    return structured({ context: saved.context, linkedProjects: saved.linkedProjects,
+      historyIncluded: false, ...(saved.canonicalPosition ? { canonicalPosition: saved.canonicalPosition, legacyTextHistorical: true } : {}) });
   }
   if (name === "context_event_create") return structured(await contextRegistry.addEvent(args));
   if (name === "learning_material_list") return structured(await learningInbox.materials(args));
