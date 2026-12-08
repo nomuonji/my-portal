@@ -4,6 +4,13 @@ const {projectConditions}=require('./contextConditions');
 const DEFAULT_KINDS=["skill","pack","context","problem","research","memory"];
 const KINDS=[...DEFAULT_KINDS,"taste"];
 const normalized=v=>String(v??"").normalize("NFKC").toLowerCase().trim();
+const SELF_DEVELOPMENT_IDS=["W1Ezf9gmcFe7nwYePmd0","autonomous-capability-development","agent-agenda"];
+// Explicit, unscoped manual execution commands, not mentions or status queries.
+function selfDevelopmentTask(task){
+ const q=normalized(task).replace(/[。！!]+$/u,"").trim();
+ return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:続き(?:を)?|続行|再開|して|する|やって|進めて|実行して|お願いします)(?:\s*(?:して|やって|進めて|お願いします))?)?$/u.test(q);
+}
+
 // Generic query scaffolding is not evidence of a mechanism match.
 const incidental=/^(?:こと|ため|もの|よう|する|した|です|ます|ない|ある|これ|それ|について|あり|なる|向け|方法|新た|仕組み|お願い|the|and|for|with|how|what|my|portal|agent|os)$/;
 function searchTerms(input){
@@ -11,6 +18,9 @@ function searchTerms(input){
  if(!q||q.length>500)throw Error("query must be 1–500 characters");
  if(input.terms!==undefined&&(!Array.isArray(input.terms)||input.terms.length>8||input.terms.some(t=>typeof t!=="string"||!t.trim()||t.length>80)))throw Error("terms must contain at most 8 nonempty phrases, each <=80 characters");
  const explicit=(input.terms||[]).map(normalized);
+ // Exact task aliases resolve canonical authorities rather than incidental
+ // occurrences of 続き. Explicit mechanism terms retain normal discovery.
+ if(selfDevelopmentTask(q)&&!explicit.length)return SELF_DEVELOPMENT_IDS.map(normalized);
  const segments=Array.from(new Intl.Segmenter("ja",{granularity:"word"}).segment(q));
  const meaningful=x=>x?.isWordLike&&x.segment.length>=2&&!incidental.test(x.segment);
  const words=segments.filter(meaningful).map(x=>x.segment);
@@ -205,6 +215,15 @@ function outcomeDomains(t){
 }
 function decisionReads(task,phase){
  const t=normalized(task);
+ if(selfDevelopmentTask(t)){
+  const when=phase||"revision";
+  return [
+   {when,read:{tool:"chat_skill_get",args:{id:"autonomous-capability-development"}},why:"手動自己研鑽・Dreamingの現行実行版。知識代謝・未精査領域・創発・実務検証を同じ長期目的として扱う"},
+   {when,read:{tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},why:"本人の上位目的と優先順位・権限を復元"},
+   {when,read:{tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},why:"親目的・現在地カード・精査範囲・横断仮説を復元。単発の小実験やカーソル保存は親終了ではない。可能な次操作を選択して実行"}
+  ];
+ }
+
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
  const social=socialCreation(t);
  // Standalone authoring is explicitly distinct from the formally approved Pack.
@@ -366,4 +385,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,DECISION_PHASES};

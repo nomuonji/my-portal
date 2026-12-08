@@ -326,6 +326,9 @@ function taskRouting(routes,task,phase){
 async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve){
  const base=taskRouting(routes,task,phase);
  const q=String(task||'').trim();
+ // Canonical self-development aliases already have direct authority pointers.
+ // Avoid a redundant registry scan and incidental continuation candidates.
+ if(require('./knowledgeResolver').selfDevelopmentTask(q))return base;
  if(!q||!/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/i.test(q))return base;
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
