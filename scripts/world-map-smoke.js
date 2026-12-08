@@ -64,7 +64,10 @@ try {
   // Keep the registry mocks active until the asynchronous world index has finished loading.
   (async () => {
     assert.equal(world.ROUTES.some(r => r.id === 'site-seo' && r.primary === 'Sites Operator'), true);
-    assert.equal(world.ROUTES.some(r => r.id === 'seo-research' && r.primary.includes('My Portal')), true);
+    assert.equal(world.ROUTES.some(r => r.id === 'seo-research' && r.primary === 'Keywords Operator'), true);
+    assert.equal(world.ROUTES.some(r => r.id === 'affiliate' && r.primary === 'Affiliate Operator'), true);
+    assert.equal(world.ROUTES.some(r => r.id === 'sns' && r.boundary.includes('Affiliate Operatorが正本')), true);
+    assert.equal(world.ROUTES.some(r => r.id === 'english-notes' && r.primary.includes('nomuonji/learning-os')), true);
     assert.equal(world.ROUTES.some(r => r.id === 'english-notes'), true);
     assert.throws(() => world.cleanRoute({ id: '__proto__', title:'invalid' }), /kebab-case/);
     assert.throws(() => world.cleanRoute({ id:'ok' }), /title required/);
