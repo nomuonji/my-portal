@@ -944,7 +944,7 @@ export default function Outputs() {
                       <Stack direction="row" spacing={2.4} sx={{ mt: 1.5 }}>
                         <MetaMetric label="現行版" value={'v' + (selected.currentVersion || 1)} />
                         <MetaMetric label="版数" value={selected.versionCount || 1} />
-                        <MetaMetric label="現行版の最新評価" value={detailReady ? latestReviewLabel(currentReviews) : '確認中／未取得'} />
+                        <MetaMetric label="現行版の最新評価" value={detailReady && versions.some(version => version.id === selected.currentVersionId) ? latestReviewLabel(currentReviews) : '確認中／未取得'} />
                         <MetaMetric label="全版平均評価" value={Number(selected.ratingCount) ? Number(selected.ratingAverage).toFixed(1) + '/5' : '—'} />
                       </Stack>
                     </Box>
