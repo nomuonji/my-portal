@@ -6,16 +6,19 @@ function fixture(part){
  const data={kind:'experience',title:`Agent Guide v88 原文バックアップ ${part}/2（再構成前）`,observation:'private original '.repeat(part+5),inference:'restore only',counterexamples:'',application:'restore pair',validation:'old version',domains:['guide-rollback'],sourceUrls:[],materialIds:[],legacyEventIds:[],status:'candidate',space:'agent-memory',createdAt:'2026-12-01T00:00:00Z',extra:'keep'};
  return {data,target:{id:digestEntry(data),part,chars:data.observation.length}};
 }
+// Real SQLite semantics, not a mocked transaction. Simulate a concurrent
+// mutation immediately before the compare-and-swap statement.
 function mock(values){
- const rows=new Map(values.map(x=>[x.target.id,structuredClone(x.data)]));
- return {rows,collection:name=>{assert.equal(name,'agentMemories');return {doc:id=>({id})}},async runTransaction(fn){
-  const writes=[];
-  let reading=false;
-  const tx={get:async r=>{if(reading)throw Error('Concurrent requests on a transaction stream');reading=true;try{await Promise.resolve();return {exists:rows.has(r.id),data:()=>structuredClone(rows.get(r.id))};}finally{reading=false;}},update:(r,p)=>writes.push([r.id,p])};
-  const result=await fn(tx);
-  for(const [id,p] of writes)rows.set(id,{...rows.get(id),...p});
-  return result;
- }};
+ const {DatabaseSync}=require('node:sqlite');
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec('CREATE TABLE portal_documents(collection_path TEXT,document_id TEXT,data_json TEXT,created_at TEXT,updated_at TEXT,PRIMARY KEY(collection_path,document_id))');
+ const insert=sqlite.prepare('INSERT INTO portal_documents VALUES(?,?,?,?,?)');
+ for(const x of values)insert.run('agentMemories',x.target.id,JSON.stringify(x.data),'original','original');
+ // Same ID in another collection must not be altered.
+ if(values.length)insert.run('other',values[0].target.id,JSON.stringify(values[0].data),'original','original');
+ const db={sqlite,beforeWrite:null,rows:{get(id){const r=sqlite.prepare("SELECT data_json FROM portal_documents WHERE collection_path='agentMemories' AND document_id=?").get(id);return r?JSON.parse(r.data_json):undefined;}},
+ async all(sql,...args){if(sql.startsWith('WITH matched')&&this.beforeWrite)this.beforeWrite();return sqlite.prepare(sql).all(...args);}};
+ return db;
 }
 test('verified two-part archival compacts original observations, preserves ID/time/metadata, and is idempotent',async()=>{
  const fixtures=[fixture(1),fixture(2)],db=mock(fixtures),targets=fixtures.map(x=>x.target);
@@ -41,4 +44,21 @@ test('wrong hash, missing part, wrong status/domain and forged archive pointer f
   assert.deepEqual(db.rows.get(a.target.id),a.data);
  }
  const a=fixture(1),b=fixture(2),db=mock([a]);await assert.rejects(()=>retire(db,[a.target,b.target]));assert.deepEqual(db.rows.get(a.target.id),a.data);
+});
+
+test('atomic CAS refuses a concurrent change to either part and leaves the other untouched',async()=>{
+ for(const changedIndex of [0,1]){
+  const a=fixture(1),b=fixture(2),fixtures=[a,b],db=mock(fixtures),t=fixtures[changedIndex],other=fixtures[1-changedIndex];
+  db.beforeWrite=()=>db.sqlite.prepare("UPDATE portal_documents SET data_json=? WHERE collection_path='agentMemories' AND document_id=?").run(JSON.stringify({...t.data,extra:'concurrent'}),t.target.id);
+  await assert.rejects(()=>retire(db,[a.target,b.target]),/ARCHIVE_CONCURRENT_CHANGE/);
+  assert.deepEqual(db.rows.get(other.target.id),other.data);
+  assert.equal(db.rows.get(t.target.id).extra,'concurrent');
+  assert.equal(db.rows.get(t.target.id).status,'candidate');
+  assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT data_json FROM portal_documents WHERE collection_path='other'").get().data_json),a.data);
+ }
+});
+test('a same-ID row in another collection remains unchanged on successful archival',async()=>{
+ const a=fixture(1),b=fixture(2),db=mock([a,b]);await retire(db,[a.target,b.target]);
+ assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT data_json FROM portal_documents WHERE collection_path='other'").get().data_json),a.data);
+ assert.equal(db.sqlite.prepare("SELECT created_at FROM portal_documents WHERE collection_path='agentMemories' AND document_id=?").get(a.target.id).created_at,'original');
 });

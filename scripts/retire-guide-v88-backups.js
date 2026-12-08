@@ -25,30 +25,46 @@ function validate(v,target){
  if(v.status!=='candidate'||v.archiveRef!==undefined||typeof v.observation!=='string'||v.observation.length!==target.chars||digestEntry(v)!==target.id)throw Error('Source differs from verified D1 content address; no write');
  return patch;
 }
-async function retire(database,targets=TARGETS){
- // Validate every target before staging even one update. No whole-collection
- // scan, deletes, or changes to content-addressed active experiment records.
- return database.runTransaction(async tx=>{
-  const refs=targets.map(t=>database.collection('agentMemories').doc(t.id));
-  const snapshots=[];
-  // A remote libSQL transaction has a single request stream.
-  for(const ref of refs)snapshots.push(await tx.get(ref));
-  const patches=snapshots.map((snap,i)=>validate(snap.exists?snap.data():null,targets[i]));
-  let changed=0,removed=0;
-  patches.forEach((patch,i)=>{if(!patch)return;tx.update(refs[i],patch);changed++;removed+=targets[i].chars-patch.observation.length;});
-  return {changed,removedObservationChars:removed};
+// One SQL statement commits both changes, only if both exact raw snapshots
+// are still present. Avoids the multi-request transaction stream entirely.
+async function retire(db,targets=TARGETS){
+ if(targets.length!==2||targets[0].id===targets[1].id)throw Error('Expected two distinct backup IDs');
+ const select="SELECT document_id,data_json FROM portal_documents WHERE collection_path='agentMemories' AND document_id IN (?,?)";
+ const args=targets.map(t=>t.id);
+ let rows;
+ try{rows=await db.all(select,...args);}catch{throw Error('ARCHIVE_READ_FAILED');}
+ if(rows.length!==2)throw Error('Missing archive part; no write');
+ const pairs=targets.map(t=>{
+  const r=rows.find(row=>row.document_id===t.id);
+  if(!r||typeof r.data_json!=='string')throw Error('Invalid archive row');
+  const v=JSON.parse(r.data_json),patch=validate(v,t);
+  return {id:t.id,raw:r.data_json,next:patch?JSON.stringify({...v,...patch}):r.data_json,changed:!!patch,removed:patch?t.chars-patch.observation.length:0};
  });
+ const changed=pairs.filter(p=>p.changed).length;
+ if(changed){
+  const [a,b]=pairs;
+  // The subquery is materialized before any rows are updated. Including the
+  // collection in both predicates prevents matching any other collection.
+  const sql="WITH matched AS MATERIALIZED (SELECT count(*) AS n FROM portal_documents WHERE collection_path='agentMemories' AND ((document_id=? AND data_json=?) OR (document_id=? AND data_json=?))) "+
+   "UPDATE portal_documents SET data_json=CASE document_id WHEN ? THEN ? WHEN ? THEN ? END, updated_at=? "+
+   "WHERE collection_path='agentMemories' AND document_id IN (?,?) AND (SELECT n FROM matched)=2 RETURNING document_id";
+  let written;
+  try{written=await db.all(sql,a.id,a.raw,b.id,b.raw,a.id,a.next,b.id,b.next,new Date().toISOString(),a.id,b.id);}catch{throw Error('ARCHIVE_ATOMIC_WRITE_FAILED');}
+  if(written.length!==2)throw Error('ARCHIVE_CONCURRENT_CHANGE');
+ }
+ let verify;
+ try{verify=await db.all(select,...args);}catch{throw Error('ARCHIVE_READBACK_FAILED');}
+ if(verify.length!==2||pairs.some(p=>verify.find(r=>r.document_id===p.id)?.data_json!==p.next))throw Error('ARCHIVE_READBACK_MISMATCH');
+ return {changed,removedObservationChars:pairs.reduce((n,p)=>n+p.removed,0)};
 }
 async function main(){
  if(process.env.GITHUB_REPOSITORY!=='nomuonji/my-portal'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_EVENT_NAME!=='push'||process.env.RETIRE_VERIFIED_GUIDE_V88!=='1')throw Error('Trusted one-time main migration only');
- const {useTurso,getDocumentDb}=require('../functions/documentDb');
- if(!useTurso())throw Error('Expected Turso, no write');
- const database=getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
+ if(process.env.PORTAL_DB_BACKEND!=='turso')throw Error('Expected Turso, no write');
+ const url=process.env.TURSO_DATABASE_URL,authToken=process.env.TURSO_AUTH_TOKEN||process.env.TURSO_DATABASE_AUTH_TOKEN;
+ if(!url||!authToken)throw Error('Missing DB configuration');
+ const {connect}=require('@tursodatabase/serverless');
+ const database=connect({url,authToken});
  const result=await retire(database);
- for(const t of TARGETS){
-  const s=await database.collection('agentMemories').doc(t.id).get();
-  if(!s.exists||validate(s.data(),t)!==null)throw Error('Archive readback failed');
- }
  console.log(JSON.stringify({verified:true,targets:TARGETS.length,...result}));
 }
 if(require.main===module)main().catch(e=>{console.error('Guide v88 archive failed:',e.message);process.exitCode=1;});
