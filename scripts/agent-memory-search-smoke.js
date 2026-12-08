@@ -97,15 +97,25 @@ test('SQLite discovery predicate matches the JS eligibility contract, including 
     {title:'old record'},
     {title:'SIWC provider receipt abcdef012345',kind:'experience',domains:null},
   ];
+  const plan={kind:'hypothesis',domains:['viral-post','human-web-voice','execution'],status:'candidate',
+    title:'Frozen experiment',observation:'実行前固定JSON='+JSON.stringify({planKey:'p',model:'m',maxOutputTokens:1024,tasks:{a:'task'},sources:{},arms:[{lane:'a'}]})};
+  cases.push(plan,{...plan,domains:['viral-post','human-web-voice','selection']},
+    {...plan,observation:plan.observation+'\nActual result'}, {...plan,kind:'experience'},
+    {...plan,observation:'実行前固定JSON={malformed'}, {...plan,observation:'実行前固定JSON=null'},
+    {...plan,observation:'Hypothesis about a real problem'}, {...plan,domains:['viral-post']},
+    {...plan,observation:plan.observation.replace('"tasks":{','"tasks":null,"other":{')},
+    {...plan,observation:plan.observation.replace(/}$/,',"result":"completed"}')});
+  assert.equal(isKnowledgeMemory(plan),false);
+  assert.equal(isKnowledgeMemory({...plan,observation:plan.observation+'\nActual result'}),true);
   const insert=db.prepare('INSERT INTO docs(id,data_json) VALUES(?,?)');
   cases.forEach((v,i)=>insert.run(i,JSON.stringify(v)));
   const expected=cases.flatMap((x,i)=>isKnowledgeMemory(x)?[i]:[]);
   const selected=db.prepare('SELECT id FROM docs WHERE '+knowledgeMemorySql+' ORDER BY id').all().map(x=>x.id);
   assert.deepEqual(selected,expected);
   // A page of 20 receipts must not hide later relevant records or consume the transfer budget.
-  for(let i=14;i<114;i++)insert.run(i,JSON.stringify({...base,title:'SIWC provider receipt '+i.toString(16).padStart(12,'0')}));
-  insert.run(114,JSON.stringify({...base,title:'verified research finding'}));
-  assert.equal(db.prepare('SELECT id FROM docs WHERE id>=14 AND '+knowledgeMemorySql+' ORDER BY id LIMIT 1').get().id,114);
+  for(let i=100;i<200;i++)insert.run(i,JSON.stringify({...base,title:'SIWC provider receipt '+i.toString(16).padStart(12,'0')}));
+  insert.run(200,JSON.stringify({...base,title:'verified research finding'}));
+  assert.equal(db.prepare('SELECT id FROM docs WHERE id>=100 AND '+knowledgeMemorySql+' ORDER BY id LIMIT 1').get().id,200);
  }finally{db.close();}
 });
 
@@ -131,6 +141,10 @@ test('production Turso query path reads only eligible documents and keeps exact-
    const doc={kind:'experience',domains:['viral-content','submarine-execution'],status:'candidate',createdAt:date,title:i<=30?'finding '+i:'SIWC provider receipt '+i.toString(16).padStart(12,'0')};
    insert.run('agentMemories',id(i),JSON.stringify(doc),date,date);
   }
+  const plan={kind:'hypothesis',domains:['viral-post','human-web-voice','selection'],status:'candidate',createdAt:date,title:'Frozen plan',observation:'実行前固定JSON='+JSON.stringify({planKey:'p',model:'m',maxOutputTokens:1024,tasks:{a:'task'},sources:{},arms:[{lane:'a'}]})};
+  insert.run('agentMemories',id(131),JSON.stringify(plan),date,date);
+  assert.equal((await real.get({id:id(131)})).observation,plan.observation);
+  const auditPlan=await real.list({limit:1});assert.equal(auditPlan.items[0].id,id(131));
   returned=0;
   const a=await real.list({limit:20,preview:true},{matchTerms:['finding'],knowledgeOnly:true});
   assert.deepEqual(a.items.map(x=>x.id),Array.from({length:20},(_,i)=>id(30-i)));
@@ -138,7 +152,7 @@ test('production Turso query path reads only eligible documents and keeps exact-
   const b=await real.list({limit:20,preview:true,before:a.nextCursor},{matchTerms:['finding'],knowledgeOnly:true});
   assert.deepEqual(b.items.map(x=>x.id),Array.from({length:10},(_,i)=>id(10-i)));
   assert.equal(b.nextCursor,null);
-  const audit=await real.list({limit:1});assert.equal(audit.items[0].id,id(130));
+  const audit=await real.list({limit:1});assert.equal(audit.items[0].id,id(131));
   assert.equal((await real.get({id:id(130)})).title,'SIWC provider receipt '+(130).toString(16).padStart(12,'0'));
   assert.throws(()=>db.collection('other').knowledgeMemories(),/Invalid memory discovery collection/);
   // Archived Contexts cannot consume the 250-row current registry window.

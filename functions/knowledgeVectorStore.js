@@ -5,6 +5,7 @@ const {getDocumentDb}=require('./documentDb');
 const helper=require('./selfModelEmbedding');
 const cloud=require('./selfModelCloudEmbedding');
 const resolver=require('./knowledgeResolver');
+const {MEMORY_POLICY}=require('./memoryEligibility');
 const VERSION=1, SHARD=48, MEMORY_CAP=1000, ATTEMPT_CAP=350, PER_CONTEXT=100, MAX_ROWS=2500;
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
 const digest=s=>createHash('sha256').update(s,'utf8').digest('hex');
@@ -63,7 +64,7 @@ async function corpus(database=db()){
  const ce=catalogEntries(cat),as=eligible.slice(0,ATTEMPT_CAP);
  const rows=sortEntries([...ce,...memories,...as]);
  checked(rows.length>0&&rows.length<=MAX_ROWS&&new Set(rows.map(r=>r.key)).size===rows.length,'KNOWLEDGE_VECTOR_CAPACITY',409);
- return {rows,coverage:{catalog:cat.coverage,catalogIndexed:ce.length,memoryIndexed:memories.length,memoryScanned:scanned,memoryCap:MEMORY_CAP,memoryMore:more,memoryWindow:window,attemptIndexed:as.length,attemptScanned:histories.length,attemptCap:ATTEMPT_CAP,perContextCap:PER_CONTEXT,attemptMore:eligible.length>ATTEMPT_CAP||groups.some(g=>g.more),contextsWithAttempts:active.length,projection:'bounded-original-fields-v1',memoryPolicy:'exclude-operational-receipts-v1',complete:false,note:'Bounded metadata and original-field excerpts, not full-text corpus. New and changed records may require sync.'}};
+ return {rows,coverage:{catalog:cat.coverage,catalogIndexed:ce.length,memoryIndexed:memories.length,memoryScanned:scanned,memoryCap:MEMORY_CAP,memoryMore:more,memoryWindow:window,attemptIndexed:as.length,attemptScanned:histories.length,attemptCap:ATTEMPT_CAP,perContextCap:PER_CONTEXT,attemptMore:eligible.length>ATTEMPT_CAP||groups.some(g=>g.more),contextsWithAttempts:active.length,projection:'bounded-original-fields-v1',memoryPolicy:MEMORY_POLICY,complete:false,note:'Bounded metadata and original-field excerpts, not full-text corpus. New and changed records may require sync.'}};
 }
 function packed(s){
  checked(typeof s==='string'&&s.length===1024&&/^[A-Za-z0-9+/]+$/.test(s));
@@ -193,7 +194,7 @@ async function researchSnapshot(uid,database=db()){
  if(!modelOk(h))return {status:'missing'};
  // Old generations may still contain operational receipts. Do not feed them into
  // novelty comparisons before the filtered corpus has been rebuilt.
- if(h.coverage?.memoryPolicy!=='exclude-operational-receipts-v1')return {status:'stale'};
+ if(h.coverage?.memoryPolicy!==MEMORY_POLICY)return {status:'stale'};
  const docs=await Promise.all(Array.from({length:h.shards},(_,i)=>r.shard(h.generation,i).get()));
  const rows=[];let total=0;
  for(let i=0;i<docs.length;i++){

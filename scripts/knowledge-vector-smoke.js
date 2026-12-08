@@ -64,7 +64,7 @@ test('Dreaming: operational SIWC records are excluded from the semantic corpus, 
 test('Dreaming: historical novelty comparisons cannot consume an unfiltered vector generation',async()=>{
  const {db}=fake(),uid='owner',g='c'.repeat(32),h='d'.repeat(32);
  const rows=[k.memory({id:'evidence',title:'Observed result',observation:'counterexample'})];
- for(const [generation,coverage] of [[g,{}],[h,{memoryPolicy:'exclude-operational-receipts-v1'}]]){
+ for(const [generation,coverage] of [[g,{}],[h,{memoryPolicy:require('../functions/memoryEligibility').MEMORY_POLICY}]]){
    await k.prepare(uid,{generation},db,async()=>({rows,coverage}));
    await k.batch(uid,{generation,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:packed()}))},db);
    await k.finalize(uid,{generation,canaries:canaries()},db);
@@ -72,4 +72,13 @@ test('Dreaming: historical novelty comparisons cannot consume an unfiltered vect
    assert.equal(snap.status,generation===g?'stale':'ready');
    if(generation===h)assert.equal(snap.indexedCount,1);
  }
+});
+
+test('preflight-only plans are not semantic findings; mixed experiment evidence remains eligible',()=>{
+ const base={id:'p',kind:'hypothesis',title:'Experiment',domains:['viral-post','human-web-voice','selection'],status:'candidate'};
+ const observation='実行前固定JSON='+JSON.stringify({planKey:'p',model:'m',maxOutputTokens:1024,tasks:{a:'task'},sources:{},arms:[{lane:'a'}]});
+ assert.equal(k.memory({...base,observation}),null);
+ assert.ok(k.memory({...base,observation:observation+'\nObserved output: a concrete finding'}));
+ assert.ok(k.memory({...base,kind:'research',observation}));
+ assert.ok(k.memory({...base,observation:'An ordinary research hypothesis'}));
 });
