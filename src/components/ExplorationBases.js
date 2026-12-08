@@ -1258,7 +1258,7 @@ function DojoDependencyPanel() {
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
         <Box>
           <Typography sx={{ fontWeight: 800, fontSize: 15 }}>研究・共有Skill・Pack の依存関係</Typography>
-          <Typography sx={{ fontSize: 12, color: V.muted, mt: 0.5 }}>現在の実行版を取得。旧版ピンは履歴として分離して表示します。</Typography>
+          <Typography sx={{ fontSize: 12, color: V.muted, mt: 0.5 }}>正本Packの実行版を取得。未承認候補は実行対象外として表示します。</Typography>
           <Link href="https://github.com/nomuonji/my-portal/issues/167" target="_blank" rel="noopener noreferrer" sx={{ display: 'inline-block', mt: 0.75, fontSize: 13 }}>全修正の進捗チェックリスト（GitHub #167）</Link>
         </Box>
         <Button size="small" variant="outlined" onClick={load} disabled={busy} sx={{ alignSelf: 'flex-start' }}>
@@ -1272,7 +1272,7 @@ function DojoDependencyPanel() {
           <Box sx={{ mt: 2 }}>
             <Typography sx={{ fontSize: 12.5, color: V.muted, mb: 1 }}>
               {graph.summary?.activeDojos}件 / {graph.summary?.activePacks} Pack / {graph.summary?.availableSkills} Skill / {graph.summary?.activeSubmarines ?? 0}潜水艦。
-              Pack参照Skill {graph.summary?.uniqueSkillsInPacks}件、旧版の記録 {graph.summary?.historicalSkillPins}箇所。
+              実行可能Pack {graph.summary?.packsSelectable}件、Pack参照Skill {graph.summary?.uniqueSkillsInPacks}件。
             </Typography>
             <Stack gap={1.5}>
               {packs.map((pack) => {
@@ -1281,7 +1281,7 @@ function DojoDependencyPanel() {
                 return (
                   <Box key={pack.id} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
                     <Typography sx={{ fontSize: 13.5, fontWeight: 800, overflowWrap: 'anywhere' }}>
-                      {pack.id} · 実行版 v{pack.executableVersion}
+                      {pack.id} · {pack.executableVersion == null ? '実行不可' : '実行版 v' + pack.executableVersion}
                       {pack.registryVersion !== pack.executableVersion ? ' / 未承認候補 v' + pack.registryVersion : ''}
                     </Typography>
                     <Typography sx={{ fontSize: 12, color: V.muted, mb: 0.5 }}>
