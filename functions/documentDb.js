@@ -287,6 +287,11 @@ class Query {
   where(field, op, value) {
     return this.copy({ filters: this.filters.concat([{ field: field, op: op, value: value }]) });
   }
+  // Internal discovery only: direct audit/ID reads remain unchanged.
+  knowledgeMemories() {
+    if (this.collectionPath !== 'agentMemories') throw new Error('Invalid memory discovery collection');
+    return this.copy({ filters: this.filters.concat([{ op: 'knowledge-memories' }]) });
+  }
   orderBy(field, direction) {
     return this.copy({ orders: this.orders.concat([{
       field: field,
@@ -394,6 +399,11 @@ class TursoFirestore {
     const args = [query.collectionPath];
 
     query.filters.forEach((filter) => {
+      if (filter.op === 'knowledge-memories') {
+        if (query.collectionPath !== 'agentMemories') throw new Error('Invalid memory discovery collection');
+        where.push('(' + require('./memoryEligibility').knowledgeMemorySql + ')');
+        return;
+      }
       const field = this.fieldSql(filter.field);
       if (filter.op === '==') {
         where.push(field.sql + ' = ?');
