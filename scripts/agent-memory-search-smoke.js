@@ -57,3 +57,50 @@ test('one multi-term discovery scan finds distinct older mechanisms past noisy m
  assert.equal(deep.nextCursor,custom[249].id);
  assert.equal(reads,250);
 });
+
+test('knowledge discovery filters operational records before pagination; direct audit still sees all',async()=>{
+ const {isKnowledgeMemory}=require('../functions/memoryEligibility');
+ const custom=rows.slice(0,90).map((x,i)=>({...x,kind:'experience',status:'candidate',domains:['viral-content','submarine-execution'],title:i<60?'SIWC provider receipt '+i.toString(16).padStart(12,'0'):'finding '+i}));
+ reset(custom);
+ // Firestore-compatible fallback filters records without changing exact-ID/audit access.
+ const audit=await list({limit:20});
+ assert.equal(audit.items.length,20);
+ assert.ok(audit.items.every(x=>!isKnowledgeMemory(x)));
+ const result=await list({limit:50,preview:true},{matchTerms:['finding'],knowledgeOnly:true,scanBudget:100});
+ assert.deepEqual(result.items.map(x=>x.id),custom.slice(60).map(x=>x.id));
+ assert.ok(result.readCount<=100);
+});
+test('SQLite discovery predicate matches the JS eligibility contract, including legacy missing fields',()=>{
+ const {DatabaseSync}=require('node:sqlite');
+ const {isKnowledgeMemory,knowledgeMemorySql}=require('../functions/memoryEligibility');
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec('CREATE TABLE docs (id INTEGER PRIMARY KEY, data_json TEXT NOT NULL)');
+  const base={kind:'experience',domains:['viral-content','submarine-execution'],status:'candidate'};
+  const cases=[
+    {...base,title:'SIWC provider receipt abcdef012345'},
+    {...base,title:'siwc PROVIDER receipt ABCDEF012345'},
+    {...base,title:'SIWC provider receipt abcdef01234z'},
+    {...base,title:'SIWC provider receipt abcdef0123456'},
+    {...base,title:'SIWC local text experiment: gpt-6-luna'},
+    {...base,title:'SIWC local text experiment: '},
+    {...base,title:'SIWC local text experiment: a\nb'},
+    {...base,title:'SIWC provider receipt abcdef012345',kind:'research'},
+    {...base,title:'SIWC provider receipt abcdef012345',domains:['viral-content']},
+    {...base,title:'finding',status:'archived'},
+    {...base,title:'finding',status:'rejected'},
+    {...base,title:'finding'},
+    {title:'old record'},
+    {title:'SIWC provider receipt abcdef012345',kind:'experience',domains:null},
+  ];
+  const insert=db.prepare('INSERT INTO docs(id,data_json) VALUES(?,?)');
+  cases.forEach((v,i)=>insert.run(i,JSON.stringify(v)));
+  const expected=cases.flatMap((x,i)=>isKnowledgeMemory(x)?[i]:[]);
+  const selected=db.prepare('SELECT id FROM docs WHERE '+knowledgeMemorySql+' ORDER BY id').all().map(x=>x.id);
+  assert.deepEqual(selected,expected);
+  // A page of 20 receipts must not hide later relevant records or consume the transfer budget.
+  for(let i=14;i<114;i++)insert.run(i,JSON.stringify({...base,title:'SIWC provider receipt '+i.toString(16).padStart(12,'0')}));
+  insert.run(114,JSON.stringify({...base,title:'verified research finding'}));
+  assert.equal(db.prepare('SELECT id FROM docs WHERE id>=14 AND '+knowledgeMemorySql+' ORDER BY id LIMIT 1').get().id,114);
+ }finally{db.close();}
+});
