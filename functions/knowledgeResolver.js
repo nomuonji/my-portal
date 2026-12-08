@@ -183,7 +183,7 @@ const DECISION_PHASES=["ideation","production","evaluation","publication","revis
 // A domain mention alone (e.g. API status) does not imply creative production.
 const SOCIAL_DOMAIN_RE=/(?:ついオペ|ツイオペ|tweets\s*operator|threads|sns|x投稿|xの投稿|ツイート|バズ投稿)/i;
 const SOCIAL_CONTENT_RE=/(?:投稿|下書き|ネタ|文体|創作|補充|原稿)/i;
-const SOCIAL_TASK_RE=/(?:作[成る]|作って|書[くい]|制作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
+const SOCIAL_TASK_RE=/(?:作[成る]|作って|書[くい]|制作|独立創作|補充|改善|改稿|品質|レベル|面白|ネタ探し|企画|添削|審査)/i;
 const OPERATIONAL_RE=/(?:api|認証|同期|デプロイ|投稿時刻|スケジュール|接続|エラー|ビルド|ci\/cd|コード修正|削除|権限)/i;
 const socialCreation=t=>(SOCIAL_DOMAIN_RE.test(t)||/投稿.{0,8}(?:ネタ|下書き|文体)/.test(t))&&SOCIAL_CONTENT_RE.test(t)&&SOCIAL_TASK_RE.test(t)&&!OPERATIONAL_RE.test(t);
 // Outcome-language is often the only intent signal in a real request. Match a
@@ -214,6 +214,24 @@ function decisionReads(task,phase){
    /創作|作[成る]|作って|書[くい]|制作/.test(t)&&
    !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|下書き補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|市場|調査|ネタ探し/i.test(t);
  if(standalone)return [{when:"production",read:skillRead("social-post-creation"),why:"指定題材の独立創作。正式Pack実行・研究提出・審査・公開は別契約"}];
+ // A narrowly specified technical revision is not a request to re-ideate,
+ // research an audience, or run a whole creative Pack.
+ const videoEdit=/(?:動画|ショート|映像|shorts|mp4)/i.test(t)&&
+   /(?:字幕|テロップ|音声|音量|bgm|pts|タイミング|同期|フレーム)/i.test(t)&&
+   /(?:だけ|のみ|変更せず|本編固定|そのまま)/.test(t)&&
+   /(?:修正|直して|調整|差し替|差替|改修|再編集)/.test(t)&&
+   !/新規|企画|台本|脚本|発想|市場|公開|投稿|配信|広告|道場|pack|パック|承認|権限|審査|評価/i.test(t);
+ if(videoEdit&&(!phase||phase==="revision"))return [{when:"revision",read:{tool:"chat_skill_get",args:{id:"short-form-video-direction",includeRelations:false,referencePaths:["references/media-integrity-evidence.md"]}},why:"既存映像の限定技術修正。本編を変えず、画素・PTS・音声時刻・同期の既存反証を参照。企画と公開は別契約"}];
+ const skit=/3d\s*(?:寸劇|コント)/i.test(t)&&/(?:新規|発想|企画|台本|脚本|制作|作[成る]|作って)/.test(t)&&
+   !/公開|配信|投稿|広告|認証|権限|削除|接続|エラー|技術修正|技術作業/i.test(t);
+ if(skit&&(!phase||["ideation","production"].includes(phase))){
+   const when=phase||(/台本|脚本|制作|作[成る]|作って/.test(t)?"production":"ideation");
+   return [
+     {when,read:{tool:"skill_pack_get",args:{id:"video-production-intelligence",resolve:true,manifestOnly:true}},why:"現行承認動画Packと3Dコントの工程を解決。必須Skill・本人評価ゲート維持"},
+     {when,read:{tool:"chat_skill_get",args:{id:"short-form-video-direction",referencePaths:["references/three-dimensional-skits.md"]}},why:"3D寸劇専用の発想証跡・現実整合・本人選定・コメディ成立の契約を取得"},
+     {when,read:skillRead("creative-thinking"),why:"3D寸劇の現行承認発想ゲートを取得。旧版・一般的な本文審査で代用しない"}
+   ];
+ }
  const domains=outcomeDomains(t);
  const portfolio=portfolioTask(t);
  const alchemy=ALCHEMY_RE.test(t)&&OUTCOME_RE.test(t)&&!OPERATIONAL_RE.test(t);

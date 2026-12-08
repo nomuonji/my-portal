@@ -564,3 +564,16 @@ test('Dreaming: standalone authoring selects the author without loading market o
  assert.ok(decisionReads(standalone,'evaluation').some(x=>x.read.args.id==='social-post-quality-gate'));
  assert.ok(decisionReads('ツイオペの投稿レベルを上げて').some(x=>x.read.args.id==='viral-post-pack'));
 });
+
+test('Dreaming: limited video editing and new 3D comedy have distinct scoped reads',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const edit='既存の英語教材ショートの字幕と音声タイミングだけを修正する';
+ const v=decisionReads(edit,'revision');
+ assert.deepEqual(v.map(x=>x.read.args.id),['short-form-video-direction']);
+ assert.deepEqual(v[0].read.args.referencePaths,['references/media-integrity-evidence.md']);
+ const newSkit=decisionReads('新規3D寸劇のコントを発想し台本と動画制作へ進む','production');
+ assert.deepEqual(newSkit.map(x=>x.read.args.id),['video-production-intelligence','short-form-video-direction','creative-thinking']);
+ assert.deepEqual(newSkit[1].read.args.referencePaths,['references/three-dimensional-skits.md']);
+ for(const q of ['3Dコントの公開前審査','3D寸劇のレンダリングエラー','ショートの字幕の意味を教えて','動画を作って字幕も調整して','動画の字幕だけを修正して公開して'])assert.ok(!decisionReads(q).some(x=>x.read.args.referencePaths),q);
+ assert.deepEqual(decisionReads('この題材でX投稿を独立創作して').map(x=>x.read.args.id),['social-post-creation']);
+});
