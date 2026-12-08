@@ -40,7 +40,7 @@ function parse(body,count){
 async function rank(args,{read,fetcher=globalThis.fetch,configProvider,now=Date.now}={}){
  if(!validate(args))return fallback('INVALID_OR_UNSANITIZED_INPUT');
  // Reuse the existing query-embedding configuration and owner-confirmed Free guard.
- const config=(configProvider||(()=>require('./selfModelCloudEmbedding').config(read)))();
+ let config;try{config=(configProvider||(()=>require('./selfModelCloudEmbedding').config(read)))();}catch{return fallback('FREE_CONFIGURATION_REQUIRED');}
  if(!config||!config.account||!config.token)return fallback('FREE_CONFIGURATION_REQUIRED');
  const payload=JSON.stringify(requestBody(args));
  if(Buffer.byteLength(payload,'utf8')>12000)return fallback('INPUT_LIMIT');
