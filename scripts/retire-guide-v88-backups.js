@@ -30,7 +30,9 @@ async function retire(database,targets=TARGETS){
  // scan, deletes, or changes to content-addressed active experiment records.
  return database.runTransaction(async tx=>{
   const refs=targets.map(t=>database.collection('agentMemories').doc(t.id));
-  const snapshots=await Promise.all(refs.map(r=>tx.get(r)));
+  const snapshots=[];
+  // A remote libSQL transaction has a single request stream.
+  for(const ref of refs)snapshots.push(await tx.get(ref));
   const patches=snapshots.map((snap,i)=>validate(snap.exists?snap.data():null,targets[i]));
   let changed=0,removed=0;
   patches.forEach((patch,i)=>{if(!patch)return;tx.update(refs[i],patch);changed++;removed+=targets[i].chars-patch.observation.length;});
