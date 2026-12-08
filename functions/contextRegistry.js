@@ -89,6 +89,9 @@ async function list(input={}) {
  // Use one indexed array filter (Firestore allows one array-contains per query).
  // Apply the second filter locally to preserve intersection semantics.
  let query=database.collection(CONTEXTS);
+ // Exclude retired records before the registry cap and transport on Turso.
+ // Preserve historical rows without explicit status (serialize defaults them to active).
+ if(input.includeArchived!==true&&typeof query.currentContexts==='function')query=query.currentContexts();
  if(projectId)query=query.where('projectIds','array-contains',projectId);
  else if(domain)query=query.where('domains','array-contains',domain);
  const docs=await query.limit(250).get();

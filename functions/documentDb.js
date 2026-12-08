@@ -288,6 +288,10 @@ class Query {
     return this.copy({ filters: this.filters.concat([{ field: field, op: op, value: value }]) });
   }
   // Internal discovery only: direct audit/ID reads remain unchanged.
+  currentContexts() {
+    if (this.collectionPath !== 'contexts') throw new Error('Invalid context discovery collection');
+    return this.copy({ filters: this.filters.concat([{ op: 'current-contexts' }]) });
+  }
   knowledgeMemories() {
     if (this.collectionPath !== 'agentMemories') throw new Error('Invalid memory discovery collection');
     return this.copy({ filters: this.filters.concat([{ op: 'knowledge-memories' }]) });
@@ -399,6 +403,11 @@ class TursoFirestore {
     const args = [query.collectionPath];
 
     query.filters.forEach((filter) => {
+      if (filter.op === 'current-contexts') {
+        if (query.collectionPath !== 'contexts') throw new Error('Invalid context discovery collection');
+        where.push("COALESCE(json_extract(data_json,'$.status'),'active') <> 'archived'");
+        return;
+      }
       if (filter.op === 'knowledge-memories') {
         if (query.collectionPath !== 'agentMemories') throw new Error('Invalid memory discovery collection');
         where.push('(' + require('./memoryEligibility').knowledgeMemorySql + ')');
