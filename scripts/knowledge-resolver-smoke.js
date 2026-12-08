@@ -553,3 +553,14 @@ test('Dreaming: SIWC receipts and preregistration cannot crowd out learned evide
  assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(['actual','similar']));
  assert.equal(r.coverage.memory.readCount,4);
 });
+
+test('Dreaming: standalone authoring selects the author without loading market or judging stages',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const standalone='この題材で面白いX投稿を独立創作して';
+ assert.deepEqual(decisionReads(standalone).map(x=>[x.when,x.read.tool,x.read.args.id]),[['production','chat_skill_get','social-post-creation']]);
+ assert.deepEqual(decisionReads(standalone,'production').map(x=>x.read.args.id),['social-post-creation']);
+ assert.ok(decisionReads('この題材でX投稿を作って。投稿作成Packを使う').some(x=>x.read.args.id==='viral-post-pack'));
+ assert.ok(decisionReads('この題材でX投稿を独立創作して公開前に審査して').some(x=>x.read.args.id==='social-post-quality-gate'));
+ assert.ok(decisionReads(standalone,'evaluation').some(x=>x.read.args.id==='social-post-quality-gate'));
+ assert.ok(decisionReads('ツイオペの投稿レベルを上げて').some(x=>x.read.args.id==='viral-post-pack'));
+});
