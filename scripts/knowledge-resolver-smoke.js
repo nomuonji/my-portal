@@ -535,3 +535,21 @@ test('short shared project name exposes bounded existing Context candidates with
  const vague=await bootstrapTaskRouting([],'続行',undefined,resolve);
  assert.ok(!vague.taskRouting.contextCandidates);
 });
+
+test('Dreaming: SIWC receipts and preregistration cannot crowd out learned evidence or suppress deeper retrieval',async()=>{
+ const receipt={id:'receipt',kind:'experience',title:'SIWC provider receipt 0123456789ab',domains:['viral-content','submarine-execution'],status:'candidate',matchedTerms:['反証']};
+ const plan={...receipt,id:'plan',title:'SIWC local text experiment: gpt-6-luna'};
+ const actual={...receipt,id:'actual',title:'文体改善の反証と比較結果',preview:{observation:'反証から判明した工程干渉'}};
+ const similar={...receipt,id:'similar',kind:'research',title:'SIWC provider receipt 0123456789ab'};
+ let calls=0;
+ const resolve=createResolver(sources({memory:async(args,options)=>{
+   calls++;
+   if(!options.scanTerms)return {items:[receipt,plan],nextCursor:'recent',readCount:2};
+   assert.ok(options.scanTerms.includes('反証'));
+   return {items:[actual,similar],nextCursor:null,readCount:2};
+ }}));
+ const r=await resolve({query:'文体改善の反証',terms:['反証'],kinds:['memory']});
+ assert.equal(calls,2);
+ assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(['actual','similar']));
+ assert.equal(r.coverage.memory.readCount,4);
+});
