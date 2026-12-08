@@ -73,6 +73,8 @@ import * as contextRegistryToolsImport from "../../functions/contextRegistryTool
 import * as chatContextToolsImport from "../../functions/chatContextToolSchemas.js";
 import * as worldMapToolsImport from "../../functions/worldMapToolSchemas.js";
 import * as knowledgeResolverImport from "../../functions/knowledgeResolver.js";
+import * as cloudDecisionImport from "../../functions/cloudDecision.js";
+const cloudDecision:any=(cloudDecisionImport as any).default??cloudDecisionImport;
 import * as knowledgeVectorImport from "../../functions/knowledgeVectorStore.js";
 const knowledgeVector:any=(knowledgeVectorImport as any).default??knowledgeVectorImport;
 import * as contextToolsImport from "../../functions/contextStoreToolSchemas.js";
@@ -142,7 +144,7 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -1187,19 +1189,32 @@ async function handleRpc(message: any, auth: any) {
           return {jsonrpc:"2.0",id,result:{isError:true,content:[{type:"text",text:code}]}};
         }
       }
-      // Explicit, sanitized mechanism query only; retain the established lexical result unchanged.
-      if(name==="knowledge_resolve"&&message.params?.arguments?.semanticQuery!==undefined){
-        const args=message.params.arguments;
+      // No automatic projection of stored knowledge to Cloudflare. Only the caller's explicit sanitized payload.
+      if(name==="decision_rank"){
+        ensureFirebaseAdmin();
+        xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
+        await selfModel.mcpOwner(getAuth(),auth);
+        return {jsonrpc:"2.0",id,result:structured(await cloudDecision.rank(message.params?.arguments))};
+      }
+      // Existing lexical result and canonical pointers stay intact. Optional advisory data is a separate field.
+      if(name==="knowledge_resolve"&&(message.params?.arguments?.semanticQuery!==undefined||message.params?.arguments?.decisionRank!==undefined)){
+        const {decisionRank,...args}=message.params.arguments;
         ensureFirebaseAdmin();
         xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
         const uid=await selfModel.mcpOwner(getAuth(),auth);
         const lexical=await knowledgeResolver.resolve(args);
-        const kinds=(args.kinds||["skill","pack","context","problem","research","memory"]).filter((k:string)=>k!=="taste");
-        if(kinds.includes("problem")||kinds.includes("memory"))kinds.push("attempt");
-        let semantic;
-        try{semantic=kinds.length?await knowledgeVector.search(uid,{query:args.semanticQuery,kinds,limit:Math.min(args.limit??6,8)}):{mode:"not_requested",results:[]};}
-        catch{semantic={mode:"unavailable",reason:"INDEX_UNAVAILABLE",results:[]};}
-        return {jsonrpc:"2.0",id,result:structured({...lexical,semantic})};
+        const additions:any={};
+        if(args.semanticQuery!==undefined){
+          const kinds=(args.kinds||["skill","pack","context","problem","research","memory"]).filter((k:string)=>k!=="taste");
+          if(kinds.includes("problem")||kinds.includes("memory"))kinds.push("attempt");
+          try{additions.semantic=kinds.length?await knowledgeVector.search(uid,{query:args.semanticQuery,kinds,limit:Math.min(args.limit??6,8)}):{mode:"not_requested",results:[]};}
+          catch{additions.semantic={mode:"unavailable",reason:"INDEX_UNAVAILABLE",results:[]};}
+        }
+        if(decisionRank!==undefined){
+          try{additions.decision=await cloudDecision.rank(decisionRank);}
+          catch{additions.decision={mode:"unavailable",reason:"DECISION_UNAVAILABLE",advisoryOnly:true,results:[]};}
+        }
+        return {jsonrpc:"2.0",id,result:structured({...lexical,...additions})};
       }
       if (name === "x_research_posts_list" || name === "x_saved_posts_list") xResearch.requireSecureAccess(auth, env("AGENT_IDEAS_MCP_SIGNING_KEY"), accessKeyHash());
       return { jsonrpc: "2.0", id, result: await invokeTool(name, message.params?.arguments || {}) };
