@@ -53,3 +53,23 @@ test('signature exact action body and time binding',()=>{
  assert.equal(verifyProof(env,'knowledge-prepare','{ }',t,s,now),false);
  assert.equal(verifyProof(env,'knowledge-prepare','{}',t,s,now+120001),false);
 });
+
+test('Dreaming: operational SIWC records are excluded from the semantic corpus, not genuine findings',()=>{
+ const r={id:'receipt',kind:'experience',title:'SIWC provider receipt 0123456789ab',domains:['viral-content','submarine-execution'],status:'candidate',observation:'providerResponseId'};
+ assert.equal(k.memory(r),null);
+ assert.equal(k.memory({...r,title:'SIWC local text experiment: gpt-6-luna'}),null);
+ assert.ok(k.memory({...r,title:'SIWC result: actual counterexample'}));
+ assert.ok(k.memory({...r,kind:'research'}));
+});
+test('Dreaming: historical novelty comparisons cannot consume an unfiltered vector generation',async()=>{
+ const {db}=fake(),uid='owner',g='c'.repeat(32),h='d'.repeat(32);
+ const rows=[k.memory({id:'evidence',title:'Observed result',observation:'counterexample'})];
+ for(const [generation,coverage] of [[g,{}],[h,{memoryPolicy:'exclude-operational-receipts-v1'}]]){
+   await k.prepare(uid,{generation},db,async()=>({rows,coverage}));
+   await k.batch(uid,{generation,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:packed()}))},db);
+   await k.finalize(uid,{generation,canaries:canaries()},db);
+   const snap=await k.researchSnapshot(uid,db);
+   assert.equal(snap.status,generation===g?'stale':'ready');
+   if(generation===h)assert.equal(snap.indexedCount,1);
+ }
+});
