@@ -141,6 +141,21 @@ test('production Turso query path reads only eligible documents and keeps exact-
   const audit=await real.list({limit:1});assert.equal(audit.items[0].id,id(130));
   assert.equal((await real.get({id:id(130)})).title,'SIWC provider receipt '+(130).toString(16).padStart(12,'0'));
   assert.throws(()=>db.collection('other').knowledgeMemories(),/Invalid memory discovery collection/);
+  // Archived Contexts cannot consume the 250-row current registry window.
+  insert.run('portalContextAtlas','contextLegacyImport-v1',JSON.stringify({completed:true}),date,date);
+  for(let i=0;i<260;i++)insert.run('contexts','a'+String(i).padStart(3,'0'),JSON.stringify({title:'retired '+i,status:'archived',domains:['old']}),date,date);
+  insert.run('contexts','z-current',JSON.stringify({title:'current',status:'active',domains:['test']}),date,date);
+  insert.run('contexts','z-legacy',JSON.stringify({title:'legacy missing status',domains:['test']}),date,date);
+  const contexts=require('../functions/contextRegistry');
+  returned=0;
+  const current=await contexts.list({});
+  assert.deepEqual(current.items.map(x=>x.id),['z-current','z-legacy']);assert.equal(returned,2);
+  const scoped=await contexts.list({domain:'test'});assert.equal(scoped.count,2);
+  const auditContexts=await contexts.list({includeArchived:true});assert.ok(auditContexts.items.some(x=>x.status==='archived'));
+  assert.throws(()=>db.collection('other').currentContexts(),/Invalid context discovery collection/);
+  // Index construction uses the same pre-limit filter; ordinary audit remains separate.
+  const window=await require('../functions/knowledgeVectorStore').memoryWindow(db);
+  assert.equal(window.window,'eligible-before-cap');assert.equal(window.scanned,30);assert.equal(window.memories.length,30);assert.equal(window.more,false);
  }finally{
   Module._load=loader;require.cache[memoryPath]=memoryModule;
   for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
