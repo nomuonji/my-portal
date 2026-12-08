@@ -58,7 +58,7 @@ test('one multi-term discovery scan finds distinct older mechanisms past noisy m
  assert.equal(reads,250);
 });
 
-test('knowledge discovery filters operational records before pagination; direct audit still sees all',async()=>{
+test('Firestore-compatible discovery excludes receipts, preserves bounded continuation and audit access',async()=>{
  const {isKnowledgeMemory}=require('../functions/memoryEligibility');
  const custom=rows.slice(0,90).map((x,i)=>({...x,kind:'experience',status:'candidate',domains:['viral-content','submarine-execution'],title:i<60?'SIWC provider receipt '+i.toString(16).padStart(12,'0'):'finding '+i}));
  reset(custom);
@@ -66,9 +66,13 @@ test('knowledge discovery filters operational records before pagination; direct 
  const audit=await list({limit:20});
  assert.equal(audit.items.length,20);
  assert.ok(audit.items.every(x=>!isKnowledgeMemory(x)));
- const result=await list({limit:50,preview:true},{matchTerms:['finding'],knowledgeOnly:true,scanBudget:100});
+ // The non-Turso compatibility path has a fixed recent-page budget. Its
+ // explicit older-evidence scan must continue without skipping eligible rows.
+ const recent=await list({limit:50,preview:true},{matchTerms:['finding'],knowledgeOnly:true});
+ assert.equal(recent.count,0);assert.equal(recent.readCount,50);assert.equal(recent.nextCursor,custom[49].id);
+ const result=await list({limit:50,preview:true,before:recent.nextCursor},{matchTerms:['finding'],scanTerms:['finding'],knowledgeOnly:true,scanBudget:100});
  assert.deepEqual(result.items.map(x=>x.id),custom.slice(60).map(x=>x.id));
- assert.ok(result.readCount<=100);
+ assert.equal(result.readCount,40);assert.equal(result.nextCursor,null);
 });
 test('SQLite discovery predicate matches the JS eligibility contract, including legacy missing fields',()=>{
  const {DatabaseSync}=require('node:sqlite');
