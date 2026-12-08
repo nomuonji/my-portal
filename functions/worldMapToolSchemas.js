@@ -1,4 +1,5 @@
 const { EDITS_SCHEMA } = require('./textEdits');
+const {rankSchema}=require('./cloudDecision');
 const ROUTE = {
   type: 'object',
   additionalProperties: false,
@@ -28,6 +29,7 @@ const TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
       memoryPages: { type: 'integer', minimum: 0, maximum: 4, default: 1, description: 'Recent pages of 50; 0 skips lexical memory. Unmatched explicit terms are searched together in at most 200 extra records. Coverage reports the range and document reads.' },
       semanticQuery: { type: 'string', minLength: 1, maxLength: 500, description: 'Optional non-sensitive generic mechanism phrase sent to existing free query embedding provider. Never include private original text, personal facts, credentials, or secrets. Returns independent semantic candidates, not authority.' },
+      decisionRank: {...rankSchema,description:'Optional explicit sanitized candidate comparison. Separate advisory scores only; never overrides lexical results, semantic results, mandatory canonical reads or conditions.'},
     }, required: ['query'] },
     annotations: { readOnlyHint: true },
   },
