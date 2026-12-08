@@ -57,3 +57,93 @@ test('one multi-term discovery scan finds distinct older mechanisms past noisy m
  assert.equal(deep.nextCursor,custom[249].id);
  assert.equal(reads,250);
 });
+
+test('Firestore-compatible discovery excludes receipts, preserves bounded continuation and audit access',async()=>{
+ const {isKnowledgeMemory}=require('../functions/memoryEligibility');
+ const custom=rows.slice(0,90).map((x,i)=>({...x,kind:'experience',status:'candidate',domains:['viral-content','submarine-execution'],title:i<60?'SIWC provider receipt '+i.toString(16).padStart(12,'0'):'finding '+i}));
+ reset(custom);
+ // Firestore-compatible fallback filters records without changing exact-ID/audit access.
+ const audit=await list({limit:20});
+ assert.equal(audit.items.length,20);
+ assert.ok(audit.items.every(x=>!isKnowledgeMemory(x)));
+ // The non-Turso compatibility path has a fixed recent-page budget. Its
+ // explicit older-evidence scan must continue without skipping eligible rows.
+ const recent=await list({limit:50,preview:true},{matchTerms:['finding'],knowledgeOnly:true});
+ assert.equal(recent.count,0);assert.equal(recent.readCount,50);assert.equal(recent.nextCursor,custom[49].id);
+ const result=await list({limit:50,preview:true,before:recent.nextCursor},{matchTerms:['finding'],scanTerms:['finding'],knowledgeOnly:true,scanBudget:100});
+ assert.deepEqual(result.items.map(x=>x.id),custom.slice(60).map(x=>x.id));
+ assert.equal(result.readCount,40);assert.equal(result.nextCursor,null);
+});
+test('SQLite discovery predicate matches the JS eligibility contract, including legacy missing fields',()=>{
+ const {DatabaseSync}=require('node:sqlite');
+ const {isKnowledgeMemory,knowledgeMemorySql}=require('../functions/memoryEligibility');
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec('CREATE TABLE docs (id INTEGER PRIMARY KEY, data_json TEXT NOT NULL)');
+  const base={kind:'experience',domains:['viral-content','submarine-execution'],status:'candidate'};
+  const cases=[
+    {...base,title:'SIWC provider receipt abcdef012345'},
+    {...base,title:'siwc PROVIDER receipt ABCDEF012345'},
+    {...base,title:'SIWC provider receipt abcdef01234z'},
+    {...base,title:'SIWC provider receipt abcdef0123456'},
+    {...base,title:'SIWC local text experiment: gpt-6-luna'},
+    {...base,title:'SIWC local text experiment: '},
+    {...base,title:'SIWC local text experiment: a\nb'},
+    {...base,title:'SIWC provider receipt abcdef012345',kind:'research'},
+    {...base,title:'SIWC provider receipt abcdef012345',domains:['viral-content']},
+    {...base,title:'finding',status:'archived'},
+    {...base,title:'finding',status:'rejected'},
+    {...base,title:'finding'},
+    {title:'old record'},
+    {title:'SIWC provider receipt abcdef012345',kind:'experience',domains:null},
+  ];
+  const insert=db.prepare('INSERT INTO docs(id,data_json) VALUES(?,?)');
+  cases.forEach((v,i)=>insert.run(i,JSON.stringify(v)));
+  const expected=cases.flatMap((x,i)=>isKnowledgeMemory(x)?[i]:[]);
+  const selected=db.prepare('SELECT id FROM docs WHERE '+knowledgeMemorySql+' ORDER BY id').all().map(x=>x.id);
+  assert.deepEqual(selected,expected);
+  // A page of 20 receipts must not hide later relevant records or consume the transfer budget.
+  for(let i=14;i<114;i++)insert.run(i,JSON.stringify({...base,title:'SIWC provider receipt '+i.toString(16).padStart(12,'0')}));
+  insert.run(114,JSON.stringify({...base,title:'verified research finding'}));
+  assert.equal(db.prepare('SELECT id FROM docs WHERE id>=14 AND '+knowledgeMemorySql+' ORDER BY id LIMIT 1').get().id,114);
+ }finally{db.close();}
+});
+
+test('production Turso query path reads only eligible documents and keeps exact-ID and audit access',async()=>{
+ const {DatabaseSync}=require('node:sqlite');
+ const sqlite=new DatabaseSync(':memory:');
+ const prior=Object.fromEntries(['PORTAL_DB_BACKEND','TURSO_DATABASE_URL','TURSO_AUTH_TOKEN'].map(k=>[k,process.env[k]]));
+ process.env.PORTAL_DB_BACKEND='turso';process.env.TURSO_DATABASE_URL='libsql://test.invalid';process.env.TURSO_AUTH_TOKEN='test-only';
+ let returned=0;
+ const connection={batch:async statements=>{for(const s of statements)sqlite.exec(s);},all:async(sql,...args)=>{const out=sqlite.prepare(sql).all(...args);returned+=out.length;return out;},get:async(sql,...args)=>sqlite.prepare(sql).get(...args)};
+ const loader=Module._load, memoryPath=require.resolve('../functions/agentMemoryStore'), memoryModule=require.cache[memoryPath];
+ try{
+  Module._load=function(name,parent,isMain){if(name==='@tursodatabase/serverless')return {connect:()=>connection};return loader.call(this,name,parent,isMain);};
+  delete require.cache[memoryPath];
+  const real=require('../functions/agentMemoryStore');
+  const {getDocumentDb}=require('../functions/documentDb');
+  const db=getDocumentDb('(default)');
+  await db.collection('agentMemories').limit(1).get();
+  const insert=sqlite.prepare('INSERT INTO portal_documents(collection_path,document_id,data_json,created_at,updated_at) VALUES(?,?,?,?,?)');
+  const date='2026-12-01T00:00:00Z';
+  const id=i=>i.toString(16).padStart(64,'0');
+  for(let i=1;i<=130;i++){
+   const doc={kind:'experience',domains:['viral-content','submarine-execution'],status:'candidate',createdAt:date,title:i<=30?'finding '+i:'SIWC provider receipt '+i.toString(16).padStart(12,'0')};
+   insert.run('agentMemories',id(i),JSON.stringify(doc),date,date);
+  }
+  returned=0;
+  const a=await real.list({limit:20,preview:true},{matchTerms:['finding'],knowledgeOnly:true});
+  assert.deepEqual(a.items.map(x=>x.id),Array.from({length:20},(_,i)=>id(30-i)));
+  assert.equal(a.readCount,20);assert.equal(returned,20);
+  const b=await real.list({limit:20,preview:true,before:a.nextCursor},{matchTerms:['finding'],knowledgeOnly:true});
+  assert.deepEqual(b.items.map(x=>x.id),Array.from({length:10},(_,i)=>id(10-i)));
+  assert.equal(b.nextCursor,null);
+  const audit=await real.list({limit:1});assert.equal(audit.items[0].id,id(130));
+  assert.equal((await real.get({id:id(130)})).title,'SIWC provider receipt '+(130).toString(16).padStart(12,'0'));
+  assert.throws(()=>db.collection('other').knowledgeMemories(),/Invalid memory discovery collection/);
+ }finally{
+  Module._load=loader;require.cache[memoryPath]=memoryModule;
+  for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
+  sqlite.close();
+ }
+});

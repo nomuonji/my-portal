@@ -27,13 +27,7 @@ function searchTerms(input){
  return [...new Set([...explicit,q,...compounds.slice(0,6),...words])].slice(0,20);
 }
 
-// Operational provenance and preregistration are audit evidence, not learned knowledge.
-// Keep exact-ID and explicit Agent Memory access intact; never promote these into normal discovery.
-function isKnowledgeMemory(x){
- if(!x||['archived','rejected'].includes(x.status))return false;
- const operational=x.kind==='experience'&&Array.isArray(x.domains)&&x.domains.includes('submarine-execution')&&x.domains.includes('viral-content');
- return !(operational&&(/^SIWC provider receipt [a-f0-9]{12}$/i.test(x.title||'')||/^SIWC local text experiment: [^\r\n]+$/.test(x.title||'')));
-}
+const {isKnowledgeMemory}=require('./memoryEligibility');
 function project(data){
  const out=[];
  const add=(kind,x,body,read,extra={})=>{if(!x?.id||!x?.title)return;out.push({kind,id:x.id,title:x.title,summary:String(x.summary||"").slice(0,240),revision:x.revision??x.currentVersionNumber??null,status:x.status??null,read,...extra,searchText:[body].flat(Infinity).filter(Boolean).join(" ")})};
@@ -117,7 +111,7 @@ function createResolver(sources){
     const explicit=(input.terms||[]).map(normalized);
     try{
       for(let i=0;i<pages;i++){
-        const r=await sources.memory({limit:50,preview:true,...(before?{before}:{})},{matchTerms:terms});
+        const r=await sources.memory({limit:50,preview:true,...(before?{before}:{})},{matchTerms:terms,knowledgeOnly:true});
         if(!Array.isArray(r.items))throw Error("invalid source response");
         items.push(...r.items);readCount+=r.readCount??r.items.length;
         if(!r.nextCursor){before=null;break;}
@@ -130,7 +124,7 @@ function createResolver(sources){
       let fallback=null;
       if(before&&missing.length){
         try{
-          const r=await sources.memory({limit:50,preview:true,before},{matchTerms:terms,scanTerms:missing,scanBudget:200});
+          const r=await sources.memory({limit:50,preview:true,before},{matchTerms:terms,scanTerms:missing,scanBudget:200,knowledgeOnly:true});
           if(!Array.isArray(r.items))throw Error("invalid source response");
           items.push(...r.items);readCount+=r.readCount??r.items.length;
           fallback={terms:missing,status:r.nextCursor?"bounded":"exhausted",count:r.items.length,nextCursor:r.nextCursor??null,readCount:r.readCount??null,cursorReads:r.cursorReads??null};
