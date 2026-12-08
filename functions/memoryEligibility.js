@@ -4,7 +4,7 @@
 const receiptPrefix='SIWC provider receipt ';
 const planPrefix='SIWC local text experiment: ';
 const frozenPrefix='実行前固定JSON=';
-const MEMORY_POLICY='exclude-operational-receipts-and-frozen-plans-v2';
+const MEMORY_POLICY='exclude-operational-receipts-frozen-plans-and-guide-backups-v3';
 // Strict shape of the historical preflight-only hypothesis records. Mixed
 // observations and genuine hypotheses (including malformed data) stay visible.
 function isFrozenExperimentPlan(x){
@@ -24,6 +24,9 @@ function isKnowledgeMemory(x){
  if(!x||['archived','rejected'].includes(x.status))return false;
  const operational=x.kind==='experience'&&Array.isArray(x.domains)&&x.domains.includes('submarine-execution')&&x.domains.includes('viral-content');
  const title=typeof x.title==='string'?x.title:'';
+ // Restore-only v88 originals are not current instructions, even during archive cutover.
+ if(x.kind==='experience'&&Array.isArray(x.domains)&&x.domains.includes('guide-rollback')&&
+   ['Agent Guide v88 原文バックアップ 1/2（再構成前）','Agent Guide v88 原文バックアップ 2/2（再構成前）'].includes(title))return false;
  if(isFrozenExperimentPlan(x))return false;
  return !(operational&&(/^SIWC provider receipt [a-f0-9]{12}$/i.test(title)||/^SIWC local text experiment: [^\r\n]+$/.test(title)));
 }
@@ -54,5 +57,10 @@ const knowledgeMemorySql=`COALESCE(json_extract(data_json,'$.status'),'') NOT IN
  AND EXISTS (SELECT 1 FROM json_each(data_json,'$.domains') WHERE value='viral-content')
  AND ((length(${title})=${receiptPrefix.length+12} AND lower(substr(${title},1,${receiptPrefix.length}))='${receiptPrefix.toLowerCase()}' AND lower(substr(${title},${receiptPrefix.length+1})) NOT GLOB '*[^0-9a-f]*')
  OR (substr(${title},1,${planPrefix.length})='${planPrefix}' AND length(${title})>${planPrefix.length} AND instr(${title},char(10))=0 AND instr(${title},char(13))=0))
-) AND NOT (${frozenSql})`;
+) AND NOT (${frozenSql}) AND NOT (
+ COALESCE(json_extract(data_json,'$.kind'),'')='experience'
+ AND COALESCE(json_type(data_json,'$.domains'),'')='array'
+ AND EXISTS (SELECT 1 FROM json_each(data_json,'$.domains') WHERE value='guide-rollback')
+ AND ${title} IN ('Agent Guide v88 原文バックアップ 1/2（再構成前）','Agent Guide v88 原文バックアップ 2/2（再構成前）')
+)`;
 module.exports={isKnowledgeMemory,isFrozenExperimentPlan,knowledgeMemorySql,MEMORY_POLICY};
