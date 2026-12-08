@@ -107,6 +107,10 @@ test('SQLite discovery predicate matches the JS eligibility contract, including 
     {...plan,observation:plan.observation.replace(/}$/,',"result":"completed"}')});
   assert.equal(isKnowledgeMemory(plan),false);
   assert.equal(isKnowledgeMemory({...plan,observation:plan.observation+'\nActual result'}),true);
+  const guide={kind:'experience',status:'candidate',domains:['guide-rollback'],title:'Agent Guide v88 原文バックアップ 1/2（再構成前）'};
+  cases.push(guide,{...guide,title:'Agent Guide v88 原文バックアップ 2/2（再構成前）'},{...guide,domains:['self-improvement']},{...guide,title:'Guide rollback research finding'});
+  assert.equal(isKnowledgeMemory(guide),false);
+  assert.equal(isKnowledgeMemory({...guide,title:'Guide rollback research finding'}),true);
   const insert=db.prepare('INSERT INTO docs(id,data_json) VALUES(?,?)');
   cases.forEach((v,i)=>insert.run(i,JSON.stringify(v)));
   const expected=cases.flatMap((x,i)=>isKnowledgeMemory(x)?[i]:[]);
