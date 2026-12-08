@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/knowledge-vector-sync.yml'
       - 'functions/knowledgeVectorStore.js'
+      - 'functions/memoryEligibility.js'
+      - 'functions/documentDb.js'
       - 'functions/knowledgeVectorRelease.js'
       - 'scripts/sync-knowledge-vectors.js'
       - 'scripts/knowledge_vector_embed.py'
@@ -13,6 +15,8 @@ on:
     paths:
       - '.github/workflows/knowledge-vector-sync.yml'
       - 'functions/knowledgeVectorStore.js'
+      - 'functions/memoryEligibility.js'
+      - 'functions/documentDb.js'
       - 'functions/knowledgeVectorRelease.js'
       - 'scripts/knowledge-vector-smoke.js'
       - 'scripts/knowledge_vector_embed.py'
