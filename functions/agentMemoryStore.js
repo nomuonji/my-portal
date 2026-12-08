@@ -55,7 +55,10 @@ async function list(input={},discovery={}){
   const collection=d.collection('agentMemories');
   const domain=input.domain?required(input.domain,80,'domain'):'';
   const search=String(input.query||'').toLowerCase().trim();
-  const base=collection.orderBy('createdAt','desc').orderBy(FieldPath.documentId(),'desc');
+  const knowledgeOnly=discovery.knowledgeOnly===true;
+  const isKnowledgeMemory=require('./memoryEligibility').isKnowledgeMemory;
+  const source=knowledgeOnly&&typeof collection.knowledgeMemories==='function'?collection.knowledgeMemories():collection;
+  const base=source.orderBy('createdAt','desc').orderBy(FieldPath.documentId(),'desc');
   let cursor=null;
   if(input.before){
     if(!idValid(input.before))throw fail('Invalid cursor');
@@ -81,6 +84,7 @@ async function list(input={},discovery={}){
     for(const doc of snap.docs){
       cursor=doc;scanned++;consumed++;
       const v=serialize(doc);
+      if(knowledgeOnly&&!isKnowledgeMemory(v))continue;
       const full=[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ');
       const hay=normalize(full);
       if((!domain||v.domains.includes(domain))&&(!search||hay.includes(normalize(search)))&&(!scanTerms.length||(!['archived','rejected'].includes(v.status)&&scanTerms.some(t=>hay.includes(normalize(t)))))){
