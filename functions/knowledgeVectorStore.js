@@ -42,10 +42,16 @@ async function catalog(){
  return {skills:skills.items,packs:packs.items,contexts:contexts.items.filter(safeContext),research:research.items,coverage:{skills:skills.items.length,packs:packs.items.length,contexts:contexts.items.length,research:research.items.length,possiblyTruncated:skills.items.length>=250||packs.items.length>=100||contexts.items.length>=250||research.items.length>=200}};
 }
 function sortEntries(rows){return rows.sort((a,b)=>a.key.localeCompare(b.key));}
+async function memoryWindow(database){
+ const collection=database.collection('agentMemories');
+ const filtered=typeof collection.knowledgeMemories==='function';
+ const source=filtered?collection.knowledgeMemories():collection;
+ const ms=await source.orderBy('createdAt','desc').limit(MEMORY_CAP+1).get();
+ return {memories:ms.docs.slice(0,MEMORY_CAP).map(d=>memory({id:d.id,...d.data()})).filter(Boolean),scanned:Math.min(ms.docs.length,MEMORY_CAP),more:ms.docs.length>MEMORY_CAP,window:filtered?'eligible-before-cap':'raw-bounded-fallback'};
+}
 async function corpus(database=db()){
  const cat=await catalog();
- const ms=await database.collection('agentMemories').orderBy('createdAt','desc').limit(MEMORY_CAP+1).get();
- const memories=ms.docs.slice(0,MEMORY_CAP).map(d=>memory({id:d.id,...d.data()})).filter(Boolean);
+ const {memories,scanned,more,window}=await memoryWindow(database);
  const active=cat.contexts.filter(c=>c.improvement?.mode==='active');
  // Read bounded history only during the Actions build, not at query time.
  const groups=await Promise.all(active.map(async c=>{
@@ -57,7 +63,7 @@ async function corpus(database=db()){
  const ce=catalogEntries(cat),as=eligible.slice(0,ATTEMPT_CAP);
  const rows=sortEntries([...ce,...memories,...as]);
  checked(rows.length>0&&rows.length<=MAX_ROWS&&new Set(rows.map(r=>r.key)).size===rows.length,'KNOWLEDGE_VECTOR_CAPACITY',409);
- return {rows,coverage:{catalog:cat.coverage,catalogIndexed:ce.length,memoryIndexed:memories.length,memoryScanned:Math.min(ms.docs.length,MEMORY_CAP),memoryCap:MEMORY_CAP,memoryMore:ms.docs.length>MEMORY_CAP,attemptIndexed:as.length,attemptScanned:histories.length,attemptCap:ATTEMPT_CAP,perContextCap:PER_CONTEXT,attemptMore:eligible.length>ATTEMPT_CAP||groups.some(g=>g.more),contextsWithAttempts:active.length,projection:'bounded-original-fields-v1',memoryPolicy:'exclude-operational-receipts-v1',complete:false,note:'Bounded metadata and original-field excerpts, not full-text corpus. New and changed records may require sync.'}};
+ return {rows,coverage:{catalog:cat.coverage,catalogIndexed:ce.length,memoryIndexed:memories.length,memoryScanned:scanned,memoryCap:MEMORY_CAP,memoryMore:more,memoryWindow:window,attemptIndexed:as.length,attemptScanned:histories.length,attemptCap:ATTEMPT_CAP,perContextCap:PER_CONTEXT,attemptMore:eligible.length>ATTEMPT_CAP||groups.some(g=>g.more),contextsWithAttempts:active.length,projection:'bounded-original-fields-v1',memoryPolicy:'exclude-operational-receipts-v1',complete:false,note:'Bounded metadata and original-field excerpts, not full-text corpus. New and changed records may require sync.'}};
 }
 function packed(s){
  checked(typeof s==='string'&&s.length===1024&&/^[A-Za-z0-9+/]+$/.test(s));
@@ -201,4 +207,4 @@ async function researchSnapshot(uid,database=db()){
  if(total!==h.count)return {status:'incomplete'};
  return {status:'ready',rows,canaries:h.canaries,builtAt:h.builtAt,indexedCount:rows.length,coverage:h.coverage};
 }
-module.exports={VERSION,SHARD,entry,memory,attempt,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer,researchSnapshot};
+module.exports={VERSION,SHARD,entry,memory,memoryWindow,attempt,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer,researchSnapshot};
