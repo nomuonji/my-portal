@@ -8,7 +8,7 @@ const SELF_DEVELOPMENT_IDS=["W1Ezf9gmcFe7nwYePmd0","autonomous-capability-develo
 // Explicit, unscoped manual execution commands, not mentions or status queries.
 function selfDevelopmentTask(task){
  const q=normalized(task).replace(/[。！!]+$/u,"").trim();
- return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:続き(?:を)?|続行|再開|して|する|やって|進めて|実行して|お願いします)(?:\s*(?:して|やって|進めて|お願いします))?)?$/u.test(q);
+ return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善|創発探索|創発)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:続き(?:を)?|続行|再開|して|する|やって|進めて|実行して|お願いします)(?:\s*(?:して|やって|進めて|お願いします))?)?$/u.test(q);
 }
 
 // Generic query scaffolding is not evidence of a mechanism match.
@@ -218,9 +218,10 @@ function decisionReads(task,phase){
  if(selfDevelopmentTask(t)){
   const when=phase||"revision";
   return [
-   {when,read:{tool:"chat_skill_get",args:{id:"autonomous-capability-development"}},why:"手動自己研鑽・Dreamingの現行実行版。知識代謝・未精査領域・創発・実務検証を同じ長期目的として扱う"},
+   {when,read:{tool:"chat_skill_get",args:{id:"autonomous-capability-development"}},why:"現行実行版。Dreamingは全体整理、創発探索は別の手動モードとして実行"},
    {when,read:{tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},why:"本人の上位目的と優先順位・権限を復元"},
-   {when,read:{tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},why:"親目的・現在地カード・精査範囲・横断仮説を復元。単発の小実験やカーソル保存は親終了ではない。可能な次操作を選択して実行"}
+   {when,read:{tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},why:"親目的・現在地カード・精査範囲・横断仮説を復元。単発の小実験やカーソル保存は親終了ではない。可能な次操作を選択して実行"},
+   ...(/^(?:my\s*portal(?:の|で)?\s*)?dreaming/u.test(t)?[{when,read:{tool:"context_get",args:{id:"global-purpose-hierarchy",includeHistory:false}},why:"Dreamingの全体整理に必要な本人の目的階層と担当正本の配置を復元"}]:[])
   ];
  }
 
