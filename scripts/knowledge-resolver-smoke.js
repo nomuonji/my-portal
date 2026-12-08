@@ -582,16 +582,17 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
  const {decisionReads,selfDevelopmentTask}=require('../functions/knowledgeResolver');
  const {bootstrapTaskRouting}=require('../functions/worldMap');
  const ids=['autonomous-capability-development','agent-agenda','W1Ezf9gmcFe7nwYePmd0'];
- const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽'];
+ const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽','創発探索','創発探索 続き','創発 続き','My Portalの創発探索を再開'];
  for(const task of positive){
   assert.equal(selfDevelopmentTask(task),true,task);
-  assert.deepEqual(decisionReads(task).map(x=>x.read.args.id),ids,task);
+  const expected=/dreaming/i.test(task.normalize('NFKC'))?[...ids,'global-purpose-hierarchy']:ids;
+  assert.deepEqual(decisionReads(task).map(x=>x.read.args.id),expected,task);
   const result=await bootstrapTaskRouting([],task,undefined,async()=>{throw Error('must not scan unrelated registry')});
-  assert.deepEqual(result.taskRouting.decisionReads.map(x=>x.read.args.id),ids,task);
+  assert.deepEqual(result.taskRouting.decisionReads.map(x=>x.read.args.id),expected,task);
   assert.equal(result.taskRouting.contextLookup,undefined,task);
   assert.deepEqual(result.taskRouting.decisionReads[2].read,{tool:'context_get',args:{id:ids[2],includeHistory:false}});
  }
- for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査']){
+ for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査','創発探索とは？','創発探索の進捗','創発を中断','創発についての調査']){
   assert.equal(selfDevelopmentTask(task),false,task);
   assert.ok(!decisionReads(task).some(x=>ids.includes(x.read.args.id)),task);
  }
@@ -599,7 +600,7 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
  const resolve=createResolver(sources({contexts:async()=>({items:[unrelated,ctx(ids[1],'Agent Agenda'),ctx(ids[2],'Agent自己研鑽')]}),skills:async()=>({items:[skill(ids[0],'自律自己研鑽'),skill('unrelated','別のDreaming 続き')]})}));
  for(const query of positive){
   const r=await resolve({query,kinds:['context','skill'],memoryPages:0,limit:6});
-  assert.deepEqual(r.decisionReads.map(x=>x.read.args.id),ids,query);
+  assert.deepEqual(r.decisionReads.map(x=>x.read.args.id),/dreaming/i.test(query.normalize('NFKC'))?[...ids,'global-purpose-hierarchy']:ids,query);
   assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(ids),query);
  }
 });
