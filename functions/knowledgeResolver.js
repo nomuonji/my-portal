@@ -213,6 +213,13 @@ function decisionReads(task,phase){
  const t=normalized(task);
  const technical=/エントロピー|実装基盤|システム修復|技術修正|技術作業|technical fix|ci\/cd|ビルド失敗/i.test(t);
  const social=socialCreation(t);
+ // Standalone authoring is explicitly distinct from the formally approved Pack.
+ // Do not import market planning or evaluation into the author's input.
+ const standalone=social&&(!phase||phase==="production")&&
+   /独立創作|独立投稿作成|独立した投稿(?:を)?(?:作|書)|(?:この|指定(?:された)?)題材(?:で|から)/.test(t)&&
+   /創作|作[成る]|作って|書[くい]|制作/.test(t)&&
+   !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|下書き補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|市場|調査|ネタ探し/i.test(t);
+ if(standalone)return [{when:"production",read:skillRead("social-post-creation"),why:"指定題材の独立創作。正式Pack実行・研究提出・審査・公開は別契約"}];
  const domains=outcomeDomains(t);
  const portfolio=portfolioTask(t);
  const alchemy=ALCHEMY_RE.test(t)&&OUTCOME_RE.test(t)&&!OPERATIONAL_RE.test(t);
