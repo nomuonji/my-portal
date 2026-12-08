@@ -1,0 +1,53 @@
+name: Retire verified Guide v88 backups (one-time)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/retire-guide-v88-backups.yml'
+      - 'scripts/retire-guide-v88-backups.js'
+  pull_request:
+    paths:
+      - '.github/workflows/retire-guide-v88-backups.yml'
+      - 'scripts/retire-guide-v88-backups.js'
+      - 'scripts/retire-guide-v88-backups-smoke.js'
+permissions:
+  contents: read
+concurrency:
+  group: retire-guide-v88-backups
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/retire-guide-v88-backups-smoke.js
+  archive:
+    needs: test
+    if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci --ignore-scripts
+          npm install --global netlify-cli@27.20.1
+      - name: Verify current trusted main
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Compact only D1-verified restore-only copies
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          RETIRE_VERIFIED_GUIDE_V88: '1'
+        run: netlify dev:exec --context production node scripts/retire-guide-v88-backups.js
