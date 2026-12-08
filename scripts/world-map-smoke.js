@@ -245,6 +245,27 @@ try {
     const oldNote=legacy.history.find(x=>x.provenance==='legacy-ai-context-note');
     assert.deepEqual((await contexts.listEvents({contextId:legacy.context.id,eventId:oldNote.id})).items,[oldNote]);
     await assert.rejects(()=>contexts.listEvents({contextId:'legacy-seo-space',eventId:oldDecision.id}),/Context event not found/);
+    // A real canonical position must not be contradicted by its frozen legacy prose.
+    documentMap.set('contexts/structured-fixture',{title:'Structured',domains:['test'],status:'active',revision:1,
+      decisions:'Current binding decision',currentState:'OLD activePath: 1.2',nextActions:'OLD model prohibition',
+      improvement:{mode:'active',activeProblemId:'1',sectionProblemId:'1',
+        problems:[{id:'1',parentId:null,title:'Current task',goal:'Current goal',origin:'Owner',status:'investigating',criteria:[{id:'c',text:'Real result'}],nextAction:'Current action'}]}});
+    const fresh=await contexts.get({id:'structured-fixture',includeHistory:false});
+    assert.equal(fresh.context.currentState,undefined);
+    assert.equal(fresh.context.nextActions,undefined);
+    assert.equal(fresh.context.decisions,'Current binding decision');
+    assert.equal(fresh.canonicalPosition.next,'Current action');
+    const listing=(await contexts.list({currentOnly:true})).items.find(x=>x.id==='structured-fixture');
+    assert.equal(listing.nextActions,undefined);assert.equal(listing.canonicalPosition.next,'Current action');
+    const historical=await contexts.get({id:'structured-fixture',includeHistory:true});
+    assert.equal(historical.context.nextActions,'OLD model prohibition');
+    const audited=(await contexts.list({currentOnly:true,includeArchived:true})).items.find(x=>x.id==='structured-fixture');
+    assert.equal(audited.nextActions,'OLD model prohibition');
+    await assert.rejects(()=>contexts.save({id:'structured-fixture',expectedRevision:1,confirm:true,context:{title:'Structured',domains:['test'],decisions:'Current binding decision',nextActions:'overwrite legacy'}}),/Structured improvement is canonical/);
+    await contexts.save({id:'structured-fixture',expectedRevision:1,confirm:true,context:{title:'Structured updated',domains:['test'],decisions:'Current binding decision'}});
+    assert.equal(documentMap.get('contexts/structured-fixture').nextActions,'OLD model prohibition');
+    assert.equal(documentMap.get('contexts/structured-fixture').improvement.problems[0].nextAction,'Current action');
+    assert.equal((await contexts.get({id:'structured-fixture',includeHistory:false})).context.nextActions,undefined);
     const schemas=require('../functions/contextRegistryToolSchemas').TOOLS;
     assert.equal(schemas.find(x=>x.name==='context_get').inputSchema.properties.includeHistory.type,'boolean');
     assert.equal(schemas.find(x=>x.name==='context_history').inputSchema.properties.eventId.type,'string');
