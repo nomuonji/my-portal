@@ -104,3 +104,42 @@ test('SQLite discovery predicate matches the JS eligibility contract, including 
   assert.equal(db.prepare('SELECT id FROM docs WHERE id>=14 AND '+knowledgeMemorySql+' ORDER BY id LIMIT 1').get().id,114);
  }finally{db.close();}
 });
+
+test('production Turso query path reads only eligible documents and keeps exact-ID and audit access',async()=>{
+ const {DatabaseSync}=require('node:sqlite');
+ const sqlite=new DatabaseSync(':memory:');
+ const prior=Object.fromEntries(['PORTAL_DB_BACKEND','TURSO_DATABASE_URL','TURSO_AUTH_TOKEN'].map(k=>[k,process.env[k]]));
+ process.env.PORTAL_DB_BACKEND='turso';process.env.TURSO_DATABASE_URL='libsql://test.invalid';process.env.TURSO_AUTH_TOKEN='test-only';
+ let returned=0;
+ const connection={batch:async statements=>{for(const s of statements)sqlite.exec(s);},all:async(sql,...args)=>{const out=sqlite.prepare(sql).all(...args);returned+=out.length;return out;},get:async(sql,...args)=>sqlite.prepare(sql).get(...args)};
+ const loader=Module._load, memoryPath=require.resolve('../functions/agentMemoryStore'), memoryModule=require.cache[memoryPath];
+ try{
+  Module._load=function(name,parent,isMain){if(name==='@tursodatabase/serverless')return {connect:()=>connection};return loader.call(this,name,parent,isMain);};
+  delete require.cache[memoryPath];
+  const real=require('../functions/agentMemoryStore');
+  const {getDocumentDb}=require('../functions/documentDb');
+  const db=getDocumentDb('(default)');
+  await db.collection('agentMemories').limit(1).get();
+  const insert=sqlite.prepare('INSERT INTO portal_documents(collection_path,document_id,data_json,created_at,updated_at) VALUES(?,?,?,?,?)');
+  const date='2026-12-01T00:00:00Z';
+  const id=i=>i.toString(16).padStart(64,'0');
+  for(let i=1;i<=130;i++){
+   const doc={kind:'experience',domains:['viral-content','submarine-execution'],status:'candidate',createdAt:date,title:i<=30?'finding '+i:'SIWC provider receipt '+i.toString(16).padStart(12,'0')};
+   insert.run('agentMemories',id(i),JSON.stringify(doc),date,date);
+  }
+  returned=0;
+  const a=await real.list({limit:20,preview:true},{matchTerms:['finding'],knowledgeOnly:true});
+  assert.deepEqual(a.items.map(x=>x.id),Array.from({length:20},(_,i)=>id(30-i)));
+  assert.equal(a.readCount,20);assert.equal(returned,20);
+  const b=await real.list({limit:20,preview:true,before:a.nextCursor},{matchTerms:['finding'],knowledgeOnly:true});
+  assert.deepEqual(b.items.map(x=>x.id),Array.from({length:10},(_,i)=>id(10-i)));
+  assert.equal(b.nextCursor,null);
+  const audit=await real.list({limit:1});assert.equal(audit.items[0].id,id(130));
+  assert.equal((await real.get({id:id(130)})).title,'SIWC provider receipt '+(130).toString(16).padStart(12,'0'));
+  assert.throws(()=>db.collection('other').knowledgeMemories(),/Invalid memory discovery collection/);
+ }finally{
+  Module._load=loader;require.cache[memoryPath]=memoryModule;
+  for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
+  sqlite.close();
+ }
+});
