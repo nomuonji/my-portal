@@ -180,10 +180,6 @@ async function save(input={},options={}) {
  const id=txt(input.id,160);
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
  if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
- const data=clean(input.context||{});
- const conditionSet=projectConditions({...data,id});
- if(conditionSet?.status==='invalid')throw Error('Invalid current condition list: '+JSON.stringify(conditionSet.issues));
- if(conditionSet&&String(input.context?.decisions||'').trim().length>6500)throw Error('Condition list exceeds decisions limit');
  const expected=Number(input.expectedRevision ?? 0);
  if(!Number.isInteger(expected)||expected<0)throw new Error('Expected revision must be a nonnegative integer');
  const ref=id?db().collection(CONTEXTS).doc(id):db().collection(CONTEXTS).doc();
@@ -191,6 +187,15 @@ async function save(input={},options={}) {
    const snap=await tx.get(ref);
    const old=snap.exists?snap.data():{};
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
+   const patch=input.context||{};
+   // Omission is not deletion. Validate the merged record against the revision read in this transaction.
+   const merged={...old,...patch};
+   const data=clean(merged);
+   // Retain the exact stored values of omitted fields, including historical text.
+   for(const k of Object.keys(data))if(!Object.prototype.hasOwnProperty.call(patch,k)&&Object.prototype.hasOwnProperty.call(old,k))data[k]=old[k];
+   const conditionSet=projectConditions({...data,id:ref.id});
+   if(conditionSet?.status==='invalid')throw Error('Invalid current condition list: '+JSON.stringify(conditionSet.issues));
+   if(conditionSet&&Object.prototype.hasOwnProperty.call(patch,'decisions')&&String(patch.decisions||'').trim().length>6500)throw Error('Condition list exceeds decisions limit');
    if(data.status==='archived'&&old.status!=='archived'&&old.improvement?.mode==='active'){const graph=await require('./improvementCrossGraph').load(tx,ref.id);if(graph.docs.has(ref.id))throw Error('Remove cross-context relations before archiving');}
    if(old.improvement?.mode==='active'){
      for(const k of ['currentState','nextActions']){
