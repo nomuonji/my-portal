@@ -861,9 +861,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     };
   }
   if (name === "context_save") {
-    // The full event history is read with context_get; echoing it after every save cost tens of thousands of tokens.
-    const saved: any = await contextRegistry.save(args);
-    return structured({ context: saved.context, linkedProjects: saved.linkedProjects, historyCount: (saved.history || []).length });
+    // Do not query historical events merely to discard them from the save response.
+    const saved: any = await contextRegistry.save(args, { includeHistory: false });
+    return structured({ context: saved.context, linkedProjects: saved.linkedProjects,
+      historyIncluded: false, ...(saved.canonicalPosition ? { canonicalPosition: saved.canonicalPosition, legacyTextHistorical: true } : {}) });
   }
   if (name === "context_event_create") return structured(await contextRegistry.addEvent(args));
   if (name === "learning_material_list") return structured(await learningInbox.materials(args));
