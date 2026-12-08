@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent,
   Chip, CircularProgress, Dialog, Divider, FormControl, Grid, IconButton, InputLabel, MenuItem,
@@ -15,6 +15,7 @@ import {
   updateDoc, where, writeBatch,
 } from '../documentDbClient';
 import { db } from '../firebase';
+import { resolveOutputDetail } from './outputDetail';
 
 const TYPE_OPTIONS = [
   ['song', '曲・音楽'], ['lyrics', '歌詞'], ['article', '文章・記事'], ['video', '動画'],
@@ -546,8 +547,10 @@ function SectionLabel({ children }) {
 export default function Outputs() {
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState('');
-  const [versions, setVersions] = useState([]);
+  const [loadedVersions, setVersions] = useState([]);
   const [feedbackItems, setFeedbackItems] = useState([]);
+  const [detailOwner, setDetailOwner] = useState(null);
+  const detailRequest = useRef(0);
   const [selectedVersionId, setSelectedVersionId] = useState('');
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -562,10 +565,9 @@ export default function Outputs() {
   const [feedbackDraft, setFeedbackDraft] = useState(EMPTY_FEEDBACK);
 
   const selected = items.find((item) => item.id === selectedId) || null;
-  const selectedVersion = versions.find((item) => item.id === selectedVersionId)
-    || versions.find((item) => item.versionNumber === selected?.currentVersion)
-    || versions[0]
-    || null;
+  const { versions, selectedVersion, currentReviews, selectedReviews, reviews } = resolveOutputDetail(selected, detailOwner, loadedVersions, feedbackItems, selectedVersionId);
+  const detailReady = Boolean(selected && detailOwner === selected.id && !detailLoading);
+  const latestReviewLabel = (entries) => entries.length ? (VERDICT_OPTIONS.find(([key]) => key === entries[0].verdict)?.[1] || entries[0].verdict) + ' · ' + entries[0].score + '/5' : '未採点';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -587,7 +589,10 @@ export default function Outputs() {
   }, []);
 
   const loadDetail = useCallback(async (id) => {
+    const request = ++detailRequest.current;
+    setDetailOwner(null);
     if (!id) {
+      setDetailLoading(false);
       setVersions([]);
       setFeedbackItems([]);
       setSelectedVersionId('');
@@ -605,15 +610,17 @@ export default function Outputs() {
         const right = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
         return right - left;
       });
+      if (request !== detailRequest.current) return;
       setVersions(nextVersions);
       setFeedbackItems(nextFeedback);
+      setDetailOwner(id);
       setSelectedVersionId((current) => nextVersions.some((item) => item.id === current)
         ? current
         : nextVersions[0]?.id || '');
     } catch (err) {
-      setError('版履歴または評価履歴を読み込めません: ' + (err.message || String(err)));
+      if (request === detailRequest.current) setError('版履歴または評価履歴を読み込めません: ' + (err.message || String(err)));
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }, []);
 
@@ -778,7 +785,7 @@ export default function Outputs() {
   };
 
   const saveFeedback = async () => {
-    if (!selected || !selectedVersion) return;
+    if (!detailReady || !selected || !selectedVersion || selectedVersion.outputId !== selected.id) return;
     setSaving(true);
     setError('');
     try {
@@ -903,7 +910,7 @@ export default function Outputs() {
                       <Stack direction="row" justifyContent="space-between" sx={{ mt: 0.9 }}>
                         <Typography variant="caption" color="text.secondary">{item.versionCount || 1} versions</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {Number(item.ratingCount) ? '★ ' + Number(item.ratingAverage).toFixed(1) + ' (' + item.ratingCount + ')' : '未採点'}
+                          {Number(item.ratingCount) ? '全版平均 ' + Number(item.ratingAverage).toFixed(1) + ' (' + item.ratingCount + ')' : '未採点'}
                         </Typography>
                       </Stack>
                     </CardContent>
@@ -937,7 +944,8 @@ export default function Outputs() {
                       <Stack direction="row" spacing={2.4} sx={{ mt: 1.5 }}>
                         <MetaMetric label="現行版" value={'v' + (selected.currentVersion || 1)} />
                         <MetaMetric label="版数" value={selected.versionCount || 1} />
-                        <MetaMetric label="平均評価" value={Number(selected.ratingCount) ? Number(selected.ratingAverage).toFixed(1) + '/5' : '—'} />
+                        <MetaMetric label="現行版の最新評価" value={detailReady ? latestReviewLabel(currentReviews) : '確認中／未取得'} />
+                        <MetaMetric label="全版平均評価" value={Number(selected.ratingCount) ? Number(selected.ratingAverage).toFixed(1) + '/5' : '—'} />
                       </Stack>
                     </Box>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap">
@@ -958,9 +966,10 @@ export default function Outputs() {
                     <Box>
                       <SectionLabel>CONTENT</SectionLabel>
                       <Typography variant="h6">{selectedVersion ? 'v' + selectedVersion.versionNumber : '本文'}</Typography>
+                      {detailReady && selectedVersion && <Typography variant="caption" color="text.secondary">この版の最新評価: {latestReviewLabel(selectedReviews)}</Typography>}
                     </Box>
                     <Stack direction="row" spacing={0.5}>
-                      <Button size="small" variant="outlined" startIcon={<FeedbackIcon />} onClick={openFeedback} disabled={!selectedVersion}>採点</Button>
+                      <Button size="small" variant="outlined" startIcon={<FeedbackIcon />} onClick={openFeedback} disabled={!detailReady || !selectedVersion}>採点</Button>
                       {selectedVersion && (
                         <IconButton size="small" title="本文をコピー" onClick={() => navigator.clipboard?.writeText(selectedVersion.content || selectedVersion.externalUrl || '')}>
                           <CopyIcon fontSize="small" />
@@ -1035,10 +1044,10 @@ export default function Outputs() {
                 <CardContent>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                     <Box><SectionLabel>FEEDBACK</SectionLabel><Typography variant="h6">採点・フィードバック</Typography></Box>
-                    <Chip size="small" variant="outlined" label={feedbackItems.length + ' reviews'} />
+                    <Chip size="small" variant="outlined" label={reviews.length + ' reviews'} />
                   </Stack>
-                  {feedbackItems.length === 0 ? <Typography variant="body2" color="text.secondary">まだ評価はありません。各版の「採点」から記録できます。</Typography>
-                    : feedbackItems.map((entry) => (
+                  {!detailReady ? <Typography variant="body2" color="text.secondary">評価履歴を確認中、または取得できませんでした。</Typography> : reviews.length === 0 ? <Typography variant="body2" color="text.secondary">まだ評価はありません。各版の「採点」から記録できます。</Typography>
+                    : reviews.map((entry) => (
                       <Box key={entry.id} sx={{ py: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center">
                           <Typography sx={{ fontWeight: 800 }}>v{entry.versionNumber} · {entry.score}/5 · {VERDICT_OPTIONS.find(([key]) => key === entry.verdict)?.[1] || entry.verdict}</Typography>
