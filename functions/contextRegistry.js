@@ -175,7 +175,7 @@ async function get(input={}) {
  return {context:{...(historyIncluded?context:currentView(context)),...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
-async function save(input={}) {
+async function save(input={},options={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
  const id=txt(input.id,160);
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
@@ -213,7 +213,7 @@ async function save(input={}) {
    tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
- return get({id:ref.id});
+ return get({id:ref.id,includeHistory:options.includeHistory!==false});
 }
 async function addEvent(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
