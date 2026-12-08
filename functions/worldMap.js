@@ -41,9 +41,9 @@ const ROUTES = Object.freeze([
   {
     id: 'seo-research', title: 'SEO研究・過去の判断', keywords: ['SEO知見', '検索アルゴリズム', 'SEO研究', '過去のSEO判断'],
     description: 'チャットで議論したSEOの研究・採否理由・合意した境界。',
-    projectId: 'site-operations', primary: 'My Portal（SEO知見Space）',
-    tools: ['My Portal'], spaceIds: ['ccRZUrFLFtXPj2CoxJBF'],
-    boundary: 'この知見はチャットの判断材料。Sites Operatorの定期Manager/Workerには自動注入しない。',
+    projectId: 'site-operations', primary: 'Keywords Operator',
+    tools: ['Keywords Operator','My Portal'], spaceIds: [],
+    boundary: '外部SEO知見の正本はKeywords Operator。サイト実測と運用はSites Operator。My Portalの旧資料は現行正本にせず、定期運用へ自動注入しない。',
   },
   {
     id: 'website-editorial', title: 'サイト編集・デザイン', keywords: ['UI', 'UX', 'ブランド', 'サイトデザイン', '文章', '記事執筆'],
@@ -71,14 +71,14 @@ const ROUTES = Object.freeze([
     description: 'SNS投稿、人格、在庫、配信実績。',
     projectId: 'tweets', primary: 'Tweets Operator',
     tools: ['Tweets Operator'], spaceIds: [],
-    boundary: 'A8の提携/承認状況はFree Consultで管理し、Tweets側に複製しない。',
+    boundary: 'A8の提携/承認状況はAffiliate Operatorが正本。Free Consultは表示フロント。Tweets側に承認の正本を複製しない。',
   },
   {
-    id: 'affiliate', title: 'A8・アフィリエイト案件', keywords: ['A8', '承認', 'アフィリエイト', 'Free Consult', '案件'],
-    description: 'Free Consultの案件カタログとA8提携・承認状態。',
-    projectId: 'affiliate-approval-hub', primary: 'Free Consult',
-    tools: ['GitHub', 'My Portal'], spaceIds: [],
-    boundary: 'Free ConsultをSEO成長サイトと混同しない。SNS配信はTweets Operator。',
+    id: 'affiliate', title: 'Affiliate Operator｜商品カタログ・販売ページ・A8案件', keywords: ['A8', '承認', 'アフィリエイト', 'Free Consult', '案件','Affiliate Operator'],
+    description: '案件・研究証拠・承認カタログ・商品・販売ページの正本はAffiliate Operator。Free Consultは表示フロント。',
+    projectId: 'affiliate-approval-hub', primary: 'Affiliate Operator',
+    tools: ['Affiliate Operator','GitHub'], spaceIds: [],
+    boundary: '研究候補と提携・掲載承認は別。Free ConsultをSEO成長サイトと混同しない。SNS配信はTweets Operator。',
   },
   {
     id: 'learning', title: '司法書士・学習ノート', keywords: ['司法書士', 'Learning OS', '法律', 'Living Note', '学習'],
@@ -117,10 +117,10 @@ const ROUTES = Object.freeze([
   },
   {
     id: 'english-notes', title: 'English Notesの収益化', keywords: ['English Notes', 'english.antonbase.com', '英語サイト収益'],
-    description: 'English Notes単独サイトの商品、購入導線、サイト内売上。',
-    projectId: 'english-notes', primary: 'English Notes（実装リポジトリ要確認）',
-    tools: ['GitHub'], spaceIds: [], url: 'https://english.antonbase.com/',
-    boundary: '別運用のThreads/A8/Tweets収益事業へ転換しない。Project登録済み、実装repoは未特定。',
+    description: 'English Notesの公開英語学習サイト・独自の編集方針・商品と購入導線。',
+    projectId: 'english-notes', primary: 'nomuonji/learning-os（公開英語部門）',
+    tools: ['GitHub','My Portal'], spaceIds: [], url: 'https://english.antonbase.com/',
+    boundary: '公開英語部門に限る。実装はLearning OSの既存ホスト・repoを使用し、private/司法書士側に変更を波及させない。別運用のThreads/A8/Tweets収益事業へ転換しない。',
   },
 ]);
 
