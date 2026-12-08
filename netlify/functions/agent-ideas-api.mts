@@ -9,6 +9,8 @@ import * as selfModelReleaseImport from "../../functions/selfModelRelease.js";
 import * as selfModelEmbeddingReleaseImport from "../../functions/selfModelEmbeddingRelease.js";
 import * as knowledgeVectorReleaseImport from "../../functions/knowledgeVectorRelease.js";
 import * as knowledgeVectorStoreImport from "../../functions/knowledgeVectorStore.js";
+import * as guideV88ArchiveImport from "../../functions/guideV88Archive.js";
+const guideV88Archive:any=(guideV88ArchiveImport as any).default??guideV88ArchiveImport;
 const knowledgeVectorRelease:any=(knowledgeVectorReleaseImport as any).default??knowledgeVectorReleaseImport;
 const knowledgeVectorStore:any=(knowledgeVectorStoreImport as any).default??knowledgeVectorStoreImport;
 import * as creativeStyleReleaseImport from "../../functions/creativeStyleBenchmarkRelease.js";
@@ -224,6 +226,18 @@ export default async (request: Request) => {
         if(new TextEncoder().encode(body).length>1000000)return json({error:"CREATIVE_BENCHMARK_CAPACITY"},413);
         return new Response(body,{status:200,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
       }catch(e){return json({error:"CREATIVE_BENCHMARK_UNAVAILABLE"},503);}
+    }
+    // One-time fixed, owner-authorized archival: exactly the two previously
+    // verified restore-only Guide v88 records. No caller-selected DB or IDs.
+    if(url.pathname==="/api/agent-ideas/self-model/embedding-sync/guide-v88-retire"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      if(Number(request.headers.get("content-length")||0)>16)return json({error:"ARCHIVE_FORBIDDEN"},403);
+      const raw=await request.text();
+      if(!guideV88Archive.verifyProof(env,raw,request.headers.get("x-guide-archive-time"),request.headers.get("x-guide-archive-signature")))return json({error:"ARCHIVE_FORBIDDEN"},403);
+      try{
+        await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        return json(await guideV88Archive.execute(env));
+      }catch(e){return json({error:e instanceof Error&&/^ARCHIVE_[A-Z_]+$/.test(e.message)?e.message:"ARCHIVE_UNAVAILABLE"},503);}
     }
     // Owner-only derived knowledge index. No arbitrary collection, source or owner selection.
     if(url.pathname.startsWith("/api/agent-ideas/self-model/embedding-sync/knowledge-")){
