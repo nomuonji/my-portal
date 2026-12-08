@@ -230,6 +230,7 @@ function createRegistry(options) {
   const submarines = opts.submarines || require('./submarineStore');
   const skillRelationPolicies = opts.skillRelationPolicies || require('./chatSkillRelationsStore').createStore({getDb});
   const db = () => getDb();
+  const canonicalPacks = () => opts.skillPacks || require('./skillPackRegistry');
 
   async function listProfiles(input) {
     const args = input || {};
@@ -727,7 +728,7 @@ function createRegistry(options) {
   async function dependencyAudit(input) {
     const args = input || {};
     const [packList, profileList, dojoList, skillList, fleetList] = await Promise.all([
-      listPacks({ status: 'active', limit: 100, scanLimit: 500 }),
+      canonicalPacks().list(),
       listProfiles({ status: 'active', limit: 100, scanLimit: 500 }),
       explorationBases.list({ status: 'active' }),
       chatSkills.listSkills(),
@@ -742,12 +743,18 @@ function createRegistry(options) {
     const warnings = [];
     const profiles = await Promise.all((profileList.items || []).map((item) => getProfile({ id: item.id })));
     const offeredPacks = new Set();
+    const packIds = new Set((packList.items || []).map(p => p.id));
+    // Keep graph wire labels compatible with existing clients. Canonical Pack
+    // membership, not legacy Intelligence storage, determines the node type.
+    const targetKind = (kind, id) => ['intelligence_pack','skill_pack'].includes(kind)
+      ? (packIds.has(id) ? 'intelligence_pack' : skillIndex.has(id) ? 'chat_skill' : 'intelligence_pack') : kind;
     for (const profile of profiles) {
       nodes.push({ type: 'agent_profile', id: profile.profile.id, version: profile.definition.versionNumber });
       for (const entry of profile.definition.intelligencePortfolio || []) {
-        offeredPacks.add(entry.packId);
-        edges.push({ type: 'offers_pack', from: 'agent_profile:' + profile.profile.id,
-          to: 'intelligence_pack:' + entry.packId, declaredVersion: entry.versionNumber || null });
+        const kind = targetKind('intelligence_pack', entry.packId);
+        if (packIds.has(entry.packId)) offeredPacks.add(entry.packId);
+        edges.push({ type: kind === 'chat_skill' ? 'offers_skill' : 'offers_pack', from: 'agent_profile:' + profile.profile.id,
+          to: kind + ':' + entry.packId, declaredVersion: entry.versionNumber || null });
       }
     }
     for (const base of dojos) {
@@ -755,7 +762,7 @@ function createRegistry(options) {
         rated: base.loop?.rated || 0, pass: base.loop?.pass || 0,
         passRate: base.loop?.passRate ?? null });
       if (base.target?.kind && base.target?.id) {
-        const key = base.target.kind + ':' + base.target.id;
+        const key = targetKind(base.target.kind, base.target.id) + ':' + base.target.id;
         const releases = releaseByTarget.get(key) || [];
         releases.push(Number(base.target.versionNumber) || null);
         releaseByTarget.set(key, releases);
@@ -764,7 +771,7 @@ function createRegistry(options) {
       }
       for (const ref of base.packRefs || [])
         edges.push({ type: 'uses_pack', from: 'dojo:' + base.id,
-          to: 'intelligence_pack:' + ref.packId, role: ref.role || '' });
+          to: targetKind('intelligence_pack', ref.packId) + ':' + ref.packId, role: ref.role || '' });
     }
     const currentRelease = (kind, id) => {
       const values = releaseByTarget.get(kind + ':' + id) || [];
@@ -798,52 +805,58 @@ function createRegistry(options) {
         executableVersion: approved || skill.revision,
         approval: approved ? 'dojo_released' : 'registry_latest' });
     }
-    let historicalSkillPins = 0;
+    let packsSelectable = 0;
     const referenced = new Set();
+    const packVersions = new Map();
     for (const item of packList.items || []) {
-      const approved = currentRelease('intelligence_pack', item.id);
-      const version = approved || item.currentVersionNumber;
-      nodes.push({ type: 'intelligence_pack', id: item.id,
-        registryVersion: item.currentVersionNumber, executableVersion: version,
-        approval: approved ? 'dojo_released' : 'registry_latest',
-        inAgentProfile: offeredPacks.has(item.id) });
-      if (!offeredPacks.has(item.id))
-        warnings.push({ type: 'pack_not_selectable', packId: item.id });
-      if (approved && item.currentVersionNumber > approved)
-        warnings.push({ type: 'unreleased_pack_candidate', packId: item.id,
-          latest: item.currentVersionNumber, released: approved });
-      const pack = await getPack({ id: item.id, versionNumber: version });
-      const links = [
-        ...(pack.definition.dependencies || []).map((dep) => ({ dep, componentId: null })),
-        ...(pack.definition.components || []).flatMap((component) =>
-          (component.dependencies || []).map((dep) => ({ dep, componentId: component.id }))),
-      ];
-      for (const { dep, componentId } of links) {
-        if (dep.resourceType !== 'chat_skill') continue;
-        referenced.add(dep.canonicalRef);
-        const skill = skillIndex.get(dep.canonicalRef);
-        const target = currentRelease('chat_skill', dep.canonicalRef);
-        const old = dep.versionNumber || null;
-        if (old && skill && old !== skill.revision) historicalSkillPins++;
-        edges.push({ type: 'uses_skill', from: 'intelligence_pack:' + item.id,
-          to: 'chat_skill:' + dep.canonicalRef,
-          componentId, requiredness: dep.requiredness,
-          autoLoad: dep.requiredness !== 'optional',
-          declaredVersion: old, resolvedVersion: target || skill?.revision || null,
-          versionPolicy: target ? 'dojo_released' : 'registry_latest' });
-        if (!skill) warnings.push({ type: 'missing_skill', packId: item.id, skillId: dep.canonicalRef });
+      let pack;
+      try {
+        pack = await canonicalPacks().get({ id: item.id, resolve: true, manifestOnly: true });
+      } catch (error) {
+        nodes.push({ type: 'intelligence_pack', id: item.id, registryVersion: item.currentVersionNumber,
+          executableVersion: null, approval: 'not_executable', inAgentProfile: offeredPacks.has(item.id) });
+        warnings.push({ type: 'pack_not_selectable', packId: item.id,
+          reason: String(error.message || error).slice(0, 200) });
+        continue;
       }
+      const definition = pack.definition;
+      const version = definition.versionNumber;
+      packsSelectable++;
+      packVersions.set(item.id, version);
+      nodes.push({ type: 'intelligence_pack', id: item.id, registryVersion: item.currentVersionNumber,
+        executableVersion: version, approval: pack.versionPolicy, inAgentProfile: offeredPacks.has(item.id) });
+      if (Number(item.currentVersionNumber) > Number(version))
+        warnings.push({ type: 'unreleased_pack_candidate', packId: item.id,
+          latest: item.currentVersionNumber, released: version });
+      const links = [...(definition.skills || [])];
+      if (definition.entrySkillId && !links.some(x => x.skillId === definition.entrySkillId))
+        links.unshift({ skillId: definition.entrySkillId, stage: 'entry', required: true });
+      for (const dep of links) {
+        referenced.add(dep.skillId);
+        const skill = skillIndex.get(dep.skillId);
+        const target = currentRelease('chat_skill', dep.skillId);
+        const requiredness = dep.required ? 'required' : dep.recommended ? 'recommended' : 'optional';
+        edges.push({ type: 'uses_skill', from: 'intelligence_pack:' + item.id,
+          to: 'chat_skill:' + dep.skillId, componentId: dep.stage || null, requiredness,
+          autoLoad: dep.required || !!(definition.legacySource && dep.recommended),
+          declaredVersion: null, resolvedVersion: target || skill?.revision || null,
+          versionPolicy: target ? 'dojo_released' : 'registry_latest' });
+        if (!skill) warnings.push({ type: 'missing_skill', packId: item.id, skillId: dep.skillId });
+      }
+      for (const id of definition.supportingPackIds || definition.intelligenceIds || [])
+        edges.push({ type: 'uses_pack', from: 'intelligence_pack:' + item.id,
+          to: targetKind('intelligence_pack', id) + ':' + id });
     }
     const fleet = fleetList.items || [];
     for (const boat of fleet) {
       nodes.push({ type: 'submarine', id: boat.id, title: boat.title || boat.name || boat.id });
       for (const gear of boat.loadout || []) {
-        const targetType = gear.kind;
-        if (!['chat_skill', 'intelligence_pack'].includes(targetType)) continue;
+        if (!['chat_skill', 'intelligence_pack', 'skill_pack'].includes(gear.kind)) continue;
+        const targetType = targetKind(gear.kind, gear.id);
         edges.push({ type: 'carries', from: 'submarine:' + boat.id,
           to: targetType + ':' + gear.id, role: gear.role || null,
           dojoId: gear.dojoId || null, resolvedVersion: gear.version || null });
-        const approved = currentRelease(targetType, gear.id);
+        const approved = targetType === 'intelligence_pack' ? packVersions.get(gear.id) : currentRelease(targetType, gear.id);
         if (approved && gear.dojoId && Number(gear.version) !== approved)
           warnings.push({ type: 'gear_version_mismatch', submarineId: boat.id,
             resource: targetType + ':' + gear.id,
@@ -872,13 +885,13 @@ function createRegistry(options) {
       summary: {
         activeDojos: dojos.length, activePacks: (packList.items || []).length,
         activeSubmarines: fleet.length,
-        availableSkills: skills.length, packsSelectable: offeredPacks.size,
+        availableSkills: skills.length, packsSelectable, packsProfileOffered: offeredPacks.size,
         skillDependencies: edges.filter((item) => item.type === 'uses_skill').length,
         uniqueSkillsInPacks: referenced.size,
         skillsNotReferencedByPacks: skills.filter((item) => !referenced.has(item.id)).map((item) => item.id),
-        historicalSkillPins, warningCount: warnings.length,
+        historicalSkillPins: null, warningCount: warnings.length,
       },
-      boundaries: ['Body references are observations, not enforced dependencies.',
+      boundaries: ['Pack nodes use canonical skill_pack_get execution manifests; intelligence_pack is a compatibility graph label. Historical pins are not counted in this runtime view.', 'Body references are observations, not enforced dependencies.',
         'A registered Skill may legitimately run standalone without a Pack.',
         'Human acceptance and observed commercial outcomes are not inferred from graph connectivity.'],
     };
@@ -912,11 +925,10 @@ function createRegistry(options) {
       for (const ref of refs)
         if (!relationIds.has(ref)) targetBodyLinks.add(ref);
     } else if (targetRef.kind === 'intelligence_pack' || targetRef.kind === 'skill_pack') {
-      const pack = await getPack({ id: targetRef.id, versionNumber: targetRef.versionNumber });
-      for (const dep of [
-        ...(pack.definition.dependencies || []),
-        ...(pack.definition.components || []).flatMap((component) => component.dependencies || []),
-      ]) if (dep.resourceType === 'chat_skill') targetSkills.add(dep.canonicalRef);
+      // Resolve the real executable topology rather than the obsolete registry.
+      const pack = await canonicalPacks().get({ id: targetRef.id, resolve: true, manifestOnly: true });
+      if (pack.definition.entrySkillId) targetSkills.add(pack.definition.entrySkillId);
+      for (const dep of pack.definition.skills || []) targetSkills.add(dep.skillId);
     }
     const targetPacks = new Set((target.packRefs || []).map((ref) => ref.packId)
       .filter((id) => id !== 'exploration-operations'));
