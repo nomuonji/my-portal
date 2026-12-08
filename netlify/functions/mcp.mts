@@ -75,6 +75,8 @@ import * as worldMapToolsImport from "../../functions/worldMapToolSchemas.js";
 import * as knowledgeResolverImport from "../../functions/knowledgeResolver.js";
 import * as cloudDecisionImport from "../../functions/cloudDecision.js";
 const cloudDecision:any=(cloudDecisionImport as any).default??cloudDecisionImport;
+import * as editorialWorkflowAuthImport from "../../functions/editorialWorkflowAuth.js";
+const editorialWorkflowAuth:any=(editorialWorkflowAuthImport as any).default??editorialWorkflowAuthImport;
 import * as knowledgeVectorImport from "../../functions/knowledgeVectorStore.js";
 const knowledgeVector:any=(knowledgeVectorImport as any).default??knowledgeVectorImport;
 import * as contextToolsImport from "../../functions/contextStoreToolSchemas.js";
@@ -1411,6 +1413,8 @@ export default async (request: Request) => {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const base = origin(request);
 
+  if (path === "/internal/editorial-triage") return editorialWorkflowAuth.handle(request);
+
   if (
     (path === "/.well-known/oauth-protected-resource" ||
       path === "/.well-known/oauth-protected-resource/mcp") &&
@@ -1523,6 +1527,7 @@ export default async (request: Request) => {
 export const config = {
   path: [
     "/mcp",
+    "/internal/editorial-triage",
     "/mcp/health",
     "/health",
     "/oauth/register",
