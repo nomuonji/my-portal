@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {digestEntry,retire,validate,replacement}=require('./retire-guide-v88-backups');
+const {digestEntry,retire,validate,replacement}=require('../functions/guideV88Archive');
 function fixture(part){
  const data={kind:'experience',title:`Agent Guide v88 原文バックアップ ${part}/2（再構成前）`,observation:'private original '.repeat(part+5),inference:'restore only',counterexamples:'',application:'restore pair',validation:'old version',domains:['guide-rollback'],sourceUrls:[],materialIds:[],legacyEventIds:[],status:'candidate',space:'agent-memory',createdAt:'2026-12-01T00:00:00Z',extra:'keep'};
  return {data,target:{id:digestEntry(data),part,chars:data.observation.length}};
@@ -61,4 +61,18 @@ test('a same-ID row in another collection remains unchanged on successful archiv
  const a=fixture(1),b=fixture(2),db=mock([a,b]);await retire(db,[a.target,b.target]);
  assert.deepEqual(JSON.parse(db.sqlite.prepare("SELECT data_json FROM portal_documents WHERE collection_path='other'").get().data_json),a.data);
  assert.equal(db.sqlite.prepare("SELECT created_at FROM portal_documents WHERE collection_path='agentMemories' AND document_id=?").get(a.target.id).created_at,'original');
+});
+
+test('archive proof is exact-body, dedicated-purpose, expiring and rejects missing configuration',()=>{
+ const {makeProof,verifyProof,BODY}=require('../functions/guideV88Archive');
+ const config={AGENT_IDEAS_MCP_SIGNING_KEY:'test-secret-only-at-least-thirty-two-characters',AGENT_IDEAS_MCP_ACCESS_KEY_HASH:'a'.repeat(64)};
+ const env=k=>config[k],t=Date.UTC(2026,11,9);
+ const p=makeProof(env,t),ts=p['x-guide-archive-time'],sig=p['x-guide-archive-signature'];
+ assert.equal(verifyProof(env,BODY,ts,sig,t),true);
+ for(const body of ['{}','{"confirm":false}','{"confirm":true,"id":"other"}'])assert.equal(verifyProof(env,body,ts,sig,t),false);
+ assert.equal(verifyProof(env,BODY,ts,sig,t+120001),false);
+ assert.equal(verifyProof(env,BODY,ts,'0'.repeat(64),t),false);
+ assert.equal(verifyProof(()=>undefined,BODY,ts,sig,t),false);
+ const vector=require('../functions/knowledgeVectorRelease').makeProof(env,'knowledge-status','{}',t);
+ assert.equal(verifyProof(env,BODY,vector['x-knowledge-time'],vector['x-knowledge-signature'],t),false);
 });

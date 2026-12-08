@@ -5,10 +5,12 @@ on:
     paths:
       - '.github/workflows/retire-guide-v88-backups.yml'
       - 'scripts/retire-guide-v88-backups.js'
+      - 'functions/guideV88Archive.js'
   pull_request:
     paths:
       - '.github/workflows/retire-guide-v88-backups.yml'
       - 'scripts/retire-guide-v88-backups.js'
+      - 'functions/guideV88Archive.js'
       - 'scripts/retire-guide-v88-backups-smoke.js'
 permissions:
   contents: read
@@ -31,7 +33,7 @@ jobs:
     needs: test
     if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     env:
       NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
     steps:
