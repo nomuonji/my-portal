@@ -480,6 +480,20 @@ test('dojo_dependency_audit distinguishes executable graph, historical pins and 
   };
   const registry = registryModule.createRegistry({ getDb: () => db, chatSkills: skills,
     contextStore, explorationBases: dojos,
+    skillPacks: {
+      async list() { return {items: [
+        {id:'test-cognition', currentVersionNumber:3},
+        {id:'unreleased-pack',currentVersionNumber:1}
+      ]}; },
+      async get(input) {
+        assert.equal(input.resolve,true);
+        assert.equal(input.manifestOnly,true);
+        if(input.id==='unreleased-pack') throw Error('Skill Pack has no released dojo version');
+        assert.equal(input.id,'test-cognition');
+        return {versionPolicy:'latest_dojo_release',definition:{versionNumber:1,
+          skills:[{skillId:'example-skill',stage:'training',required:true}]}};
+      }
+    },
     submarines: { async list() { return { items: [{ id: 'boat-1', name: 'Demo Ship',
       loadout: [{ kind: 'chat_skill', id: 'example-skill', role: 'primary', version: 2,
         dojoId: 'example-dojo' }] }] }; } } });
@@ -492,13 +506,17 @@ test('dojo_dependency_audit distinguishes executable graph, historical pins and 
   assert.equal(graph.summary.activeSubmarines, 1);
   assert.ok(graph.edges.some(e => e.type === 'carries' && e.from === 'submarine:boat-1'
     && e.to === 'chat_skill:example-skill' && e.resolvedVersion === 2));
-  assert.equal(graph.summary.activePacks, 1);
+  assert.equal(graph.summary.activePacks, 2);
+  assert.equal(graph.summary.packsSelectable, 1);
+  assert.equal(graph.nodes.find(n=>n.id==='test-cognition').executableVersion,1);
+  assert.equal(graph.nodes.find(n=>n.id==='unreleased-pack').executableVersion,null);
   assert.equal(graph.summary.uniqueSkillsInPacks, 1);
   assert.deepEqual(graph.summary.skillsNotReferencedByPacks, ['standalone-skill']);
   assert.ok(graph.edges.some(e => e.type === 'trains' && e.to === 'chat_skill:example-skill'));
   assert.ok(graph.edges.some(e => e.type === 'uses_skill'
     && e.to === 'chat_skill:example-skill' && e.resolvedVersion === 2));
-  assert.ok(!graph.warnings.some(w => w.type === 'pack_not_selectable'));
+  assert.ok(graph.warnings.some(w => w.type === 'pack_not_selectable' && w.packId === 'unreleased-pack'));
+  assert.ok(graph.warnings.some(w => w.type === 'unreleased_pack_candidate' && w.packId === 'test-cognition'));
 });
 
 test('cross-dojo learning fetches real approved/rejected evidence for an explicitly referenced peer', async () => {
