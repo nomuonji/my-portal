@@ -36,11 +36,15 @@ function buildCatalog(fleet,contexts){
  }
  return {items,support,counts:{tasks:items.length,legacy:items.filter(t=>t.legacyId).length,context:items.filter(t=>t.contextId).length},migration:'compatibility'};
 }
-async function list(){
- const [fleet,contexts]=await Promise.all([
-  require('./submarineStore').list({}),
-  require('./contextRegistry').list({domain:'exploration-task',currentOnly:true}),
+async function list({fleetStore=require('./submarineStore'),registry=require('./contextRegistry')}={}){
+ const [fleet,registered,refs]=await Promise.all([
+  fleetStore.list({}),
+  registry.list({domain:'exploration-task',currentOnly:true}),
+  registry.explorationCatalogRefs(contextual.map(([id])=>id)),
  ]);
- return buildCatalog(fleet.items||[],contexts.items||[]);
+ // Fixed refs are authoritative even if untagged/archived. Generic registration remains opt-in.
+ const contexts=new Map((registered.items||[]).map(c=>[c.id,c]));
+ for(const c of refs)contexts.set(c.id,c);
+ return buildCatalog(fleet.items||[],[...contexts.values()]);
 }
 module.exports={buildCatalog,list};

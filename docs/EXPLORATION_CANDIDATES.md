@@ -51,3 +51,6 @@ Contextは目的・現在地・条件の正本。候補と採点履歴は同じD
 
 ### 再送・実行終了・履歴閲覧
 rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確保する。同じIDと同じ入力の並行再送は pending、完了後は同じ保存済み結果を返す。異なる入力は拒否。実行途中で終了したrunへの遅着結果は `lateResult` を付けて評価履歴に残し、終了済みrunの集計と次runを変更しない。終了時の未完了件数は pendingRankCountAtFinish。プロセス喪失など結果不明の予約は自動再送しない（重複課金防止）。履歴list/getは条件の削除・変更・archived化に依存しない。新評価には現行の有効条件が引き続き必要。
+
+### 本番移行
+#385の本番公開後、明示的なmainリリースマーカー `[exploration-legacy-v1]` の場合のみ、既存Netlify dev:exec production経路で旧錬金履歴を移行する。対象件数・原イベント・評価ID・全項目の読戻しを検証し、集計だけログに出力。新規サービス、権限、定期ジョブ、provider呼び出しなし。再実行は既存IDで冪等。既存固定Contextはタグなしでも正本状態を直接照合する。
