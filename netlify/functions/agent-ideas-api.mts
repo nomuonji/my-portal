@@ -31,6 +31,8 @@ import * as skillRelationPoliciesImport from "../../functions/chatSkillRelations
 import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as explorationCandidateImport from "../../functions/explorationCandidateStore.js";
+import * as explorationCenterImport from "../../functions/explorationCenter.js";
+const explorationCenter: any = (explorationCenterImport as any).default ?? explorationCenterImport;
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
 import * as metaStoreImport from "../../functions/metaStrategyStore.js";
@@ -380,6 +382,11 @@ export default async (request: Request) => {
         view: "full",
         eventLimit: Math.min(Math.max(Number(url.searchParams.get("eventLimit")) || 40, 1), 300),
       }));
+      if (resource === "exploration_center") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        const [fleet, contexts] = await Promise.all([submarineStore.list({}),contextRegistry.list({domain:"exploration-task",currentOnly:true})]);
+        return json(explorationCenter.buildCatalog(fleet.items || [], contexts.items || []));
+      }
       if (resource === "submarines") {
         await submarineFleet.ensureFleet(submarineStore, { actor: "My Portal UI" }).catch((error: any) => console.error("fleet ensure failed", String(error?.message || error)));
         return json(await submarineStore.list({ status: url.searchParams.get("status") || undefined }));

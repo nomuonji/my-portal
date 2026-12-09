@@ -50,7 +50,7 @@
     "test:public-cms": "node scripts/public-cms-smoke.js",
     "test:hq-outcome": "node --test functions/managerOutcome.test.js",
     "test:character-image": "node --test functions/characterImageStore.test.js",
-    "test:world-home": "node scripts/world-map-smoke.js && node --test scripts/global-overview-smoke.js scripts/knowledge-resolver-smoke.js scripts/cloud-decision-smoke.js scripts/editorial-workflow-auth-smoke.js scripts/exploration-candidate-smoke.js",
+    "test:world-home": "node scripts/world-map-smoke.js && node --test scripts/global-overview-smoke.js scripts/knowledge-resolver-smoke.js scripts/cloud-decision-smoke.js scripts/editorial-workflow-auth-smoke.js scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js",
     "test:meta-strategy": "node scripts/meta-strategy-smoke.js",
     "test:personal-feed": "node --test scripts/personal-feed-news-smoke.js",
     "test:personal-taste": "node --test scripts/personal-taste-smoke.js",
