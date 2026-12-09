@@ -13,9 +13,11 @@ test('one activity identity, distinct production contract, no inferred schedulin
  assert.equal(JSON.stringify(r).includes('secret'),false);
 });
 test('catalog obtains only references and resolves existing IDs without dispatch',async()=>{
- let reads=0;const deps={exploration:{list:async()=>e},registry:{explorationCatalogRefs:async ids=>{reads++;assert.ok(ids.includes('my-world-character-creation'));return refs}}};
+ let reads=0;const deps={exploration:{list:async()=>e},registry:{list:async()=>({items:[]}),explorationCatalogRefs:async ids=>{reads++;assert.ok(ids.includes('my-world-character-creation'));return refs}}};
  assert.equal((await list({},deps)).counts.tasks,4);
  assert.equal((await get({taskId:'activity:my-world-character-creation'},deps)).task.execution.kind,'specialized');
  await assert.rejects(get({taskId:'context:private-agent-context'},deps),/unavailable/);
  assert.equal(reads,3);
 });
+
+test('opt-in Context references extend non-exploration types without duplicating a current task or exposing private scopes',()=>{const r=buildCatalog(e,[...refs,{id:'new-collection',title:'収集',status:'active',domains:['persistent-task','persistent-type:collection']},{id:'information-pool',status:'active',domains:['persistent-task','persistent-type:collection']},{id:'bad',domains:['persistent-task','persistent-type:production','persistent-type:research']},{id:'private-agent-context',domains:['persistent-task','persistent-type:research']}]);assert.equal(r.counts.tasks,5);assert.equal(r.counts.byType.collection,1);assert.equal(r.items.filter(x=>x.contextId==='information-pool').length,1);assert.equal(r.items.some(x=>['bad','private-agent-context'].includes(x.contextId)),false);});

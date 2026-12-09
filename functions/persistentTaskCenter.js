@@ -3,9 +3,9 @@
 // anchors; adding to this list neither creates a job nor grants permissions.
 const fixed=[
  {id:'my-world-character-creation',type:'production',title:'My World キャラクター制作',href:'/characters',system:'My World / Output Library'},
- {id:'ugaUq3kFKfsfqchT5jZi',type:'production',title:'司法書士教材制作',system:'Learning OS'},
+ {id:'ugaUq3kFKfsfqchT5jZi',type:'improvement',title:'司法書士学習・演習改善',system:'司法書士合格ラボ / Learning OS'},
  {id:'q0ySa5XOqGvywnNtjpmU',type:'production',title:'SNS投稿制作・在庫運用',system:'Tweets Operator'},
- {id:'world-model-development',type:'research',title:'世界モデル研究・開発',href:'/consumer-models',system:'世界モデル / 改善システム'},
+ {id:'world-model-development',type:'research',title:'世界モデル研究・開発',system:'世界モデル / 改善システム'},
  {id:'W1Ezf9gmcFe7nwYePmd0',type:'improvement',title:'Agent自己研鑽',href:'/self-improvement',system:'改善システム'},
  {id:'site-editorial-on-demand-audit',type:'improvement',title:'公開記事の品質監査・修正',system:'Sites Operator'},
  {id:'site-operations-bing-measurement',type:'monitoring',title:'検索・流入指標の継続観測',system:'Sites Operator'},
@@ -21,8 +21,9 @@ function buildCatalog(exploration,refs){
  for(const s of exploration.support||[]){
   items.push({id:s.id,type:'production',title:s.title,status:s.status??null,mission:s.mission||'',href:'/exploration-center?legacy=1&id='+encodeURIComponent(s.legacyId),contextId:'ZDwVrySLVx0PjlqdyxDK',system:'改善システム / SIWC',execution:{kind:'specialized',mode:s.mode||null,routineJobIds:s.routineJobIds||[],tools:['submarine_get'],note:'SS-05専用制作契約・既存キューのみ。探索の汎用実行は禁止。'},openRunId:s.openRunId??null,runStateKnown:false});
  }
- const byId=new Map(refs.map(c=>[c.id,c]));
- for(const f of fixed){
+ const byId=new Map(refs.filter(c=>c?.id&&c.id!=='private-agent-context'&&!c.domains?.includes('private-agent-context')).map(c=>[c.id,c]));
+ const extensions=[...byId.values()].filter(c=>c.domains?.includes('persistent-task')&&!fixed.some(f=>f.id===c.id)).flatMap(c=>{const tags=(c.domains||[]).filter(d=>d.startsWith('persistent-type:')).map(d=>d.slice('persistent-type:'.length));return tags.length===1&&types.includes(tags[0])&&tags[0]!=='exploration'?[{id:c.id,type:tags[0],title:c.title,system:'担当Context / 専門正本'}]:[]});
+ for(const f of [...fixed,...extensions]){
   const c=byId.get(f.id);if(!c||c.status==='archived'||used.has(c.id))continue;
   used.add(c.id);
   items.push({id:'activity:'+c.id,type:f.type,title:f.title,status:c.status??null,mission:c.summary||'',contextId:c.id,href:f.href||null,system:f.system,execution:{kind:'specialized',mode:null,routineJobIds:[],tools:['context_get'],note:'担当Contextの現行契約・専門正本を参照。新たな定期起動や一律採点は行わない。'},openRunId:null,runStateKnown:false});
@@ -32,8 +33,9 @@ function buildCatalog(exploration,refs){
 }
 async function list(_input={},deps={}){
  const exploration=deps.exploration||require('./explorationCenter'),registry=deps.registry||require('./contextRegistry');
- const [e,refs]=await Promise.all([exploration.list(),registry.explorationCatalogRefs(fixed.map(f=>f.id))]);
- return buildCatalog(e,refs);
+ const [e,refs,registered]=await Promise.all([exploration.list(),registry.explorationCatalogRefs(fixed.map(f=>f.id)),registry.list({domain:'persistent-task',currentOnly:true})]);
+ const combined=new Map((registered.items||[]).map(c=>[c.id,c]));for(const c of refs)combined.set(c.id,c);
+ return buildCatalog(e,[...combined.values()]);
 }
 async function get(input,deps){
  if(typeof input?.taskId!=='string'||input.taskId.length>180)throw Error('Invalid persistent task ID');

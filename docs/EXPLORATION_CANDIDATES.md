@@ -62,3 +62,5 @@ rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確�
 
 ## 継続タスクセンター
 `/persistent-tasks` は探索・制作・研究・改善・監視・収集の上位索引。探索は `/exploration-center` の既存実行・候補評価機能をそのまま利用する。SS-05は制作であり汎用探索APIから起動しない。その他の活動は明示的なContext参照と担当正本へ接続する。`persistent_task_list/get` は読取専用で、定期化や新しい実行台帳を作らない。活動の分類は主分類＋関連分類、重複集計なし。登録状態、起動方式、実行状態を区別し、未確認は未確認のまま表示する。
+
+追加登録は既存Contextに `persistent-task` と一つの `persistent-type:production|research|improvement|monitoring|collection` を付ける。探索の追加は従来の exploration-task。既存探索と重複するContextは一件として保持し、曖昧な複数主分類や非公開領域は表示しない。タグは実行・定期化の承認ではない。
