@@ -92,7 +92,6 @@ import GlobalFlashcardManagement from './components/GlobalFlashcardManagement';
 import PublicCms from './components/PublicCms';
 import CharacterLibrary from './components/CharacterLibrary';
 import ConsumerModels from './components/ConsumerModels';
-import Submarines from './components/Submarines';
 import ExplorationCenter from './components/ExplorationCenter';
 import PageErrorBoundary from './components/PageErrorBoundary';
 import Outputs from './components/Outputs';
@@ -651,7 +650,7 @@ function App() {
                 <Route path="/curation-sources" element={<Navigate to="/submarines" replace />} />
                 <Route path="/jobs/*" element={<Navigate to="/submarines?sub=job-db" replace />} />
                 <Route path="/exploration-center" element={<ExplorationCenter />} />
-                <Route path="/submarines" element={<Submarines />} />
+                <Route path="/submarines" element={<Navigate replace to={'/exploration-center?'+new URLSearchParams({...Object.fromEntries(new URLSearchParams(location.search)),legacy:'1'}).toString()+location.hash} />} />
                 <Route path="/consumer-models" element={<ConsumerModels />} />
                 <Route path="/imakoko" element={<GlobalOverview />} />
                 <Route path="/exploration" element={<Navigate replace to={'/self-improvement'+location.search+location.hash} />} />

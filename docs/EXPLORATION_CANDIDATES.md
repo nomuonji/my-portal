@@ -44,3 +44,5 @@ Contextは目的・現在地・条件の正本。候補と採点履歴は同じD
 
 ### 共通候補ID
 候補の原典・専門Operator上のIDが同一だと確認できたときは `exploration_candidate_identity_link` で安定したcanonicalRefを登録する。候補の同一性を曖昧なタイトルで推定しない。同じDBの共通identityとContext別の候補参照を結び、条件版・評価結果はContextごとに維持する。`exploration_candidate_identity_get` で評価先のみ検索できる。既存候補は後から明示的にリンク可能で、旧評価は書き換えない。同じ条件Context内で別候補が同一refにリンク済みなら拒否し既存candidateIdを返す。旧候補の自動統合は行わない。
+
+旧UIへの入口も新URLに統合。/submarines は旧 id/sub/view を保った /exploration-center?legacy=1 へのリダイレクト。旧成果評価コンポーネントは移行互換として内部で再利用し、本人の評価操作・専門正本をそのまま保持する。旧海図・装備・履歴はデータ照合完了まで閲覧可能。

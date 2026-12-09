@@ -177,3 +177,15 @@ test('a submarine chip filters the timeline on the server, and the next page is 
   fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }));
   await waitFor(() => expect(global.fetch.mock.calls.some(([url]) => url.includes('cursor=15'))).toBe(true));
 });
+
+test('embedded legacy view preserves exploration center mode while filtering and keeps feedback contract', async () => {
+  mockQuery='legacy=1';
+  render(<Submarines embedded />);
+  expect(await screen.findByRole('heading',{name:'探索成果・本人評価'})).toBeInTheDocument();
+  expect(await screen.findByText('駅前の無料足湯')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:/^Discover/}));
+  await waitFor(()=>expect(global.fetch.mock.calls.some(([url])=>url.includes('resource=submarine_haul')&&url.includes('sub=discover'))).toBe(true));
+  const post=screen.getByRole('article',{name:'駅前の無料足湯'});
+  fireEvent.click(within(post).getByRole('button',{name:'好き'}));
+  await waitFor(()=>expect(posted[0]).toMatchObject({action:'submarine_haul_feedback',submarineId:'discover',haulId:'C-002',feedbackAction:'loved'}));
+});

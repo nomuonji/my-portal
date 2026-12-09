@@ -20,3 +20,9 @@ test('new contexts extend catalog without duplicates or leaking details; namespa
  assert.equal(new Set(r.items.map(t=>t.id)).size,r.items.length);
  assert.equal(JSON.stringify(r).includes('private details'),false);
 });
+
+test('legacy source and method refs retain canonical ownership',()=>{
+ const r=buildCatalog([{id:'treasure-kw',status:'paused',haulCanonical:{where:'keywordTreasury'},routineJobIds:[],loadout:[{id:'skill',version:25,dojoId:'dojo',role:'primary',body:'not transported'}]}],[]);
+ const task=r.items.find(t=>t.legacyId==='treasure-kw');
+ assert.equal(task.canonicalStore,'keywordTreasury');assert.equal(task.methods[0].version,25);assert.equal(task.methods[0].improvementId,'dojo');assert.equal(JSON.stringify(r).includes('not transported'),false);
+});
