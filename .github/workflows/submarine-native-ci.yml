@@ -16,6 +16,7 @@ on:
       - 'src/components/Submarines*'
       - 'src/App.js'
       - 'scripts/submarine-execution-smoke.js'
+      - 'scripts/submarine-smoke.js'
       - 'functions/skillPackRegistry.js'
       - 'functions/chatContextRegistry.js'
       - 'functions/chatContextToolSchemas.js'
@@ -39,6 +40,7 @@ jobs:
       - run: node --check scripts/migrate-exploration-legacy.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
+      - run: node --test scripts/submarine-smoke.js
       - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js scripts/skill-references-smoke.js
   exploration-ui:
     runs-on: ubuntu-latest

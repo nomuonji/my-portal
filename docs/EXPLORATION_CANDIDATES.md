@@ -54,3 +54,6 @@ rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確�
 
 ### 本番移行
 #385の本番公開後、明示的なmainリリースマーカー `[exploration-legacy-v1]` の場合のみ、既存Netlify dev:exec production経路で旧錬金履歴を移行する。対象件数・原イベント・評価ID・全項目の読戻しを検証し、集計だけログに出力。新規サービス、権限、定期ジョブ、provider呼び出しなし。再実行は既存IDで冪等。既存固定Contextはタグなしでも正本状態を直接照合する。
+
+### 統一実行契約
+`exploration_center_task_get/start/finish/candidates` は一覧の taskId (`legacy:<id>` / `context:<id>`) を受け、既存の唯一の正本・実行ロックへ振り分ける。旧艦の契約・装備・本人評価は内部アダプターに残し、旧APIは互換のみ。新旧開始の競合で勝者を中断しない。SS-05制作・private scopeは対象外。既存専門候補は原典参照を維持し、未採点とAIスコアを区別する。Contextの採否条件は現行の条件正本を使用する。

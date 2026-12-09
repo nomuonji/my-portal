@@ -311,3 +311,16 @@ test('fields a cached tool schema sends as JSON strings are still accepted', asy
   const back = await subs.sortieFinish({ submarineId: 'scout', sortieId: started.sortieId, summary: 's', haul: [{ label: 'A', evidence: 'e', details: JSON.stringify({ firstStep: 'step' }) }] });
   assert.equal(back.brief.haul.awaiting[0].record.firstStep, 'step');
 });
+
+test('concurrent task and legacy launches use the same lock; neither abandons the winning sortie',async()=>{
+ const {db,subs}=await setup();
+ const rawTransaction=db.runTransaction.bind(db);let tail=Promise.resolve();
+ db.runTransaction=fn=>{const r=tail.then(()=>rawTransaction(fn));tail=r.catch(()=>{});return r};
+ await subs.commission({id:'scout',name:'Scout',summary:'S',mission:outcome,loadout:[{kind:'chat_skill',id:'helper',versionNumber:1,train:false}],...auth});
+ const results=await Promise.allSettled([subs.sortieStart({submarineId:'scout',objective:'old API'}),subs.sortieStart({submarineId:'scout',objective:'new API',noTakeover:true})]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ const winning=results.find(x=>x.status==='fulfilled').value;
+ assert.equal((await subs.get({id:'scout'})).position.openSortieId,winning.sortieId);
+ await assert.rejects(subs.sortieStart({submarineId:'scout',objective:'no takeover',noTakeover:true}),/at sea/);
+});

@@ -557,6 +557,7 @@ function createStore(options) {
     if (!snap) throw new Error('Submarine not found: ' + id);
     if (snap.status !== 'active') throw new Error('Submarine is ' + snap.status + '; only an active submarine can sail.');
     if (snap.openSortieId) {
+      if (input.noTakeover === true) throw new Error('Sortie is at sea; task start does not take over');
       const open = value(await sortieRef(id, snap.openSortieId).get());
       const age = open ? Date.now() - Date.parse(open.startedAt) : Infinity;
       if (input.takeover !== true && age < OPEN_SORTIE_TTL_MS) throw new Error('Sortie ' + snap.openSortieId + ' is at sea (since ' + open.startedAt + '). Finish it, or pass takeover=true if it was abandoned.');
@@ -586,8 +587,11 @@ function createStore(options) {
       throw error;
     }
     let sortieId;
-    await db().runTransaction(async (tx) => {
+    try { await db().runTransaction(async (tx) => {
       const sub = await loadSub(tx, id);
+      // A concurrent old/new API launch must never abandon the winner.
+      if (sub.status !== 'active' || sub.revision !== snap.revision || (sub.openSortieId || null) !== (snap.openSortieId || null)) throw new Error('Task changed or another sortie is at sea');
+      if (input.noTakeover === true && sub.openSortieId) throw new Error('Sortie is at sea; task start does not take over');
       const nativeLock = value(await tx.get(db().collection("submarineExecutionLocks").doc(id)));
       if (nativeLock?.runId && Date.parse(nativeLock.expiresAt) > Date.now()) throw new Error("Native execution is at sea");
       if (sub.openSortieId) {
@@ -607,6 +611,10 @@ function createStore(options) {
       logEvent(sub, 'sortie_started', sortieId + ': ' + objective, input.actor);
       saveSub(tx, sub);
     });
+    } catch (error) {
+      for (const run of dojoRuns) await dojo().finishRun({baseId:run.dojoId,runId:run.runId,actor:input.actor,summary:'出航できなかったため中止',verdicts:[],notMovedReason:'Sortie transaction failed: '+String(error?.message||error).slice(0,300)}).catch(()=>null);
+      throw error;
+    }
     return { sortieId, dojoRuns, brief: await get({ id }) };
   }
 
