@@ -38,3 +38,51 @@ test('catalog resolves fixed untagged contexts and excludes archived fixed refs'
  assert.equal(r.items.some(x=>x.contextId==='information-pool'),false);
  assert.equal(r.items.find(x=>x.contextId==='new').group,'taste');
 });
+
+test('one task API uses only its canonical adapter and excludes production/private and unregistered scopes',async()=>{
+ const calls=[],{createTaskAdapter}=require('../functions/explorationCenter');
+ const adapter=createTaskAdapter({
+  fleet:{get:async x=>{calls.push(['get',x]);return {mission:{acceptance:'Evidence'}}},sortieStart:async x=>{calls.push(['oldStart',x]);return {sortieId:'S-007'}},sortieFinish:async x=>{calls.push(['oldFinish',x]);return {sortie:{id:x.sortieId}}},haulList:async x=>{calls.push(['haul',x]);return {items:[{id:'C-001',status:'confirmed'}],actionsBySubmarine:{discover:[]},nextCursor:null}}},
+  registry:{explorationCatalogRefs:async ids=>[{id:ids[0],status:ids[0]==='information-pool'?'paused':'active',domains:[]}],get:async x=>({context:{id:x.id,status:'active',revision:4}})},
+  ledger:{runStart:async x=>{calls.push(['newStart',x]);return {run:{id:x.runId}}},runFinish:async x=>{calls.push(['newFinish',x]);return {run:{id:x.runId}}},list:async x=>{calls.push(['list',x]);return {items:[],nextCursor:null}}}
+ });
+ const taskId='legacy:discover',contextId='context:alchemy-system';
+ assert.equal((await adapter.taskGet({taskId})).contract.mission.acceptance,'Evidence');
+ assert.equal(calls.at(-1)[1].includeBodies,false);
+ assert.equal((await adapter.taskStart({taskId,objective:'Test',legacy:{},confirm:true})).runId,'S-007');
+ assert.equal(calls.at(-1)[1].noTakeover,true);
+ await adapter.taskFinish({taskId,runId:'S-007',summary:'Result',legacy:{haul:[{label:'A',evidence:'Evidence'}]},confirm:true});
+ assert.equal(calls.at(-1)[1].submarineId,'discover');
+ assert.equal((await adapter.taskCandidates({taskId})).items[0].status,'confirmed');
+ assert.equal((await adapter.taskStart({taskId:contextId,objective:'Find',context:{runId:'run1',expectedRevision:4},confirm:true})).runId,'run1');
+ assert.equal(calls.at(-1)[0],'newStart');
+ await adapter.taskFinish({taskId:contextId,runId:'run1',summary:'Result',context:{outcome:'blocked',nextAction:'Retry evidence'},confirm:true});
+ assert.equal(calls.at(-1)[0],'newFinish');
+ const count=calls.length;
+ await assert.rejects(adapter.taskStart({taskId:'legacy:viral-post',legacy:{},confirm:true}),/unavailable/);
+ await assert.rejects(adapter.taskGet({taskId:'context:private-agent-context'}),/unavailable/);
+ await assert.rejects(adapter.taskStart({taskId:'context:information-pool',context:{},confirm:true}),/not active/);
+ await assert.rejects(adapter.taskStart({taskId:'context:unregistered',context:{},confirm:true}),/not a registered/);
+ await assert.rejects(adapter.taskStart({taskId,legacy:{takeover:true},confirm:true}),/Takeover/);
+ await assert.rejects(adapter.taskStart({taskId,legacy:{},context:{},confirm:true}),/Supply only/);
+ assert.equal(calls.length,count);
+});
+
+test('fixed release migration proof binds operation and offset and rejects expired, unsigned or arbitrary target requests',()=>{
+ const {makeProof,verifyProof}=require('../functions/explorationLegacyRelease');
+ const env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'test-only-existing-signing-key-12345678901234567890':undefined;
+ const now=Date.now(),b=makeProof(env,{action:'batch',offset:10,sourceHash:'a'.repeat(64)},now);
+ assert.equal(verifyProof(env,b,now),true);
+ for(const x of [{...b,offset:20},{...b,action:'finalize',offset:0},{...b,sourceHash:'b'.repeat(64)},{...b,contextId:'other'},{...b,signature:'0'.repeat(64)},{}])assert.equal(verifyProof(env,x,now),false);
+ assert.equal(verifyProof(env,b,now+120001),false);
+ assert.throws(()=>makeProof(env,{action:'batch',offset:11,sourceHash:'a'.repeat(64)},now),/INVALID/);
+});
+test('release readback rejects missing data, altered payload hash and altered field even if a score was copied',()=>{
+ const {verifyRow}=require('../functions/explorationLegacyRelease'),{createHash}=require('node:crypto');
+ const row={kind:'candidate',overall:{submit:.7,reject:.2},conditions:[{id:'AL-01',met:.3,notMet:.5}],model:null,conditionRevision:null};
+ const h=createHash('sha256').update(JSON.stringify(row)).digest('hex'),snap=v=>({exists:true,data:()=>v}),c=snap({kind:'candidate'});
+ assert.deepEqual(verifyRow(row,c,snap({...row,payloadHash:h})),{conditionCount:1,unknownModel:1,unknownRevision:1});
+ assert.throws(()=>verifyRow(row,c,{exists:false}),/UNVERIFIED/);
+ assert.throws(()=>verifyRow(row,c,snap({...row,payloadHash:'x'})),/UNVERIFIED/);
+ assert.throws(()=>verifyRow(row,c,snap({...row,overall:{submit:.1,reject:.2},payloadHash:h})),/UNVERIFIED/);
+});

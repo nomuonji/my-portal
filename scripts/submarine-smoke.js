@@ -311,3 +311,44 @@ test('fields a cached tool schema sends as JSON strings are still accepted', asy
   const back = await subs.sortieFinish({ submarineId: 'scout', sortieId: started.sortieId, summary: 's', haul: [{ label: 'A', evidence: 'e', details: JSON.stringify({ firstStep: 'step' }) }] });
   assert.equal(back.brief.haul.awaiting[0].record.firstStep, 'step');
 });
+
+test('concurrent task and legacy launches use the same lock; neither abandons the winning sortie',async()=>{
+ const {db,subs}=await setup();
+ const rawTransaction=db.runTransaction.bind(db);let tail=Promise.resolve();
+ db.runTransaction=fn=>{const r=tail.then(()=>rawTransaction(fn));tail=r.catch(()=>{});return r};
+ await subs.commission({id:'scout',name:'Scout',summary:'S',mission:outcome,loadout:[{kind:'chat_skill',id:'helper',versionNumber:1,train:false}],...auth});
+ const results=await Promise.allSettled([subs.sortieStart({submarineId:'scout',objective:'old API'}),subs.sortieStart({submarineId:'scout',objective:'new API',noTakeover:true})]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(results.filter(x=>x.status==='rejected').length,1);
+ const winning=results.find(x=>x.status==='fulfilled').value;
+ assert.equal((await subs.get({id:'scout'})).position.openSortieId,winning.sortieId);
+ await assert.rejects(subs.sortieStart({submarineId:'scout',objective:'no takeover',noTakeover:true}),/at sea/);
+});
+
+test('rejected launch closes targeted dojo runs without claiming an observation',async()=>{
+  const {db,dojo,subs}=await setup();
+  await subs.commission({id:'scout',name:'Scout',summary:'S',mission:outcome,loadout,...auth});
+  // Existing hypothesis fixture, not a newly proposed research hypothesis.
+  const hypothesisId='H-999';
+  db.records.set('explorationBaseItems/finder-dojo__'+hypothesisId,{
+    id:hypothesisId,baseId:'finder-dojo',kind:'hypothesis',status:'open',stage:'conjecture',polarity:'positive',
+    title:'Finds are useful',statement:'Finds can be useful.',mechanism:'Review a real find.',
+    evidence:[],counterexamples:[],legacyIds:[],
+  });
+  const start=dojo.startRun;
+  let changed=false;
+  dojo.startRun=async args=>{
+    const result=await start(args);
+    if(!changed){changed=true;await subs.update({submarineId:'scout',name:'Renamed'});}
+    return result;
+  };
+  const input={submarineId:'scout',objective:'test find',noTakeover:true,dojoRuns:[{dojoId:'finder-dojo',targets:[{hypothesisId,prediction:'a useful find'}]}]};
+  await assert.rejects(subs.sortieStart(input),/Task changed/);
+  const brief=await dojo.get({id:'finder-dojo'});
+  assert.equal(brief.position.openRunId,null);
+  assert.equal((await subs.get({id:'scout'})).position.openSortieId,null);
+  const retry=await subs.sortieStart(input);
+  assert.equal(retry.dojoRuns.length,1);
+  await subs.sortieFinish({submarineId:'scout',sortieId:retry.sortieId,summary:'No find',notMovedReason:'No observation',dojoReports:[{dojoId:'finder-dojo',verdicts:[{hypothesisId,result:'inconclusive',observed:'No observation'}],notMovedReason:'No observation'}]});
+  assert.equal((await dojo.get({id:'finder-dojo'})).position.openRunId,null);
+});

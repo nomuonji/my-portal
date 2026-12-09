@@ -47,4 +47,69 @@ async function list({fleetStore=require('./submarineStore'),registry=require('./
  for(const c of refs)contexts.set(c.id,c);
  return buildCatalog(fleet.items||[],[...contexts.values()]);
 }
-module.exports={buildCatalog,list};
+// One public task identity. Existing stores remain the canonical execution adapters;
+// there is no second lock, second run or copied operator record.
+function parseTask(taskId){
+ const match=typeof taskId==='string'&&taskId.match(/^(legacy|context):([A-Za-z0-9][A-Za-z0-9_-]{0,159})$/);
+ if(!match||['viral-post','private-agent-context'].includes(match[2]))throw Error('Exploration task unavailable; production/private scope is separate');
+ return {kind:match[1],id:match[2],taskId};
+}
+function createTaskAdapter({fleet=require('./submarineStore'),registry=require('./contextRegistry'),ledger=require('./explorationCandidateStore')}={}){
+ async function scope(task){
+  const refs=await registry.explorationCatalogRefs([task.id]),c=refs[0];
+  if(!c||(!contextual.some(([id])=>id===task.id)&&!c.domains?.includes('exploration-task')))throw Error('Context is not a registered exploration task');
+  return c;
+ }
+ async function taskGet(input){
+  const task=parseTask(input.taskId);
+  if(task.kind==='legacy'){
+   const brief=await fleet.get({id:task.id,view:'brief',includeBodies:input.includeBodies===true});
+   return {taskId:task.taskId,kind:task.kind,contract:brief};
+  }
+  await scope(task);
+  const {context}=await registry.get({id:task.id,includeHistory:false,includeEvents:false});
+  return {taskId:task.taskId,kind:task.kind,contract:{id:context.id,title:context.title,summary:context.summary,purpose:context.purpose,status:context.status,revision:context.revision,conditionSet:context.conditionSet||null}};
+ }
+ function options(input,kind){
+  const v=kind==='legacy'?input.legacy:input.context;
+  if(!v||typeof v!=='object'||Array.isArray(v)||(kind==='legacy'?input.context:input.legacy)!==undefined)throw Error('Supply only the options for the selected task kind');
+  return v;
+ }
+ async function taskStart(input){
+  if(input.confirm!==true)throw Error('confirm=true required');
+  const task=parseTask(input.taskId),v=options(input,task.kind);
+  if(task.kind==='legacy'){
+   if(v.takeover!==undefined)throw Error('Takeover is not allowed by exploration task start');
+   const result=await fleet.sortieStart({submarineId:task.id,objective:input.objective,dojoRuns:v.dojoRuns,actor:v.actor,noTakeover:true});
+   return {taskId:task.taskId,kind:task.kind,runId:result.sortieId,result};
+  }
+  if((await scope(task)).status!=='active')throw Error('Exploration context not active');
+  const result=await ledger.runStart({contextId:task.id,objective:input.objective,runId:v.runId,expectedRevision:v.expectedRevision,methodRefs:v.methodRefs,confirm:true});
+  return {taskId:task.taskId,kind:task.kind,runId:result.run.id,result};
+ }
+ async function taskFinish(input){
+  if(input.confirm!==true)throw Error('confirm=true required');
+  const task=parseTask(input.taskId),v=options(input,task.kind);
+  if(task.kind==='legacy'){
+   const result=await fleet.sortieFinish({...v,submarineId:task.id,sortieId:input.runId,summary:input.summary});
+   return {taskId:task.taskId,kind:task.kind,runId:input.runId,result};
+  }
+  await scope(task);
+  const result=await ledger.runFinish({contextId:task.id,runId:input.runId,summary:input.summary,outcome:v.outcome,nextAction:v.nextAction,confirm:true});
+  return {taskId:task.taskId,kind:task.kind,runId:input.runId,result};
+ }
+ async function taskCandidates(input){
+  const task=parseTask(input.taskId);
+  if(task.kind==='legacy'){
+   if(input.query||input.sort||input.includeControls!==undefined)throw Error('Use legacy candidate status filter; numeric scores are not inferred');
+   const r=await fleet.haulList({submarineId:task.id,status:input.status||'all',limit:input.limit,cursor:input.cursor});
+   return {taskId:task.taskId,kind:task.kind,scoreStatus:'legacy-not-scored',items:r.items,nextCursor:r.nextCursor,actions:r.actionsBySubmarine?.[task.id]||[]};
+  }
+  if(input.status!==undefined)throw Error('Use Context candidate score/recency filter; not user feedback');
+  await scope(task);
+  return {taskId:task.taskId,kind:task.kind,...await ledger.list({contextId:task.id,query:input.query,sort:input.sort,includeControls:input.includeControls,limit:input.limit,cursor:input.cursor})};
+ }
+ return {taskGet,taskStart,taskFinish,taskCandidates};
+}
+const adapter=createTaskAdapter();
+module.exports={buildCatalog,list,parseTask,createTaskAdapter,...adapter};

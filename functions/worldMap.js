@@ -282,7 +282,7 @@ async function get() {
     explorationBases: items(6).map(summarizeExplorationBase).sort((a,b) => a.title.localeCompare(b.title)),
     submarines: items(7).filter((s) => s.status !== 'decommissioned').map(summarizeSubmarine).sort((a,b) => String(a.hull || a.name).localeCompare(String(b.hull || b.name))),
     coverage: Object.fromEntries(names.slice(1).map((n, i) => [n, results[i+1].status === 'fulfilled' ? 'loaded' : 'unavailable'])),
-    registrySemantics: {skills:'My Portal DB / chatSkills',methods:'Agent HQ Manager/Worker execution',contexts:'Independent project/domain context records and decision history',spaces:'Human Thinking Workspace only',explorationBases:'Improvement research records: each tests a DB skill or pack (trains.id) and releases the version execution uses (trains.releasedVersion); it holds the goal, hypotheses, sources, constraints and runs. Read with exploration_base_get before running that skill',submarines:'Project Submarine: each submarine is an exploration job with a user-owned mission, gear (skills/packs at their approved versions) and the haul it brings back. Read with submarine_get, sail with submarine_sortie_start / submarine_sortie_finish'}, 
+    registrySemantics: {skills:'My Portal DB / chatSkills',methods:'Agent HQ Manager/Worker execution',contexts:'Independent project/domain context records and decision history',spaces:'Human Thinking Workspace only',explorationBases:'Improvement research records: each tests a DB skill or pack (trains.id) and releases the version execution uses (trains.releasedVersion); it holds the goal, hypotheses, sources, constraints and runs. Read with exploration_base_get before running that skill',submarines:'Compatibility registry for existing exploration task contracts and SS-05 production. Use exploration_center_list and exploration_center_task_*; existing source data, approved gear and feedback remain canonical.'}, 
     warnings,
     help: '最初にWorld Homeで担当とProject/Domain別のContextsを確認する。ContextsはSpaceとは別DB。MethodはManager/Worker専用、Skillはチャット用。',
   };
@@ -294,7 +294,7 @@ const LAYERS = [
   { layer: 'World Home', question: 'どこの仕事で、正本はどこか', holds: 'routes・projects・Agent Guide', tools: 'world_map_get' },
   { layer: 'Operator / Repo', question: '数値・実データは何か', holds: '測定値・在庫・公開状態などの正本', tools: '各Operator' },
   { layer: 'Context', question: 'このプロジェクトで何が決まっていて、今どこか', holds: '目的・決定・訂正・現在地・次の行動', tools: 'context_list / context_get' },
-  { layer: 'Project Submarine（潜水艦）', question: '何を探していて、何が見つかったか', holds: '任務（何を探すか・合格条件）、装備（スキル/Pack。版は改善研究の承認条件で決める）、出航の記録、持ち帰った成果、海図（対象について分かったこと）。探索系の定期ジョブは潜水艦を出航させる', tools: 'submarine_list / submarine_get / submarine_sortie_start / submarine_sortie_finish' },
+  { layer: '探索センター', question: '何を探していて、何が見つかったか', holds: '探索対象・条件参照・候補・評価・実行履歴。旧潜水艦は既存正本と実行契約の内部アダプター。能力改善・SS-05制作は別。', tools: 'exploration_center_list / exploration_center_task_get / exploration_center_task_start / exploration_center_task_finish / exploration_center_task_candidates' },
   { layer: '改善システム', question: 'どの課題を、何を根拠に解決するか', holds: '課題階層・終了条件・仮説・施策・実験・評価・承認版。専門研究の既存正本は参照し、同じ課題や実験を二重登録しない。', tools: 'improvement_catalog / improvement_resume / improvement_plan / improvement_research_inventory' },
   { layer: 'Agent Profile', question: 'エージェント全体に共通する判断姿勢は何か', holds: '知的主体・価値観・行動原則・権限境界', tools: 'agent_profile_get' },
   { layer: 'Skill Pack', question: '何を達成するため、どのSkillを組み合わせるか', holds: '複数Skillを統括する独立した概念。工程型とIntelligence型の両方がある。承認版・専門Skill本文は参照する', tools: 'skill_pack_list / skill_pack_get' },

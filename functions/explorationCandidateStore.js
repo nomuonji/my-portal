@@ -16,9 +16,9 @@ async function contextExists(database,id,reader=ref=>ref.get()){
  if(!doc.exists||id==='private-agent-context')throw Error('Context unavailable');
  return doc;
 }
-async function contextSet(database,id,reader=ref=>ref.get()){
+async function contextSet(database,id,reader=ref=>ref.get(),activeOnly=false){
  const doc=await contextExists(database,id,reader);
- if(doc.data().status==='archived')throw Error('Context unavailable');
+ if(doc.data().status==='archived'||(activeOnly&&doc.data().status==='paused'))throw Error('Context unavailable');
  const set=projectConditions({...doc.data(),id});
  if(!set||set.status!=='ready')throw Error('Current condition set unavailable');
  return set;
@@ -72,7 +72,7 @@ async function runStart(input,{database=db()}={}){
  return database.runTransaction(async tx=>{
   const [p,r]=await Promise.all([tx.get(pool),tx.get(ref)]);
   if(r.exists){const old=r.data();if(old.requestHash!==requestHash)throw Error('Run ID conflict');return {run:old,inserted:false}}
-  const set=await contextSet(database,input.contextId,q=>tx.get(q));
+  const set=await contextSet(database,input.contextId,q=>tx.get(q),true);
   if(set.revision!==input.expectedRevision)throw Error('Condition revision changed');
   const previous=p.exists?p.data():{};
   if(previous.openRunId)throw Error('Another exploration run is open');
