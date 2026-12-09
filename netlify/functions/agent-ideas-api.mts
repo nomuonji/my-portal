@@ -424,7 +424,7 @@ export default async (request: Request) => {
         const args={contextId:url.searchParams.get("contextId")||"",candidateId:url.searchParams.get("candidateId")||undefined,sort:url.searchParams.get("sort")||undefined,query:url.searchParams.get("q")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:Number(url.searchParams.get("limit"))||20};
         return json(await (resource==="exploration_candidates"?explorationCandidate.list:resource==="exploration_candidate"?explorationCandidate.get:explorationCandidate.conditionsGet)(args));
       }
-      if (resource === "context") return json(await contextRegistry.get({id:url.searchParams.get("id")||""}));
+      if (resource === "context") return json(await contextRegistry.get({id:url.searchParams.get("id")||"",includeEvents:url.searchParams.get("includeEvents")!=="false"}));
       if (resource === "learning_inbox") return json(await learningInbox.list({limit:30}));
       if (resource === "learning_materials") return json(await learningInbox.materials({limit:30,before:url.searchParams.get("before")||undefined}));
       if (resource === "learning_material") return json(await learningInbox.getMaterial({id:url.searchParams.get("id")||""}));
@@ -687,7 +687,7 @@ export default async (request: Request) => {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
         return json(await explorationCandidate.migrate(body));
       }
-      if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,conditionChangeReason:body.conditionChangeReason,expectedRevision:body.expectedRevision,confirm:body.confirm===true}));
+      if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,conditionChangeReason:body.conditionChangeReason,expectedRevision:body.expectedRevision,confirm:body.confirm===true},{includeEvents:body.includeEvents!==false}));
       // Legacy learning handoff write action retired.
       // Legacy learning handoff write action retired.
       if (action === "context_event_create") return json(await contextRegistry.addEvent({contextId:body.contextId,kind:body.kind,summary:body.summary,detail:body.detail,source:body.source||"portal-ui",sourceUrl:body.sourceUrl,idempotencyKey:body.idempotencyKey,confirm:body.confirm===true}));
