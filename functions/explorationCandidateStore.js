@@ -52,6 +52,35 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
   return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:true};
  });
 }
+// Rank one explicit condition or the overall submission gate. Only the caller's
+// attested public payload is sent. Stored candidate evidence and private condition
+// wording stay in Portal. Each provider result (including failure) is preserved.
+async function rank(input){
+ const database=db(),set=await contextSet(database,input.contextId);
+ if(input.expectedRevision!==set.revision)throw Error('Condition revision changed');
+ if(input.confirm!==true)throw Error('confirm=true required');
+ const candidateId=key(input.candidateId,'candidateId'),evaluationId=key(input.evaluationId,'evaluationId');
+ const title=text(input.title,300,'title'),evidence=text(input.evidence,16000,'evidence');
+ const conditionId=input.conditionId||null;
+ if(conditionId&&!set.items.some(c=>c.id===conditionId))throw Error('Unknown condition');
+ const decision=require('./cloudDecision'),payload=input.rank;
+ if(!decision.validate(payload))throw Error('Invalid or unsanitized public rank payload');
+ const labels=conditionId?['met','not_met']:['submit','reject'];
+ if(payload.candidates.length!==2||labels.some(id=>!payload.candidates.some(c=>c.id===id)))throw Error('Expected pair of decision labels');
+ const requestHash=hash({candidateId,evaluationId,conditionId,expectedRevision:input.expectedRevision,title,evidence,payload});
+ const ref=root(database,input.contextId).collection('candidates').doc(candidateId).collection('evaluations').doc(evaluationId),old=await ref.get();
+ if(old.exists){if(old.data().requestHash!==requestHash)throw Error('Evaluation ID conflict');return {candidateId,evaluationId,inserted:false,result:old.data().providerResult}}
+ const result=await decision.rank(payload);
+ const scores=new Map(result.results.map(c=>[c.id,c.score]));
+ const complete=result.mode==='advisory'&&labels.every(id=>scores.has(id));
+ const overall=complete&&!conditionId?pair({submit:scores.get('submit'),reject:scores.get('reject')},'submit','reject'):null;
+ const conditions=complete&&conditionId?[{id:conditionId,...pair({met:scores.get('met'),notMet:scores.get('not_met')},'met','notMet')}]:[];
+ const row={candidateId,evaluationId,title,kind:'candidate',model:result.model||null,overall,conditions,axes:null,evidence,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>!conditionId||c.id===conditionId),evaluatedAt:new Date().toISOString(),provenance:'provider-result',verdict:'unverified',failure:complete?null:result.reason||'INCOMPLETE_PROVIDER_RESULT',providerResult:result,requestHash,publicRankInput:payload};
+ // The immutable snapshot is valid as a historical record even if the Context
+ // changes while a provider request is in flight. No result is an approval.
+ const saved=await writeRow(database,input.contextId,row);
+ return {...saved,result};
+}
 async function record(input){const database=db(),set=await contextSet(database,input.contextId);const row=validateRecord(input,set);return writeRow(database,input.contextId,row,{expectedRevision:set.revision})}
 async function list(input){
  const database=db();await contextSet(database,input.contextId);const pool=root(database,input.contextId),limit=Math.min(Math.max(Number(input.limit)||20,1),50);
@@ -88,4 +117,4 @@ async function migrate(input){
  for(const row of batch)out.push(await writeRow(database,input.contextId,row));
  return {...summary,inserted:out.filter(x=>x.inserted).length,processed:out.length,nextOffset:offset+batch.length<plan.rows.length?offset+batch.length:null};
 }
-module.exports={conditionsGet,record,list,get,migrate,validateRecord,writeRow};
+module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow};
