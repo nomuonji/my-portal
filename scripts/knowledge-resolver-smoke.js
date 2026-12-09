@@ -625,3 +625,12 @@ test('formal market idea review reads current rubric and save contract without r
  for(const q of ["Idea MemoryのAPI接続エラーを修正","市場アイデアの最終審査とは？","市場アイデアの最終審査の結果を確認","市場アイデアを新規探索して","市場アイデアを審査しないで","Idea Memoryの本人評価を記録して","記事の公開前審査をして","情報プールの収録基準に合うか審査して","既存教材動画の字幕と音声の同期だけを修正"])assert.ok(!decisionReads(q,'evaluation').some(x=>x.read.args.id==='idea-final-judge'),q);
  assert.ok(!decisionReads(positives[0],'ideation').some(x=>x.read.args.id==='idea-final-judge'));
 });
+
+
+test('formal review requires an action, not a request to cancel or inspect the rubric',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ for(const [q,want] of [["市場アイデアの最終審査をしないで",false],["市場アイデアの最終審査を中止して",false],["市場アイデアの最終審査基準を確認したい",false],["市場アイデアの最終審査を再開して",true],["事業案を審査して",true],["マネタイズ案を最終審査して",true],["市場アイデアの最終審査を行ってください",true],["既存市場アイデアの最終審査をして保存",true],["市場アイデアの最終審査の進捗は？",false],["Idea Memoryの採点履歴を確認",false],["市場アイデアの最終審査をやめて",false],["事業案を最終審査せずに保存して",false]]){
+  assert.equal(decisionReads(q,'evaluation').some(x=>x.read.args.id==='idea-final-judge'),want,q);
+  assert.equal(decisionReads(q).some(x=>x.read.args.id==='idea-final-judge'),want,q);
+ }
+});

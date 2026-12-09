@@ -274,8 +274,8 @@ function decisionReads(task,phase){
  // rubric and save/readback contract, not historical concrete examples.
  const formalIdeaReview=(!phase||phase==="evaluation")&&!technical&&!OPERATIONAL_RE.test(t)&&
    /idea\s*memory|アイデアメモリ|市場(?:の)?(?:アイデア|案)|事業(?:アイデア|案)|マネタイズ案|収益化案/i.test(t)&&
-   /最終審査|合格判定|採点(?:して|する|を|し)|審査(?:して|する|を)|評価して/.test(t)&&
-   !/とは|どういう|教えて|仕組み|仕様|履歴|結果を確認|公開|配信|本人評価|ボツを記録|goodを記録|審査しない|採点しない|審査せず|採点せず|新規.{0,12}探索|発想して/i.test(t);
+   /(?:最終審査|合格判定|採点|審査|評価)(?:を)?(?:して|する|行って|行う|実施して|実施する|再開して|再開する|続けて|続行して|続行する)/.test(t)&&
+   !/とは|どういう|教えて|仕組み|仕様|履歴|結果を確認|公開|配信|本人評価|ボツを記録|goodを記録|(?:審査|採点|合格判定|評価)(?:を)?(?:しない|せず|中止|停止|やめ|不要)|進捗|現在地|新規.{0,12}探索|発想して/i.test(t);
  if(formalIdeaReview){
   const when="evaluation",pointers=[
    {when,read:{tool:"context_get",args:{id:"market-idea-feedback-governance",includeHistory:false}},why:"独立候補固定後の重複・採否照合と本人評価境界"},
