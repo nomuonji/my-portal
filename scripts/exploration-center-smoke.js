@@ -26,3 +26,15 @@ test('legacy source and method refs retain canonical ownership',()=>{
  const task=r.items.find(t=>t.legacyId==='treasure-kw');
  assert.equal(task.canonicalStore,'keywordTreasury');assert.equal(task.methods[0].version,25);assert.equal(task.methods[0].improvementId,'dojo');assert.equal(JSON.stringify(r).includes('not transported'),false);
 });
+
+test('catalog resolves fixed untagged contexts and excludes archived fixed refs',async()=>{
+ const {list}=require('../functions/explorationCenter');
+ const r=await list({fleetStore:{list:async()=>({items:[]})},registry:{
+  list:async()=>({items:[{id:'new',status:'active',domains:['exploration-group:taste']}]}),
+  explorationCatalogRefs:async ids=>{assert.ok(ids.includes('alchemy-system'));return [{id:'alchemy-system',status:'active',summary:'Live scope'},{id:'information-pool',status:'archived'}]}
+ }});
+ assert.equal(r.items.find(x=>x.contextId==='alchemy-system').status,'active');
+ assert.equal(r.items.find(x=>x.contextId==='alchemy-system').mission,'Live scope');
+ assert.equal(r.items.some(x=>x.contextId==='information-pool'),false);
+ assert.equal(r.items.find(x=>x.contextId==='new').group,'taste');
+});

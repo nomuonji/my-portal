@@ -36,6 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js
+      - run: node --check scripts/migrate-exploration-legacy.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
       - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js scripts/skill-references-smoke.js

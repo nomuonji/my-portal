@@ -258,9 +258,18 @@ async function remove(input={}) {
  await ref.delete();
  return {id,title:current.title,deletedEvents:events.docs.length,deleted:true,legacySourcesPreserved:true};
 }
+// Read exact task registry entries without history or project reads.
+async function explorationCatalogRefs(ids){
+ const unique=[...new Set(ids)];
+ if(unique.length>20||unique.some(id=>!(/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(id))))throw Error('Invalid catalog refs');
+ const database=db(),snapshots=await Promise.all(unique.map(id=>database.collection(CONTEXTS).doc(id).get()));
+ return snapshots.filter(s=>s.exists&&s.id!=='private-agent-context').map(s=>{
+  const c=serialize(s);return {id:c.id,title:c.title,summary:c.summary,status:c.status,domains:c.domains,revision:c.revision};
+ });
+}
 async function checkCurrentConditions(input={}){
  const {context}=await get({id:input.id,includeHistory:false});
  if(context.status!=='active')return {status:'unavailable',reason:'context_not_active',items:[]};
  return checkConditions(context.conditionSet,input);
 }
-module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints,checkCurrentConditions};
+module.exports={list,get,save,remove,listEvents,addEvent,migrateLegacy,clean,legacyDoc,projectHints,checkCurrentConditions,explorationCatalogRefs};

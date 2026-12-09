@@ -84,3 +84,10 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: netlify dev:exec --context production npm run test:world-market:release
+
+      - name: Migrate reviewed exploration history once after verified release
+        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[exploration-legacy-v1]')
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          EXPLORATION_LEGACY_MIGRATION: approved-v1
+        run: netlify dev:exec --context production node scripts/migrate-exploration-legacy.js
