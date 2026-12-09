@@ -559,6 +559,10 @@ test('Dreaming: standalone authoring selects the author without loading market o
  const standalone='この題材で面白いX投稿を独立創作して';
  assert.deepEqual(decisionReads(standalone).map(x=>[x.when,x.read.tool,x.read.args.id]),[['production','chat_skill_get','social-post-creation']]);
  assert.deepEqual(decisionReads(standalone,'production').map(x=>x.read.args.id),['social-post-creation']);
+ assert.deepEqual(decisionReads('この題材で面白いX投稿を作って','ideation').map(x=>x.read.args.id),['social-post-creation']);
+ for(const phase of [undefined,'ideation'])assert.deepEqual(decisionReads('X投稿のネタ探しをして',phase).map(x=>x.read.args.id),['viral-topic-discovery']);
+ for(const q of ['投稿のネタ探しPackを正式実行','X投稿のネタ探しをして本文も作って','X投稿のネタ探しと公開審査','ツイオペの投稿のネタ探しと補充'])assert.ok(!decisionReads(q,'ideation').some(x=>x.read.args.id==='viral-topic-discovery'),q);
+ assert.ok(!decisionReads('X投稿のネタ探しをして','evaluation').some(x=>x.read.args.id==='viral-topic-discovery'));
  assert.ok(decisionReads('この題材でX投稿を作って。投稿作成Packを使う').some(x=>x.read.args.id==='viral-post-pack'));
  assert.ok(decisionReads('この題材でX投稿を独立創作して公開前に審査して').some(x=>x.read.args.id==='social-post-quality-gate'));
  assert.ok(decisionReads(standalone,'evaluation').some(x=>x.read.args.id==='social-post-quality-gate'));
