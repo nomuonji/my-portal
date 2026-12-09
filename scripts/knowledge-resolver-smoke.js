@@ -586,7 +586,7 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
  const {decisionReads,selfDevelopmentTask}=require('../functions/knowledgeResolver');
  const {bootstrapTaskRouting}=require('../functions/worldMap');
  const ids=['autonomous-capability-development','agent-agenda','W1Ezf9gmcFe7nwYePmd0'];
- const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽','創発探索','創発探索 続き','創発 続き','My Portalの創発探索を再開'];
+ const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽','創発探索','創発探索 続き','創発 続き','My Portalの創発探索を再開',"My Portalの自己研鑽をChatにやらせて","My Portalの自己研鑽を続けてください","DreamingをChatGPTに実行させてください","自己改善をチャットで進めて","創発探索をChatにやらせて","自己研鑽をChatGPTで実行して"];
  for(const task of positive){
   assert.equal(selfDevelopmentTask(task),true,task);
   const expected=/dreaming/i.test(task.normalize('NFKC'))?[...ids,'global-purpose-hierarchy']:ids;
@@ -596,7 +596,7 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
   assert.equal(result.taskRouting.contextLookup,undefined,task);
   assert.deepEqual(result.taskRouting.decisionReads[2].read,{tool:'context_get',args:{id:ids[2],includeHistory:false}});
  }
- for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査','創発探索とは？','創発探索の進捗','創発を中断','創発についての調査']){
+ for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査','創発探索とは？','創発探索の進捗','創発を中断','創発についての調査',"自己研鑽をChatにやらせていい？","My Portalの自己研鑽をChatにやらせないで","動画制作の自己改善をChatにやらせて","Dreamingの進捗をChatに教えて","DreamingをChatに中断させて","自己研鑽の終了条件をChatに変更させて","自己研鑽の教材だけをChatに精査させて"]){
   assert.equal(selfDevelopmentTask(task),false,task);
   assert.ok(!decisionReads(task).some(x=>ids.includes(x.read.args.id)),task);
  }

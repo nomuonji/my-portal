@@ -8,7 +8,7 @@ const SELF_DEVELOPMENT_IDS=["W1Ezf9gmcFe7nwYePmd0","autonomous-capability-develo
 // Explicit, unscoped manual execution commands, not mentions or status queries.
 function selfDevelopmentTask(task){
  const q=normalized(task).replace(/[。！!]+$/u,"").trim();
- return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善|創発探索|創発)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:続き(?:を)?|続行|再開|して|する|やって|進めて|実行して|お願いします)(?:\s*(?:して|やって|進めて|お願いします))?)?$/u.test(q);
+ return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善|創発探索|創発)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:(?:chat\s*gpt|chat|チャットgpt|チャット)(?:に|で)\s*(?:やらせて|実行させて|やって|実行して|続けて|進めて)|(?:続き(?:を)?|続行|再開|続けて|して|する|やって|進めて|実行して|お願いします))(?:\s*(?:して|やって|進めて|ください|下さい|お願いします))?)?$/u.test(q);
 }
 
 // Generic query scaffolding is not evidence of a mechanism match.
