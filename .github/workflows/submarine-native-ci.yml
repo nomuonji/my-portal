@@ -8,6 +8,9 @@ on:
       - 'scripts/siwc-queue-validation-smoke.js'
       - 'functions/submarineStore.js'
       - 'functions/explorationCenter.js'
+      - 'functions/persistentTaskCenter.js'
+      - 'scripts/persistent-task-smoke.js'
+      - 'src/components/PersistentTaskCenter*'
       - 'functions/explorationCandidate*'
       - 'functions/explorationLegacyImport.js'
       - 'scripts/exploration-*-smoke.js'
@@ -36,7 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js
+      - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js scripts/persistent-task-smoke.js
       - run: node --check scripts/migrate-exploration-legacy.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
@@ -51,5 +54,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: CI=true npm test -- --watchAll=false --runInBand src/components/Submarines.test.js src/components/ExplorationCenter.test.js
+      - run: CI=true npm test -- --watchAll=false --runInBand src/components/Submarines.test.js src/components/ExplorationCenter.test.js src/components/PersistentTaskCenter.test.js
       - run: CI=false npm run build
