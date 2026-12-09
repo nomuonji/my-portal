@@ -269,6 +269,42 @@ function decisionReads(task,phase){
   add({tool:"context_get",args:{id:"information-pool",includeHistory:false}},"情報プール収録の本人条件を復元し、事業案の最終採否と混同しない。採用前に根拠付きで照合");
   return reads;
  }
+ // Explicit edge-alchemy evaluation loads the owner's live conditions and
+ // execution contract. Clef is advisory; retrieval never authorizes a call.
+ const edgeReview=(!phase||phase==="evaluation")&&!technical&&!OPERATIONAL_RE.test(t)&&
+   /エッジ\s*錬金|錬金.{0,20}(?:clef|提出前|条件)|clef.{0,20}錬金/i.test(t)&&
+   /(?:審査|判定|採点|評価)(?:を)?(?:して|する|行って|行う|実施して|実施する|させて|再開して|続けて)/.test(t)&&
+   !/とは|どういう|教えて|仕組み|仕様|履歴|結果を確認|進捗|現在地|公開|配信|本人評価|(?:審査|判定|採点|評価)(?:を)?(?:しない|せず|中止|停止|やめ|不要)|新規.{0,12}探索|発想して/i.test(t);
+ if(edgeReview){
+   const when="evaluation";
+   return [
+    {when,read:{tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},why:"現行AL条件（Clef提出前審査と全候補保存を含む）を復元"},
+    {when,read:skillRead("alchemy-execution"),why:"非機密入力・条件別/総合審査・既存履歴の保存と読戻し。補助スコアを承認にしない"},
+    {when,read:{tool:"context_get",args:{id:"market-idea-feedback-governance",includeHistory:false}},why:"候補固定後の重複照合と正式提出の境界"},
+    {when,read:skillRead("idea-final-judge"),why:"既存6軸非相殺ゲート。Clefは代替しない"},
+    {when,read:skillRead("market-research-orchestrator"),why:"正式提出時のv4原子保存と読戻し"},
+    {when,read:{tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},why:"承認版の責務を維持"}
+   ];
+ }
+ // A formal market-idea review is a separate decision from ideation, user
+ // feedback recording, publication, or API maintenance. Load the existing
+ // rubric and save/readback contract, not historical concrete examples.
+ const formalIdeaReview=(!phase||phase==="evaluation")&&!technical&&!OPERATIONAL_RE.test(t)&&
+   /idea\s*memory|アイデアメモリ|市場(?:の)?(?:アイデア|案)|事業(?:アイデア|案)|マネタイズ案|収益化案/i.test(t)&&
+   /(?:最終審査|合格判定|採点|審査|評価)(?:を)?(?:して|する|行って|行う|実施して|実施する|再開して|再開する|続けて|続行して|続行する)/.test(t)&&
+   !/とは|どういう|教えて|仕組み|仕様|履歴|結果を確認|公開|配信|本人評価|ボツを記録|goodを記録|(?:審査|採点|合格判定|評価)(?:を)?(?:しない|せず|中止|停止|やめ|不要)|進捗|現在地|新規.{0,12}探索|発想して/i.test(t);
+ if(formalIdeaReview){
+  const when="evaluation",pointers=[
+   {when,read:{tool:"context_get",args:{id:"market-idea-feedback-governance",includeHistory:false}},why:"独立候補固定後の重複・採否照合と本人評価境界"},
+   {when,read:skillRead("idea-final-judge"),why:"現行6軸非相殺の最終審査。本人採否や初回評価を捏造しない"},
+   {when,read:skillRead("market-research-orchestrator"),why:"現行v4の正式提出・原子保存・読戻し契約"}
+  ];
+  if(/事業(?:アイデア|案)|マネタイズ|収益|金脈|錬金/.test(t)){
+   pointers.push({when,read:{tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},why:"収益事業の固有エッジ・複利性・初動容易性と既存ゲート"});
+   pointers.push({when,read:{tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},why:"承認済み収益Packの評価責務を維持"});
+  }
+  return pointers;
+ }
  // Resolve the existing execution contract before broad creative advice.
  // For cross-system requests with a concrete commercial target, keep the
  // limited read budget on the target, rather than loading portfolio registries.

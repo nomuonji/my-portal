@@ -603,3 +603,46 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
   assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(ids),query);
  }
 });
+
+
+test('formal market idea review reads current rubric and save contract without routing unrelated tasks',async()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const required=['market-idea-feedback-governance','idea-final-judge','market-research-orchestrator'];
+ const positives=["既存の市場アイデアを最終審査してIdea Memoryへ保存","事業アイデアの最終審査をして","Idea Memoryの候補を採点して登録","既存の収益化案の合格判定をして"];
+ for(const q of positives){
+  for(const phase of [undefined,'evaluation']){
+   const reads=decisionReads(q,phase);
+   for(const id of required)assert.ok(reads.some(x=>x.read.args.id===id),q+': '+id);
+   assert.ok(reads.every(x=>x.when==='evaluation'&&!x.read.args.referencePaths),q);
+   const r=await bootstrapTaskRouting([],q,phase,async()=>{throw Error('Unexpected broad lookup')});
+   assert.deepEqual(r.taskRouting.decisionReads,reads,q);
+  }
+ }
+ const commercial=decisionReads(positives[1],'evaluation');
+ assert.ok(commercial.some(x=>x.read.args.id==='alchemy-system'));
+ assert.ok(commercial.some(x=>x.read.args.id==='monetization-intelligence'&&x.read.args.manifestOnly===true));
+ for(const q of ["Idea MemoryのAPI接続エラーを修正","市場アイデアの最終審査とは？","市場アイデアの最終審査の結果を確認","市場アイデアを新規探索して","市場アイデアを審査しないで","Idea Memoryの本人評価を記録して","記事の公開前審査をして","情報プールの収録基準に合うか審査して","既存教材動画の字幕と音声の同期だけを修正"])assert.ok(!decisionReads(q,'evaluation').some(x=>x.read.args.id==='idea-final-judge'),q);
+ assert.ok(!decisionReads(positives[0],'ideation').some(x=>x.read.args.id==='idea-final-judge'));
+});
+
+
+test('formal review requires an action, not a request to cancel or inspect the rubric',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ for(const [q,want] of [["市場アイデアの最終審査をしないで",false],["市場アイデアの最終審査を中止して",false],["市場アイデアの最終審査基準を確認したい",false],["市場アイデアの最終審査を再開して",true],["事業案を審査して",true],["マネタイズ案を最終審査して",true],["市場アイデアの最終審査を行ってください",true],["既存市場アイデアの最終審査をして保存",true],["市場アイデアの最終審査の進捗は？",false],["Idea Memoryの採点履歴を確認",false],["市場アイデアの最終審査をやめて",false],["事業案を最終審査せずに保存して",false]]){
+  assert.equal(decisionReads(q,'evaluation').some(x=>x.read.args.id==='idea-final-judge'),want,q);
+  assert.equal(decisionReads(q).some(x=>x.read.args.id==='idea-final-judge'),want,q);
+ }
+});
+
+
+test('explicit edge alchemy review loads current conditions without starting Clef for unrelated tasks',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const required=["alchemy-system","alchemy-execution","market-idea-feedback-governance","idea-final-judge","market-research-orchestrator","monetization-intelligence"];
+ for(const q of ["エッジ錬金の新規案をClefで提出前審査して候補と点数を保存","エッジ錬金の条件で判定して","エッジ錬金案をClefで審査して"]){
+  for(const phase of [undefined,'evaluation']) assert.deepEqual(decisionReads(q,phase).map(x=>x.read.args.id),required,q);
+ }
+ for(const q of ["錬金のClef候補履歴を見せて","Clefで記事品質を評価して","エッジ錬金の審査を中止して","エッジ錬金の審査基準を確認","エッジ錬金案を発想して","エッジ錬金のClef API接続エラーを修正","エッジ錬金の評価をやめて"]){
+  assert.notDeepEqual(decisionReads(q,'evaluation').map(x=>x.read.args.id),required,q);
+ }
+});
