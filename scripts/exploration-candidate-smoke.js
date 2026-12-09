@@ -1,0 +1,48 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {parseLegacy}=require('../functions/explorationLegacyImport');
+const {validateRecord,writeRow}=require('../functions/explorationCandidateStore');
+function event(n,detail){return {id:String(n).padStart(64,'0'),summary:'Clef候補保存 '+String(n).padStart(2,'0')+'｜test',createdAt:'2026-12-09T17:'+String(n).padStart(2,'0')+':00.000Z',detail}}
+test('legacy re-evaluation does not overwrite first score or invent missing data',()=>{
+ const events=[event(3,'pnp｜original title｜0.5958｜0.0389｜0.5569｜不合格'),event(5,'lureo｜rights｜submit 0.7563｜reject 0.0210｜差0.7353\nweb-business-resale｜resale｜submit 0.247（報告）｜reject 不明'),event(12,'pnp｜再評価: .0447/.0154/.0293。旧 .5958/.0389 は保持。\npuzzlehunt-itch｜puzzle｜.4219/.0272/.3947｜説明\npuzzlehunt-itch条件別met/not_met: AL-01 .1/.2; AL-02 .1/.2; AL-03 .1/.2; AL-04 .1/.2; AL-05 .1/.2; AL-06 .1/.2; AL-07 .1/.2; AL-08 .1/.2。')];
+ const p=parseLegacy(events.reverse());
+ assert.deepEqual(p.issues,[]);
+ assert.equal(p.candidateCount,4);assert.equal(p.conditionCount,8);
+ assert.deepEqual(p.rows.filter(r=>r.candidateId==='pnp').map(r=>r.overall.submit),[.5958,.0447]);
+ assert.equal(p.rows.find(r=>r.candidateId==='web-business-resale').overall.reject,null);
+ assert.equal(p.rows[0].conditionRevision,null);assert.equal(p.rows[0].model,null);
+});
+test('legacy initial and re-evaluated scores are independent',()=>{
+ const p=parseLegacy([event(19,'local-sound-corpus｜sound｜.2320/.0309/.2011｜evidence\nhistorical-ornament-design｜design｜初回.8124/.0389/.7735、追加競合精査後.0444/.0312/.0132。9軸3/2/2/2/3/3/1/3/3\nsource-acquisition-index｜index｜.2523/.0197/.2326｜evidence\n条件別met/not_met：\nsound .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2\nornament .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2\nindex .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2')]);
+ assert.equal(p.candidateCount,3);assert.equal(p.conditionCount,24);assert.equal(p.rows.length,4);assert.deepEqual(p.issues,[]);
+ const a=p.rows.filter(r=>r.candidateId==='historical-ornament-design');assert.equal(a[0].overall.submit,.8124);assert.equal(a[1].overall.submit,.0444);assert.equal(a[0].conditions.length,0);assert.equal(a[1].conditions.length,8);assert.equal(a[0].axes,null);assert.equal(a[1].axes.length,9);
+});
+const set={revision:4,items:[{id:'C-01',kind:'required',text:'Evidence'}]};
+const valid={candidateId:'alpha',evaluationId:'e1',title:'Candidate',expectedRevision:4,evidence:'Not verified',overall:{submit:.7,reject:.2},conditions:[{id:'C-01',met:.2,notMet:.6}],confirm:true};
+test('record validation enforces actual score ranges, current conditions and no auto-approval',()=>{
+ const row=validateRecord(valid,set);
+ assert.equal(row.overall.margin,.5);assert.equal(row.conditions[0].margin,-.4);assert.deepEqual(row.conditionSnapshot,set.items);
+ for(const x of [{expectedRevision:3},{verdict:'approved'},{overall:{submit:2,reject:.2}},{conditions:[{id:'C-02',met:.2,notMet:.6}]},{conditions:[...valid.conditions,...valid.conditions]},{confirm:false},{sourceUrls:['javascript:alert(1)']}])assert.throws(()=>validateRecord({...valid,...x},set));
+ assert.equal(validateRecord({...valid,overall:undefined,conditions:[],failure:'UNAVAILABLE'},set).overall,null);
+});
+function fake(){
+ const docs=new Map();
+ class Ref{constructor(path){this.path=path;}collection(name){return new Ref(this.path+'/'+name)}doc(id){return new Ref(this.path+'/'+id)}get(){return Promise.resolve({exists:docs.has(this.path),data:()=>docs.get(this.path)})}}
+ return {docs,collection:name=>new Ref(name),runTransaction:async fn=>{const pending=[];const result=await fn({get:r=>r.get(),set:(r,v)=>pending.push([r.path,v])});for(const [p,v] of pending)docs.set(p,v);return result}};
+}
+test('separate rows and exact idempotency: re-evaluation updates projection without erasing evidence',async()=>{
+ const db=fake(),r=validateRecord(valid,set);
+ const a={...r,recordedAt:'2026-12-09T00:00:00Z'};
+ assert.equal((await writeRow(db,'scope',a)).inserted,true);
+ assert.equal((await writeRow(db,'scope',a)).inserted,false);
+ await assert.rejects(writeRow(db,'scope',{...a,evidence:'changed'}),/conflict/);
+ const b={...a,evaluationId:'e2',overall:{submit:.1,reject:.8,margin:-.7},recordedAt:'2026-12-10T00:00:00Z'};
+ await writeRow(db,'scope',b);
+ const path='explorationCandidatePools/scope/candidates/alpha';
+ assert.equal(db.docs.get(path).evaluationCount,2);assert.equal(db.docs.get(path).latestOverall.submit,.1);
+ assert.equal(db.docs.get(path+'/evaluations/e1').overall.submit,.7);
+ assert.equal(db.docs.get(path+'/evaluations/e2').overall.submit,.1);
+ await writeRow(db,'scope',{...a,evaluationId:'e3',overall:null,conditions:[],recordedAt:'2026-12-11T00:00:00Z'});
+ assert.equal(db.docs.get(path).latestOverall.submit,.1);
+ assert.equal(db.docs.get(path).evaluationCount,3);
+});
