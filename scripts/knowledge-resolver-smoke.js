@@ -608,3 +608,36 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
   assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(ids),query);
  }
 });
+
+
+test('Dreaming: existing domain assets are reachable in fresh ordinary requests without unrelated gates',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const cases=[
+  ['My Worldの文明の新しい場面を画像化して','production',['world-model-development']],
+  ['My Worldの新規キャラクターを生成して','production',['my-world-character-creation','world-model-development']],
+  ['Curioで俺好みの未知の文化を探して','ideation',['curio-editorial-workflow','curio-interest-research']],
+  ['俺の保有エッジで小資本ビジネスを考えて','ideation',['personal-edge-inventory','asset-first-monetization-ideation','market-research-orchestrator','market-idea-feedback-governance']],
+  ['司法書士の横断的アクティブリコール教材を作って','production',['legacy-YDdXPTFVRe1lSmb9GwgF','comprehension-design','cognitive-interaction-design','primary-source-writing-gate']],
+  ['The Annotated Worldの英語教材を動画制作して','production',['sYc4YfteomqM7QC1qGNq','comprehension-design','primary-source-writing-gate']],
+  ['俺の好みの作品を推薦して','ideation',['personal-media-recommendations']]
+ ];
+ for(const [q,phase,ids] of cases){
+  const actual=decisionReads(q,phase);
+  assert.deepEqual(actual.map(x=>x.read.args.id),ids,q);
+  assert.ok(!actual.some(x=>['self_model_context','taste_evidence_list','skill_pack_get'].includes(x.read.tool)),q);
+  const r=await bootstrapTaskRouting([],q,phase,async()=>{throw Error('Unexpected broad lookup')});
+  assert.deepEqual(r.taskRouting.decisionReads.map(x=>x.read.args.id),ids,q);
+ }
+ const world=decisionReads('世界モデルを使って社会制度の相互作用を考える','ideation');
+ assert.ok(world.some(x=>x.read.args.id==='world-model-development'));
+ assert.ok(world.some(x=>x.read.args.id==='consumer-model-context'));
+ for(const [q,id] of [
+ ['My Worldの公開状況を教えて','world-model-development'],
+ ['CurioのAPI接続エラーを直して','curio-interest-research'],
+ ['司法書士のアクティブリコールとは何か','legacy-YDdXPTFVRe1lSmb9GwgF'],
+ ['保有エッジの一覧を教えて','asset-first-monetization-ideation'],
+ ['顧客向けに俺の好みの作品を推薦して','personal-media-recommendations'],
+ ['The Annotated Worldの配信審査','sYc4YfteomqM7QC1qGNq']
+ ])assert.ok(!decisionReads(q).some(x=>x.read.args.id===id),q);
+ assert.ok(!decisionReads('My Worldの文明の画像を生成して','publication').some(x=>x.read.args.id==='world-model-development'));
+});
