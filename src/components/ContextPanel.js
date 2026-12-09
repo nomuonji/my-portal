@@ -195,7 +195,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             {detail.conditionSet.items.map(c=><Box key={c.id} sx={{mt:1,overflowWrap:'anywhere'}}><Stack direction="row" gap={.6}><Chip size="small" label={c.id}/><Chip size="small" variant="outlined" label={c.typeLabel}/></Stack><Typography variant="body2" sx={{mt:.35}}>{c.text}</Typography></Box>)}
             <Typography variant="caption" color="text.secondary">正本：既決事項・禁止事項。条件判定は成果物ごとに行う。</Typography>
           </Box>}
-          {detail?.conditionSet?.status==='ready'&&<ExplorationCandidates key={'exploration-'+detail.id} context={detail} api={api}/>}
+          {detail?.id&&detail.id!=='private-agent-context'&&<ExplorationCandidates key={'exploration-'+detail.id} context={detail} api={api}/>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
             ...(detail?.improvement?.mode!=='active'&&!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),

@@ -48,3 +48,6 @@ Contextは目的・現在地・条件の正本。候補と採点履歴は同じD
 旧UIへの入口も新URLに統合。/submarines は旧 id/sub/view を保った /exploration-center?legacy=1 へのリダイレクト。旧成果評価コンポーネントは移行互換として内部で再利用し、本人の評価操作・専門正本をそのまま保持する。旧海図・装備・履歴はデータ照合完了まで閲覧可能。
 
 新規rank/recordに canonicalRef を指定すると、共通IDとContext内候補参照を評価と同一トランザクションで登録する。既存の参照は identity_get の canonicalRef で先に解決し、同一Contextでは既存candidateIdを再利用する。条件版/評価の履歴は保持。
+
+### 再送・実行終了・履歴閲覧
+rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確保する。同じIDと同じ入力の並行再送は pending、完了後は同じ保存済み結果を返す。異なる入力は拒否。実行途中で終了したrunへの遅着結果は `lateResult` を付けて評価履歴に残し、終了済みrunの集計と次runを変更しない。終了時の未完了件数は pendingRankCountAtFinish。プロセス喪失など結果不明の予約は自動再送しない（重複課金防止）。履歴list/getは条件の削除・変更・archived化に依存しない。新評価には現行の有効条件が引き続き必要。

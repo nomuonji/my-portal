@@ -26,9 +26,16 @@ test('record validation enforces actual score ranges, current conditions and no 
  assert.equal(validateRecord({...valid,overall:undefined,conditions:[],failure:'UNAVAILABLE'},set).overall,null);
 });
 function fake(){
- const docs=new Map();
- class Ref{constructor(path){this.path=path;}collection(name){return new Ref(this.path+'/'+name)}doc(id){return new Ref(this.path+'/'+id)}get(){return Promise.resolve({exists:docs.has(this.path),data:()=>docs.get(this.path)})}}
- return {docs,collection:name=>new Ref(name),runTransaction:async fn=>{const pending=[];const result=await fn({get:r=>r.get(),set:(r,v)=>pending.push([r.path,v])});for(const [p,v] of pending)docs.set(p,v);return result}};
+ const docs=new Map();let tail=Promise.resolve();
+ class Ref{
+  constructor(path){this.path=path;this.id=path.split('/').at(-1)}
+  collection(name){return new Ref(this.path+'/'+name)}
+  doc(id){return new Ref(this.path+'/'+id)}
+  get(){if(this.n!=null){const rows=[...docs.keys()].filter(p=>p.startsWith(this.path+'/')&&p.split('/').length===this.path.split('/').length+1).slice(0,this.n).map(p=>({id:p.split('/').at(-1),data:()=>docs.get(p)}));return Promise.resolve({docs:rows})}return Promise.resolve({exists:docs.has(this.path),data:()=>docs.get(this.path)})}
+  orderBy(){return this}
+  limit(n){this.n=n;return this}
+ }
+ return {docs,collection:name=>new Ref(name),runTransaction:fn=>{const result=tail.then(async()=>{const pending=[];const value=await fn({get:r=>r.get(),set:(r,v)=>pending.push([r.path,v])});for(const [p,v] of pending)docs.set(p,v);return value});tail=result.catch(()=>{});return result}};
 }
 test('separate rows and exact idempotency: re-evaluation updates projection without erasing evidence',async()=>{
  const db=fake(),r=validateRecord(valid,set);
@@ -134,4 +141,70 @@ test('new evaluations reserve canonical reference atomically across scopes; dupl
  assert.equal(JSON.stringify([...database.docs]),snapshot);
  await assert.rejects(writeRow(database,'scope',{...row,canonicalRef:'catalog:other',evaluationId:'e2'}),/already linked/);
  assert.equal(JSON.stringify([...database.docs]),snapshot);
+});
+
+const activeContext={revision:4,status:'active',decisions:'## 条件一覧｜test\n- C-01｜必須｜private wording'};
+const rankPayload={nonSensitive:true,task:'Assess public evidence',criterion:'Evidence exists',candidates:[{id:'met',description:'Evidence found'},{id:'not_met',description:'Evidence not found'}]};
+const pendingInput={contextId:'scope',candidateId:'alpha',evaluationId:'overlap',title:'Candidate',expectedRevision:4,conditionId:'C-01',evidence:'private evidence',rank:rankPayload,confirm:true};
+const providerResponse={mode:'advisory',model:'clef',results:[{id:'met',score:.8},{id:'not_met',score:.1}]};
+function delayedProvider(){
+ let release,entered,calls=0;const started=new Promise(r=>{entered=r}),response=new Promise(r=>{release=r});
+ return {started,release:()=>release(providerResponse),get calls(){return calls},decision:{validate:require('../functions/cloudDecision').validate,rank:async()=>{calls++;entered();return response}}};
+}
+test('overlapping rank retries reserve before provider call and retrieve completed result even after archival',async()=>{
+ const {rank}=require('../functions/explorationCandidateStore'),database=fake(),p=delayedProvider();
+ database.docs.set('contexts/scope',activeContext);
+ const deps={database,decision:p.decision},first=rank(pendingInput,deps);
+ await p.started;
+ const second=await rank(pendingInput,deps);
+ assert.equal(second.status,'pending');assert.equal(second.result,null);assert.equal(p.calls,1);
+ await assert.rejects(rank({...pendingInput,evidence:'different'},deps),/conflict/);
+ await assert.rejects(writeRow(database,'scope',validateRecord({...valid,evaluationId:'overlap'},set)),/reserved/);
+ database.docs.set('contexts/scope',{status:'archived',revision:5,decisions:''});
+ p.release();assert.equal((await first).inserted,true);
+ const retry=await rank(pendingInput,deps);
+ assert.equal(retry.status,'completed');assert.deepEqual(retry.result,providerResponse);assert.equal(p.calls,1);
+ await assert.rejects(rank({...pendingInput,evaluationId:'new'},deps),/Context unavailable/);
+});
+test('interruption preserves a returned provider result without altering the finished run or new run',async()=>{
+ const {rank,runStart,runFinish}=require('../functions/explorationCandidateStore'),database=fake(),p=delayedProvider();
+ database.docs.set('contexts/scope',activeContext);
+ const start={contextId:'scope',runId:'run1',expectedRevision:4,objective:'Explore',confirm:true};
+ await runStart(start,{database});
+ const pending=rank({...pendingInput,runId:'run1'},{database,decision:p.decision});
+ await p.started;
+ const ended=await runFinish({contextId:'scope',runId:'run1',outcome:'interrupted',summary:'Interrupted',nextAction:'Read late results',confirm:true},{database});
+ assert.equal(ended.run.pendingRankCountAtFinish,1);
+ const runPath='explorationCandidatePools/scope/runs/run1',before=JSON.stringify(database.docs.get(runPath));
+ await runStart({...start,runId:'run2'},{database});
+ p.release();assert.equal((await pending).inserted,true);
+ const e=database.docs.get('explorationCandidatePools/scope/candidates/alpha/evaluations/overlap');
+ assert.equal(e.lateResult,true);assert.equal(e.conditions[0].met,.8);assert.equal(e.runId,'run1');
+ assert.equal(JSON.stringify(database.docs.get(runPath)),before);
+ assert.equal(database.docs.get('explorationCandidatePools/scope/runs/run2').evaluationCount,0);
+});
+test('historical list and detail are readable after conditions removed or archive, new ranking remains forbidden',async()=>{
+ const {list,get,rank}=require('../functions/explorationCandidateStore'),database=fake();
+ const old=process.env.PORTAL_DB_BACKEND;process.env.PORTAL_DB_BACKEND='turso';
+ try{
+  await writeRow(database,'scope',validateRecord(valid,set));
+  for(const status of ['active','archived']){
+   database.docs.set('contexts/scope',{status,revision:8,decisions:''});
+   assert.equal((await list({contextId:'scope'},{database})).items[0].id,'alpha');
+   const detail=await get({contextId:'scope',candidateId:'alpha'},{database});
+   assert.equal(detail.evaluations[0].conditionRevision,4);
+   assert.equal(detail.evaluations[0].conditionSnapshot[0].text,'Evidence');
+  }
+  database.docs.set('contexts/private-agent-context',activeContext);
+  await assert.rejects(list({contextId:'private-agent-context'},{database}),/Context unavailable/);
+ }finally{if(old===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=old}
+});
+test('provider exceptions are preserved as unavailable and reservation completes',async()=>{
+ const {rank}=require('../functions/explorationCandidateStore'),database=fake();
+ database.docs.set('contexts/scope',activeContext);
+ const decision={validate:require('../functions/cloudDecision').validate,rank:async()=>{throw Error('network')}};
+ const r=await rank(pendingInput,{database,decision});
+ assert.equal(r.result.reason,'PROVIDER_EXCEPTION');assert.equal(r.status,'completed');
+ const e=database.docs.get('explorationCandidatePools/scope/candidates/alpha/evaluations/overlap');
+ assert.equal(e.failure,'PROVIDER_EXCEPTION');assert.equal(e.overall,null);
 });

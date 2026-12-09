@@ -34,7 +34,7 @@ function TaskContext({id,initialCandidateId=''}){
  if(state.error)return <Alert severity="warning">担当Context取得失敗：{state.error}</Alert>;
  const c=state.data?.context;if(!c)return <Alert severity="warning">担当Context未取得</Alert>;
  return <Stack gap={1.5}><Typography variant="subtitle2">{c.title} · rev.{c.revision} · {statusLabel(c.status)}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{c.purpose||c.summary}</Typography>
- {c.conditionSet?.status==='ready'?<><Box component="details"><Typography component="summary" variant="body2">現行採否条件</Typography>{c.conditionSet.items.map(x=><Typography key={x.id} variant="body2" sx={{my:.5}}>{x.id} · {x.typeLabel} · {x.text}</Typography>)}</Box><ExplorationCandidates key={id+':'+initialCandidateId} context={c} api={api} initialCandidateId={initialCandidateId}/><RunHistory key={'runs-'+id} id={id}/></>:<Alert severity="info">現行条件一覧が未整備です。未評価を不合格や0点と扱いません。</Alert>}</Stack>;
+ {c.conditionSet?.status==='ready'?<><Box component="details"><Typography component="summary" variant="body2">現行採否条件</Typography>{c.conditionSet.items.map(x=><Typography key={x.id} variant="body2" sx={{my:.5}}>{x.id} · {x.typeLabel} · {x.text}</Typography>)}</Box></>:<Alert severity="info">現行条件一覧が未整備です。過去の評価は閲覧できます。未評価を不合格や0点と扱いません。</Alert>}<ExplorationCandidates key={id+':'+initialCandidateId} context={c} api={api} initialCandidateId={initialCandidateId}/><RunHistory key={'runs-'+id} id={id}/></Stack>;
 }
 function ExplorationCatalog(){
  const [params,setParams]=useSearchParams(),[revision,refresh]=useState(0);
