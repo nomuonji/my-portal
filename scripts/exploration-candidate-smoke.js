@@ -122,3 +122,16 @@ test('canonical identity links scopes without rewriting evaluations or allowing 
  assert.equal(JSON.stringify(database.docs.get(p+'/evaluations/e1')),before);
  assert.equal(database.docs.get('explorationCandidateIdentities/'+linked.identityId+'/scopes/other').candidateId,'alpha');
 });
+
+test('new evaluations reserve canonical reference atomically across scopes; duplicate scope is rejected before any write',async()=>{
+ const database=fake(),row=validateRecord({...valid,canonicalRef:'catalog:shared'},set);
+ await writeRow(database,'scope',row);
+ await writeRow(database,'other',row);
+ const path='explorationCandidatePools/scope/candidates/alpha',id=database.docs.get(path).identityId;
+ assert.equal(database.docs.get('explorationCandidatePools/other/candidates/alpha').identityId,id);
+ const snapshot=JSON.stringify([...database.docs]);
+ await assert.rejects(writeRow(database,'scope',{...row,candidateId:'duplicate'}),/already mapped/);
+ assert.equal(JSON.stringify([...database.docs]),snapshot);
+ await assert.rejects(writeRow(database,'scope',{...row,canonicalRef:'catalog:other',evaluationId:'e2'}),/already linked/);
+ assert.equal(JSON.stringify([...database.docs]),snapshot);
+});

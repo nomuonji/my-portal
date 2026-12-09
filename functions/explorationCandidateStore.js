@@ -42,13 +42,14 @@ async function identityLink(input,{database=db()}={}){
  });
 }
 async function identityGet(input,{database=db()}={}){
- const id=key(input.identityId,'identityId'),ref=identityDoc(database,id),s=await ref.get();
- if(!s.exists)throw Error('Candidate identity not found');
+ if(Boolean(input.identityId)===Boolean(input.canonicalRef))throw Error('Supply exactly one identityId or canonicalRef');
+ const id=input.identityId?key(input.identityId,'identityId'):identityKey(input.canonicalRef),ref=identityDoc(database,id),s=await ref.get();
+ if(!s.exists)return {found:false,identityId:id,identity:null,scopes:[],nextCursor:null};
  const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  let q=ref.collection('scopes').orderBy(FieldPath.documentId());
  if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.identityId!==id)throw Error('Invalid cursor');q=q.startAfter(key(c.contextId,'contextId'))}
  const scopes=await q.limit(limit+1).get(),docs=scopes.docs.slice(0,limit),last=docs.at(-1);
- return {identity:s.data(),scopes:docs.map(d=>d.data()),nextCursor:scopes.docs.length>limit?Buffer.from(JSON.stringify({identityId:id,contextId:last.id})).toString('base64url'):null};
+ return {found:true,identityId:id,identity:s.data(),scopes:docs.map(d=>d.data()),nextCursor:scopes.docs.length>limit?Buffer.from(JSON.stringify({identityId:id,contextId:last.id})).toString('base64url'):null};
 }
 const runDoc=(pool,id)=>pool.collection('runs').doc(key(id,'runId'));
 function checkRun(snap,revision){
@@ -120,7 +121,7 @@ function validateRecord(input,set){
  const evidenceCheck=input.assessment===true?checkConditions(set,{expectedRevision:set.revision,judgments}):null;
  if(judgments.length&&input.assessment!==true)throw Error('Judgments require assessment=true');
  const refs=(input.sourceUrls||[]).map(v=>{const u=new URL(v);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||v.length>1000)throw Error('Invalid source URL');return v});
- return {candidateId,evaluationId,...(input.runId?{runId:key(input.runId,'runId')}:{ }),title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||input.assessment===true||seen.has(c.id)),evidenceCheck,evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
+ return {candidateId,evaluationId,...(input.runId?{runId:key(input.runId,'runId')}:{ }),...(input.canonicalRef?{canonicalRef:text(input.canonicalRef,1000,'canonicalRef')}:{ }),title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||input.assessment===true||seen.has(c.id)),evidenceCheck,evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
 }
 async function writeRow(database,contextId,row,{expectedRevision=null}={}){
  const pool=root(database,contextId),candidateRef=pool.collection('candidates').doc(key(row.candidateId,'candidateId')),evaluationRef=candidateRef.collection('evaluations').doc(key(row.evaluationId,'evaluationId'));
@@ -133,14 +134,26 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
   const runRef=row.runId?runDoc(pool,row.runId):null;
   const run=runRef?checkRun(await tx.get(runRef),row.conditionRevision):null;
   const previous=candidate.exists?candidate.data():{};
+  const identityId=row.canonicalRef?identityKey(row.canonicalRef):previous.identityId||null;
+  let identity=null,scope=null,identitySnap=null,scopeSnap=null;
+  if(row.canonicalRef){
+   if(row.kind==='control')throw Error('Control cannot be linked');
+   if(previous.identityId&&previous.identityId!==identityId)throw Error('Candidate already linked to another identity');
+   identity=identityDoc(database,identityId);scope=identity.collection('scopes').doc(key(contextId,'contextId'));
+   [identitySnap,scopeSnap]=await Promise.all([tx.get(identity),tx.get(scope)]);
+   if(identitySnap.exists&&identitySnap.data().canonicalRef!==row.canonicalRef)throw Error('Identity collision');
+   if(scopeSnap.exists&&scopeSnap.data().candidateId!==row.candidateId)throw Error('Identity already mapped to candidate '+scopeSnap.data().candidateId);
+  }
   const recordedAt=row.recordedAt||new Date().toISOString();
   const previousLatest=previous.latestOverall;
   const updateOverall=!!row.overall&&(!previousLatest||String(recordedAt)>=String(previousLatest.recordedAt));
   const latestOverall=updateOverall?{...row.overall,recordedAt,evaluationId:row.evaluationId,conditionRevision:row.conditionRevision,model:row.model,verdict:row.verdict}:previousLatest||null;
   const latest=String(recordedAt)>=String(previous.updatedAt||'');
+  if(identity&&!identitySnap.exists)tx.set(identity,{identityId,canonicalRef:row.canonicalRef,createdAt:recordedAt});
+  if(scope&&!scopeSnap.exists)tx.set(scope,{contextId,candidateId:row.candidateId});
   tx.set(evaluationRef,{...row,recordedAt,payloadHash});
   if(runRef)tx.set(runRef,{...run,evaluationCount:(run.evaluationCount||0)+1});
-  tx.set(candidateRef,{id:row.candidateId,...(previous.identityId?{identityId:previous.identityId}:{}),title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
+  tx.set(candidateRef,{id:row.candidateId,...(identityId?{identityId}:{}),title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
   return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:true};
  });
 }
@@ -160,16 +173,23 @@ async function rank(input,{database=db(),decision=require('./cloudDecision')}={}
  const labels=conditionId?['met','not_met']:['submit','reject'];
  if(payload.candidates.length!==2||labels.some(id=>!payload.candidates.some(c=>c.id===id)))throw Error('Expected pair of decision labels');
  const runId=input.runId?key(input.runId,'runId'):null;
- const requestHash=hash({candidateId,evaluationId,conditionId,expectedRevision:input.expectedRevision,title,evidence,payload,...(runId?{runId}:{})});
+ const canonicalRef=input.canonicalRef?text(input.canonicalRef,1000,'canonicalRef'):null;
+ const requestHash=hash({candidateId,evaluationId,conditionId,expectedRevision:input.expectedRevision,title,evidence,payload,...(runId?{runId}:{}),...(canonicalRef?{canonicalRef}:{})});
  const ref=root(database,input.contextId).collection('candidates').doc(candidateId).collection('evaluations').doc(evaluationId),old=await ref.get();
  if(old.exists){if(old.data().requestHash!==requestHash)throw Error('Evaluation ID conflict');return {candidateId,evaluationId,inserted:false,result:old.data().providerResult}}
  if(runId)checkRun(await runDoc(root(database,input.contextId),runId).get(),set.revision);
+ if(canonicalRef){
+  const identityId=identityKey(canonicalRef),identity=identityDoc(database,identityId);
+  const [c,s]=await Promise.all([root(database,input.contextId).collection('candidates').doc(candidateId).get(),identity.collection('scopes').doc(input.contextId).get()]);
+  if(c.exists&&c.data().identityId&&c.data().identityId!==identityId)throw Error('Candidate already linked to another identity');
+  if(s.exists&&s.data().candidateId!==candidateId)throw Error('Identity already mapped to candidate '+s.data().candidateId);
+ }
  const result=await decision.rank(payload);
  const scores=new Map(result.results.map(c=>[c.id,c.score]));
  const complete=result.mode==='advisory'&&labels.every(id=>scores.has(id));
  const overall=complete&&!conditionId?pair({submit:scores.get('submit'),reject:scores.get('reject')},'submit','reject'):null;
  const conditions=complete&&conditionId?[{id:conditionId,...pair({met:scores.get('met'),notMet:scores.get('not_met')},'met','notMet')}]:[];
- const row={candidateId,evaluationId,...(runId?{runId}:{}),title,kind:'candidate',model:result.model||null,overall,conditions,axes:null,evidence,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>!conditionId||c.id===conditionId),evaluatedAt:new Date().toISOString(),provenance:'provider-result',verdict:'unverified',failure:complete?null:result.reason||'INCOMPLETE_PROVIDER_RESULT',providerResult:result,requestHash,publicRankInput:payload};
+ const row={candidateId,evaluationId,...(runId?{runId}:{}),...(canonicalRef?{canonicalRef}:{}),title,kind:'candidate',model:result.model||null,overall,conditions,axes:null,evidence,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>!conditionId||c.id===conditionId),evaluatedAt:new Date().toISOString(),provenance:'provider-result',verdict:'unverified',failure:complete?null:result.reason||'INCOMPLETE_PROVIDER_RESULT',providerResult:result,requestHash,publicRankInput:payload};
  // The immutable snapshot is valid as a historical record even if the Context
  // changes while a provider request is in flight. No result is an approval.
  const saved=await writeRow(database,input.contextId,row);

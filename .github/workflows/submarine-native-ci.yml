@@ -11,6 +11,10 @@ on:
       - 'functions/explorationCandidate*'
       - 'functions/explorationLegacyImport.js'
       - 'scripts/exploration-*-smoke.js'
+      - 'src/components/ExplorationCenter.js'
+      - 'src/components/ExplorationCandidates.js'
+      - 'src/components/Submarines*'
+      - 'src/App.js'
       - 'scripts/submarine-execution-smoke.js'
       - 'functions/skillPackRegistry.js'
       - 'functions/chatContextRegistry.js'
@@ -35,3 +39,14 @@ jobs:
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
       - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js scripts/skill-references-smoke.js
+  exploration-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: CI=true npm test -- --watchAll=false --runInBand src/components/Submarines.test.js src/components/ExplorationCenter.test.js
+      - run: CI=false npm run build
