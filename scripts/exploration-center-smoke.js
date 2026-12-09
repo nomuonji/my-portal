@@ -68,21 +68,3 @@ test('one task API uses only its canonical adapter and excludes production/priva
  assert.equal(calls.length,count);
 });
 
-test('fixed release migration proof binds operation and offset and rejects expired, unsigned or arbitrary target requests',()=>{
- const {makeProof,verifyProof}=require('../functions/explorationLegacyRelease');
- const env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'test-only-existing-signing-key-12345678901234567890':undefined;
- const now=Date.now(),b=makeProof(env,{action:'batch',offset:10,sourceHash:'a'.repeat(64)},now);
- assert.equal(verifyProof(env,b,now),true);
- for(const x of [{...b,offset:20},{...b,action:'finalize',offset:0},{...b,sourceHash:'b'.repeat(64)},{...b,contextId:'other'},{...b,signature:'0'.repeat(64)},{}])assert.equal(verifyProof(env,x,now),false);
- assert.equal(verifyProof(env,b,now+120001),false);
- assert.throws(()=>makeProof(env,{action:'batch',offset:11,sourceHash:'a'.repeat(64)},now),/INVALID/);
-});
-test('release readback rejects missing data, altered payload hash and altered field even if a score was copied',()=>{
- const {verifyRow}=require('../functions/explorationLegacyRelease'),{createHash}=require('node:crypto');
- const row={kind:'candidate',overall:{submit:.7,reject:.2},conditions:[{id:'AL-01',met:.3,notMet:.5}],model:null,conditionRevision:null};
- const h=createHash('sha256').update(JSON.stringify(row)).digest('hex'),snap=v=>({exists:true,data:()=>v}),c=snap({kind:'candidate'});
- assert.deepEqual(verifyRow(row,c,snap({...row,payloadHash:h})),{conditionCount:1,unknownModel:1,unknownRevision:1});
- assert.throws(()=>verifyRow(row,c,{exists:false}),/UNVERIFIED/);
- assert.throws(()=>verifyRow(row,c,snap({...row,payloadHash:'x'})),/UNVERIFIED/);
- assert.throws(()=>verifyRow(row,c,snap({...row,overall:{submit:.1,reject:.2},payloadHash:h})),/UNVERIFIED/);
-});

@@ -1,7 +1,6 @@
 'use strict';
 const {getDocumentDb,FieldPath}=require('./documentDb');
 const {projectConditions,checkConditions}=require('./contextConditions');
-const {parseLegacy}=require('./explorationLegacyImport');
 const {createHash}=require('node:crypto');
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
 const key=(v,name)=>{if(typeof v!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(v))throw Error('Invalid '+name);return v};
@@ -251,20 +250,4 @@ async function get(input,{database=db()}={}){
  const s=await q.limit(limit+1).get(),docs=s.docs.slice(0,limit),last=docs.at(-1);
  return {candidate:d.data(),evaluations:docs.map(x=>{const {payloadHash,...v}=x.data();return v}),nextCursor:s.docs.length>limit?Buffer.from(JSON.stringify({id:input.candidateId,contextId:input.contextId,at:last.data().recordedAt,eval:last.id})).toString('base64url'):null};
 }
-async function migrate(input){
- if(input.contextId!=='alchemy-system')throw Error('Only legacy alchemy log format supported');
- const database=db();await contextSet(database,input.contextId);
- // Read originals only for the explicit migration operation, never on normal listing.
- const history=await require('./contextRegistry').listEvents({contextId:input.contextId,limit:100});
- if(history.count>=100)throw Error('Legacy history window may be incomplete; exact event migration required');
- const plan=parseLegacy(history.items.filter(e=>{const n=Number(e.summary?.match(/^Clef候補保存\s*(\d+)/)?.[1]);return n>=1&&n<=29}));
- const summary={candidateCount:plan.candidateCount,controlCount:plan.controlCount,evaluationCount:plan.rows.length,conditionCount:plan.conditionCount,issues:plan.issues};
- if(input.confirm!==true)return summary;
- if(plan.issues.length||plan.candidateCount!==110||plan.controlCount!==3||plan.conditionCount!==384||plan.rows.length!==125)throw Error('Legacy inventory differs from reviewed migration counts');
- // Bounded, resumable writes. The cursor is the offset in the immutable reviewed ordering.
- const offset=Number(input.offset)||0;if(!Number.isInteger(offset)||offset<0||offset>=plan.rows.length)throw Error('Invalid offset');
- const batch=plan.rows.slice(offset,offset+10),out=[];
- for(const row of batch)out.push(await writeRow(database,input.contextId,row));
- return {...summary,inserted:out.filter(x=>x.inserted).length,processed:out.length,nextOffset:offset+batch.length<plan.rows.length?offset+batch.length:null};
-}
-module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow,runStart,runFinish,runList,identityLink,identityGet};
+module.exports={conditionsGet,record,rank,list,get,validateRecord,writeRow,runStart,runFinish,runList,identityLink,identityGet};

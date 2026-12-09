@@ -59,12 +59,12 @@ const chartEntry = {
 const tools = [
   {
     name: 'submarine_list',
-    description: 'List the fleet of Project Submarine: exploration jobs that carry skills/packs (gear) on a user-owned mission and bring back haul. Shows each mission, gear with the version its 道場 released, haul counts and the last sortie.',
+    description: 'Compatibility inventory for old clients; use persistent_task_list for new activities. List exploration jobs that carry skills/packs (gear) on a user-owned mission and bring back haul. Shows each mission, gear with the version its 道場 released, haul counts and the last sortie.',
     inputSchema: { type: 'object', properties: { status: { type: 'string', enum: ['active', 'paused', 'decommissioned'] } }, additionalProperties: false },
   },
   {
     name: 'submarine_get',
-    description: 'Read a submarine before every sortie: mission, loadout with each gear body at the version its 道場 released, haul waiting for the user and confirmed, chart (what the waters are like), last sorties, warnings and protocol. view=full adds the logbook of sorties, declined haul and events.',
+    description: 'Specialized SS-05 / compatibility read. For ordinary exploration prefer exploration_center_task_get. Read the contract: mission, loadout with each gear body at the version its 道場 released, haul waiting for the user and confirmed, chart (what the waters are like), last sorties, warnings and protocol. view=full adds the logbook of sorties, declined haul and events.',
     inputSchema: {
       type: 'object',
       properties: { id: submarineId, view: { type: 'string', enum: ['brief', 'full'] }, includeBodies: { type: 'boolean', description: 'Default true. False omits gear bodies.' } },
@@ -78,7 +78,7 @@ const tools = [
       type: 'object',
       properties: {
         id: submarineId, name: string('Submarine name.', 120), hull: string('Hull number, e.g. SS-01.', 20), summary: string('What this submarine is for.', 1500),
-        mode: { type: 'string', enum: ['standing', 'one_shot'], description: 'standing: sails on a schedule. one_shot: one request.' },
+        mode: { type: 'string', enum: ['standing', 'one_shot'], description: 'standing: recurring mission contract, not proof of scheduling. one_shot: one request.' },
         mission, loadout, haulCanonical, feedbackActions, projectIds: strings('World Home project IDs.', 20), routineJobIds: strings('Routine jobs that launch it.', 10),
         migrateFromDojo: string('道場 id to copy the goal and achievements from.', 80),
         userAuthorized, authorizationNote, actor,
@@ -106,7 +106,7 @@ const tools = [
   },
   {
     name: 'submarine_sortie_start',
-    description: 'Put to sea. Opens a sortie and, for every trained gear, a practice run in its 道場 (declare per 道場 the hypotheses under test with predictions, or leave it to an unknown-territory probe). Returns sortieId and dojoRuns (use those runIds for 道場 ledger writes) and the brief with gear bodies.',
+    description: 'Compatibility start for clients without exploration_center_task_start; use the new task adapter for ordinary exploration. Opens a sortie and, for every trained gear, a practice run in its 道場 (declare per 道場 the hypotheses under test with predictions, or leave it to an unknown-territory probe). Returns sortieId and dojoRuns (use those runIds for 道場 ledger writes) and the brief with gear bodies.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -130,7 +130,7 @@ const tools = [
   },
   {
     name: 'submarine_sortie_finish',
-    description: 'Return to port. Lists the haul (each find judged against mission.acceptance; ref = its ID in the canonical store when there is one), chart entries, and per-道場 reports (verdicts for the declared hypotheses). Closes the 道場 runs too. Haul stays a candidate until the user confirms it.',
+    description: 'Compatibility finish for a run started through the old API. For ordinary exploration started through the new adapter use exploration_center_task_finish. Lists the haul (each find judged against mission.acceptance; ref = its ID in the canonical store when there is one), chart entries, and per-道場 reports (verdicts for the declared hypotheses). Closes the 道場 runs too. Haul stays a candidate until the user confirms it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -185,7 +185,7 @@ const tools = [
   },
   {
     name: 'submarine_haul_list',
-    description: 'Haul across the whole fleet, newest first, one page at a time: what every submarine brought back, with its status. Pass nextCursor back as cursor for the next page.',
+    description: 'Cross-fleet feedback/history or old-client compatibility. For one ordinary exploration task prefer exploration_center_task_candidates. Newest first, one page at a time: what every submarine brought back, with its status. Pass nextCursor back as cursor for the next page.',
     inputSchema: { type: 'object', properties: { status: { type: 'string', enum: ['candidate', 'confirmed', 'declined', 'decided', 'all'] }, submarineId, limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string', description: 'nextCursor from the previous page.' } }, additionalProperties: false },
   },
 ];

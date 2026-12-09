@@ -9,7 +9,7 @@ function IdentityScopes({id,api}){
  return <Stack gap={.5}><Button size="small" sx={{alignSelf:'flex-start'}} disabled={busy} onClick={()=>load()}>共通候補の他条件での評価先</Button>{error&&<Alert severity="error">{error}</Alert>}{data&&!data.found&&<Typography variant="caption">共通候補参照が見つかりません。</Typography>}{data?.found&&<><Typography variant="caption" sx={{overflowWrap:'anywhere'}}>{data.identity.canonicalRef}</Typography>{data.scopes.map(s=><Button key={s.contextId} size="small" href={'/exploration-center?task='+encodeURIComponent('context:'+s.contextId)+'&candidate='+encodeURIComponent(s.candidateId)} sx={{alignSelf:'flex-start'}}>{s.contextId} ／ {s.candidateId}</Button>)}{data.nextCursor&&<Button disabled={busy} onClick={()=>load(data.nextCursor)}>次の評価先</Button>}</>}</Stack>;
 }
 export default function ExplorationCandidates({context,api,initialCandidateId=''}){
- const id=context.id,[open,setOpen]=useState(false),[items,setItems]=useState([]),[cursor,setCursor]=useState(null),[query,setQuery]=useState(''),[submitted,setSubmitted]=useState(''),[sort,setSort]=useState('score'),[controls,setControls]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyCursor,setHistoryCursor]=useState(null),[migration,setMigration]=useState(null);
+ const id=context.id,[open,setOpen]=useState(false),[items,setItems]=useState([]),[cursor,setCursor]=useState(null),[query,setQuery]=useState(''),[submitted,setSubmitted]=useState(''),[sort,setSort]=useState('score'),[controls,setControls]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyCursor,setHistoryCursor]=useState(null);
  const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;},[]);
  const list=async({q=submitted,order=sort,includeControls=controls,next=null}={})=>{
@@ -25,12 +25,6 @@ export default function ExplorationCandidates({context,api,initialCandidateId=''
   catch(e){if(g===generation.current)setError(e.message);}
   finally{if(g===generation.current)setBusy(false);}
  };
- const migrate=async(apply=false)=>{
-  setBusy(true);setError('');
-  try{let offset=migration?.nextOffset??0;let total=0;do{const r=await api('',{method:'POST',body:JSON.stringify({action:'exploration_candidate_migrate_legacy',contextId:id,confirm:apply,...(apply?{offset}:{})})});total+=r.inserted||0;setMigration({...r,inserted:total});offset=r.nextOffset;if(!apply||offset==null)break;}while(offset<125);if(apply)await list();}
-  catch(e){setError(e.message);}
-  finally{setBusy(false);}
- };
  const labels=new Map((context.conditionSet?.items||[]).map(c=>[c.id,c]));
  return <Box sx={{border:'1px solid',borderColor:'divider',borderRadius:2,p:1.5}}>
   <Stack direction="row" alignItems="center" justifyContent="space-between"><Box><Typography variant="subtitle1" fontWeight={850}>探索候補・評価DB</Typography><Typography variant="caption" color="text.secondary">Context rev.{context.revision} ／ 採点時の条件版を保存・採用とは別</Typography></Box><Button disabled={busy} onClick={()=>{if(open){generation.current++;setOpen(false);}else{setOpen(true);if(initialCandidateId)detail({id:initialCandidateId,title:initialCandidateId});else list();}}}>{open?'閉じる':initialCandidateId?'指定候補を見る':'候補を見る'}</Button></Stack>
@@ -42,7 +36,7 @@ export default function ExplorationCandidates({context,api,initialCandidateId=''
     <Button disabled={busy} onClick={()=>{setSubmitted(query);list({q:query});}}>検索</Button><Button disabled={busy} onClick={()=>{setControls(!controls);list({includeControls:!controls});}}>{controls?'対照を除外':'対照も表示'}</Button>
    </Stack>
    {busy&&<CircularProgress size={20}/>}
-   {items.length===0&&!selected&&!busy&&<Typography color="text.secondary" variant="body2">この範囲に候補はありません。未移行の履歴は下の移行操作から確認できます。</Typography>}
+   {items.length===0&&!selected&&!busy&&<Typography color="text.secondary" variant="body2">この範囲に候補はありません。</Typography>}
    {items.map(c=><Paper variant="outlined" key={c.id} sx={{p:1.2}}><Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}><Box sx={{minWidth:0}}><Typography variant="subtitle2" fontWeight={800} sx={{overflowWrap:'anywhere'}}>{c.title}</Typography><Typography variant="caption" color="text.secondary">{c.id} · 評価 {c.evaluationCount} · 条件別 {c.conditionScoreCount}</Typography></Box><Box sx={{textAlign:'right',flexShrink:0}}><Typography fontWeight={800}>{fmt(c.latestOverall?.submit)}</Typography><Typography variant="caption" color="text.secondary">差 {fmt(c.latestOverall?.margin)}</Typography></Box></Stack><Stack direction="row" alignItems="center" flexWrap="wrap" gap={.5}><Chip size="small" variant="outlined" label={c.kind==='control'?'審査器対照':c.latestVerdict==='not_adopted'?'未採用':'未確認'}/>{c.latestOverall?.conditionRevision==null&&<Chip size="small" variant="outlined" label="旧条件版不明"/>}<Button size="small" disabled={busy} onClick={()=>detail(c)}>評価履歴</Button></Stack></Paper>)}
    {cursor&&<Button disabled={busy} onClick={()=>list({next:cursor})}>次の候補を取得</Button>}
    {selected&&<Paper variant="outlined" sx={{p:1.5}}><Stack direction="row" alignItems="center" justifyContent="space-between"><Typography fontWeight={850}>{selected.title}：評価履歴</Typography><Button size="small" disabled={busy} onClick={()=>{setSelected(null);setHistory([]);}}>閉じる</Button></Stack>
@@ -55,7 +49,6 @@ export default function ExplorationCandidates({context,api,initialCandidateId=''
     </Box>)}
     {historyCursor&&<Button disabled={busy} onClick={()=>detail(selected,historyCursor)}>過去の評価を追加取得</Button>}
    </Paper>}
-   {id==='alchemy-system'&&context.status!=='archived'&&context.conditionSet?.status==='ready'&&<Box sx={{pt:1,borderTop:'1px solid',borderColor:'divider'}}><Typography variant="subtitle2">旧Clef履歴の移行</Typography><Typography variant="caption" color="text.secondary">原文は削除しません。採点し直さず、確認済みの旧記録を10件ずつ順に登録します。途中で失敗しても再開できます。</Typography><Stack direction="row" flexWrap="wrap" gap={1}><Button size="small" disabled={busy} onClick={()=>migrate(false)}>移行件数を確認</Button>{migration&&migration.issues?.length===0&&<Button size="small" disabled={busy||migration.nextOffset===null&&migration.processed!==undefined} onClick={()=>migrate(true)}>{migration.processed===undefined?'移行を開始':'残りの評価を移行'}</Button>}<Button size="small" disabled={busy} onClick={()=>list()}>一覧を更新</Button></Stack>{migration&&<Typography variant="body2">候補 {migration.candidateCount}／対照 {migration.controlCount}／評価 {migration.evaluationCount}／条件別 {migration.conditionCount}。{migration.processed!==undefined?'今回の新規登録 '+migration.inserted+'件。'+(migration.nextOffset===null?'最後まで処理済み。':'続き '+migration.nextOffset):'未書き込み。'}{migration.issues?.length>0?'要確認 '+migration.issues.length+'件':''}</Typography>}</Box>}
   </Stack>}
  </Box>;
 }

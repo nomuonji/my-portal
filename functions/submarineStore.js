@@ -19,11 +19,11 @@ const OPEN_SORTIE_TTL_MS = 12 * 60 * 60 * 1000;
 const STALL_WARNING_AT = 3;
 const SYNC_EVERY_MS = 15 * 60 * 1000;
 const PROTOCOL = [
-  'Read the submarine (submarine_get) before every sortie. Use the loadout bodies it returns: they are the versions the 道場 released, not the latest edits.',
-  'The sortie is the run: where a gear body says exploration_run_start / exploration_run_finish, do submarine_sortie_start / submarine_sortie_finish instead (declare its hypotheses in dojoRuns, give their verdicts in dojoReports, and bring its achievements back as haul). Do not open a second 道場 run.',
-  'submarine_sortie_start opens the sortie and a practice run in the 道場 of every trained gear. Write 道場 ledger changes (sources, hypotheses) with the dojoRuns runId it returns.',
+  'For ordinary exploration, use persistent_task_list/get and exploration_center_task_get (taskId=legacy:<id>, includeBodies=true when executing) before starting. The loadout uses 道場-released versions, not latest edits. SS-05 production is excluded from the generic task adapter: follow its dedicated SIWC contract.',
+  'Use exploration_center_task_start and exploration_center_task_finish with legacy options for ordinary exploration. If the new tools are unavailable, the old submarine_get / submarine_sortie_start / submarine_sortie_finish are compatibility aliases. Use the matching start/finish path and exact run ID; do not open a second 道場 run or switch to a new run.',
+  'Starting opens the shared sortie and a practice run in each trained gear’s 道場. Declare hypotheses in dojoRuns, give verdicts in dojoReports, and use the returned dojoRuns runId for ledger changes.',
   'Judge every find against mission.acceptance before bringing it back. Write finds to their canonical store first when the submarine has one (haulCanonical), then list them as haul with ref = that ID.',
-  'submarine_sortie_finish closes the sortie and the 道場 runs. Give each 道場 its verdicts. A sortie that brought nothing back and changed no chart or ledger is recorded as stalled.',
+  'Finishing closes the same sortie and the 道場 runs. Give each 道場 its verdicts. A sortie that brought nothing back and changed no chart or ledger is recorded as stalled.',
   'The mission belongs to the user: never change it without authorization. Haul stays a candidate until the user confirms it (unless mission.confirmedBy is measurement).',
   'Findings about the waters (what the target turned out to be like) go on the chart. Findings about how to search (sources, method) go to the 道場 ledger.',
   'Never edit gear during a sortie. Change a skill/pack in its 道場, which releases the version every submarine then carries.',
