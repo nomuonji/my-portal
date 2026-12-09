@@ -326,10 +326,15 @@ test('concurrent task and legacy launches use the same lock; neither abandons th
 });
 
 test('rejected launch closes targeted dojo runs without claiming an observation',async()=>{
-  const {dojo,subs}=await setup();
+  const {db,dojo,subs}=await setup();
   await subs.commission({id:'scout',name:'Scout',summary:'S',mission:outcome,loadout,...auth});
-  const h=await dojo.upsertItems({baseId:'finder-dojo',kind:'hypothesis',items:[{title:'Finds are useful',statement:'Finds can be useful.',mechanism:'Review a real find.'}]});
-  const hypothesisId=h.changed[0].id;
+  // Existing hypothesis fixture, not a newly proposed research hypothesis.
+  const hypothesisId='H-999';
+  db.records.set('explorationBaseItems/finder-dojo__'+hypothesisId,{
+    id:hypothesisId,baseId:'finder-dojo',kind:'hypothesis',status:'open',stage:'conjecture',polarity:'positive',
+    title:'Finds are useful',statement:'Finds can be useful.',mechanism:'Review a real find.',
+    evidence:[],counterexamples:[],legacyIds:[],
+  });
   const start=dojo.startRun;
   let changed=false;
   dojo.startRun=async args=>{
