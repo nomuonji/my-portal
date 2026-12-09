@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import ImprovementPanel from './ImprovementPanel';
+import ExplorationCandidates from './ExplorationCandidates';
 import ResearchOutlinePanel from './ResearchOutlinePanel';
 import {parseResearchOutline,updateResearchCard} from './researchOutline';
 import {
@@ -36,6 +37,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const [eventSummary,setEventSummary]=useState('');
  const [eventDetail,setEventDetail]=useState('');
  const [history,setHistory]=useState([]);
+ const [historyLoaded,setHistoryLoaded]=useState(false);
  const [projectFilter,setProjectFilter]=useState('all');
  const [domainFilter,setDomainFilter]=useState('all');
  const map = useMemo(()=>new Map(projects.map(x=>[x.id,x.name])),[projects]);
@@ -44,10 +46,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
   &&(domainFilter==='all'||c.domains?.includes(domainFilter))
   &&(!query||JSON.stringify(c).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const open = async c=>{
-   setError('');setEditing(false);setConditionChangeReason('');setEventSummary('');setEventDetail('');setHistory([]);
+   setError('');setEditing(false);setConditionChangeReason('');setEventSummary('');setEventDetail('');setHistory([]);setHistoryLoaded(false);
    setLoading(true);
    try {
-    const item=await api(`?resource=context&id=${encodeURIComponent(c.id)}`);
+    const item=await api(`?resource=context&id=${encodeURIComponent(c.id)}&includeEvents=false`);
     setDetail(item.context);setDraft(decode(item.context));setHistory(item.history||[]);
    } catch(e){setError(e.message);setDetail(c);setDraft(decode(c));}
    finally{setLoading(false);}
@@ -55,7 +57,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const create = ()=>{
    setDetail({id:null,revision:0,title:'新しいContext',projectIds:[],domains:[]});
    setDraft({...makeDraft(),title:'新しいContext'});
-   setHistory([]);setEditing(true);setError('');setConditionChangeReason('');
+   setHistory([]);setHistoryLoaded(false);setEditing(true);setError('');setConditionChangeReason('');
  };
  const save = async ()=>{
    const body=encode(draft);
@@ -65,9 +67,9 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
    setSaving(true);setError('');
    try{
     const result=await api('',{method:'POST',body:JSON.stringify({
-      action:'context_save',id:detail.id||undefined,context:body,conditionChangeReason,expectedRevision:detail.revision||0,confirm:true
+      action:'context_save',id:detail.id||undefined,context:body,conditionChangeReason,expectedRevision:detail.revision||0,confirm:true,includeEvents:false
     })});
-    setDetail(result.context);setDraft(decode(result.context));setHistory(result.history||[]);
+    setDetail(result.context);setDraft(decode(result.context));setHistory([]);setHistoryLoaded(false);
     setEditing(false);setConditionChangeReason('');await afterSave();
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
@@ -79,10 +81,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
      const change=updateResearchCard(detail,target,patch);
      const body=encode(decode({...detail,...change}));
      const result=await api('',{method:'POST',body:JSON.stringify({
-       action:'context_save',id:detail.id,context:body,expectedRevision:detail.revision,confirm:true
+       action:'context_save',id:detail.id,context:body,expectedRevision:detail.revision,confirm:true,includeEvents:false
      })});
-     const fresh=await api(`?resource=context&id=${encodeURIComponent(detail.id)}`);
-     setDetail(fresh.context);setDraft(decode(fresh.context));setHistory(fresh.history||[]);
+     const fresh=await api(`?resource=context&id=${encodeURIComponent(detail.id)}&includeEvents=false`);
+     setDetail(fresh.context);setDraft(decode(fresh.context));setHistory([]);setHistoryLoaded(false);
      if(fresh.context.currentState!==change.currentState||fresh.context.nextActions!==change.nextActions||fresh.context.revision!==result.context.revision)throw Error('保存後の再取得で差分を検出しました。最新の状態を確認してください。');
      await afterSave();
      return true;
@@ -97,13 +99,14 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
       action:'context_event_create',contextId:detail.id,kind:eventKind,summary:eventSummary,
       detail:eventDetail,source:'world-home',confirm:true
     })});
-    const result=await api(`?resource=context&id=${encodeURIComponent(detail.id)}`);
-    setHistory(result.history||[]);setEventSummary('');setEventDetail('');
+    const result=await api(`?resource=context&id=${encodeURIComponent(detail.id)}&includeEvents=false`);
+    setHistory([]);setHistoryLoaded(false);setEventSummary('');setEventDetail('');
     await afterSave();
    }catch(e){setError(e.message);}
    finally{setSaving(false);}
  };
- const refreshImprovement=async()=>{const fresh=await api('?resource=context&id='+encodeURIComponent(detail.id));setDetail(fresh.context);setDraft(decode(fresh.context));setHistory(fresh.history||[]);await afterSave();};
+ const refreshImprovement=async()=>{const fresh=await api('?resource=context&id='+encodeURIComponent(detail.id)+'&includeEvents=false');setDetail(fresh.context);setDraft(decode(fresh.context));setHistory([]);setHistoryLoaded(false);await afterSave();};
+ const loadHistory=async()=>{if(!detail?.id)return;setSaving(true);setError('');try{const r=await api('?resource=context_history&id='+encodeURIComponent(detail.id));setHistory(r.items||[]);setHistoryLoaded(true);}catch(e){setError(e.message);}finally{setSaving(false);}};
  const toggleProject=id=>setDraft(d=>({...d,projectIds:d.projectIds.includes(id)?
      d.projectIds.filter(x=>x!==id):[...d.projectIds,id]}));
  return <>
@@ -192,6 +195,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
             {detail.conditionSet.items.map(c=><Box key={c.id} sx={{mt:1,overflowWrap:'anywhere'}}><Stack direction="row" gap={.6}><Chip size="small" label={c.id}/><Chip size="small" variant="outlined" label={c.typeLabel}/></Stack><Typography variant="body2" sx={{mt:.35}}>{c.text}</Typography></Box>)}
             <Typography variant="caption" color="text.secondary">正本：既決事項・禁止事項。条件判定は成果物ごとに行う。</Typography>
           </Box>}
+          {detail?.id&&detail.id!=='private-agent-context'&&<ExplorationCandidates key={'exploration-'+detail.id} context={detail} api={api}/>}
           {[
             ['目的',detail?.purpose],['既決事項・禁止事項',detail?.decisions],
             ...(detail?.improvement?.mode!=='active'&&!parseResearchOutline(detail?.currentState)?[['現在地',detail?.currentState],['次',detail?.nextActions]]:[]),
@@ -208,14 +212,15 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
         <Divider/>
         <Stack direction="row" spacing={1} alignItems="center">
           <HistoryIcon color="action"/><Typography variant="subtitle1" fontWeight={850}>判断と訂正の履歴</Typography>
-          <Chip label={history.length} size="small" variant="outlined"/>
+          <Chip label={historyLoaded?history.length:"未取得"} size="small" variant="outlined"/>
+          <Button size="small" disabled={saving||!detail?.id} onClick={()=>{if(historyLoaded){setHistoryLoaded(false);setHistory([]);}else loadHistory();}}>{historyLoaded?"履歴を閉じる":"履歴を取得"}</Button>
         </Stack>
         {history.map(event=><Paper key={event.id} variant="outlined" sx={{p:1.25,borderRadius:1.7}}>
            <Typography variant="caption" color="text.secondary">{event.kind} · {shortDate(event.createdAt)}</Typography>
            <Typography variant="body2" sx={{mt:.3,fontWeight:700}}>{event.summary}</Typography>
            {event.detail&&<Typography variant="body2" color="text.secondary" sx={{mt:.35,whiteSpace:'pre-wrap'}}>{event.detail}</Typography>}
         </Paper>)}
-        {history.length===0&&<Typography variant="body2" color="text.secondary">まだ履歴はありません。</Typography>}
+        {historyLoaded&&history.length===0&&<Typography variant="body2" color="text.secondary">まだ履歴はありません。</Typography>}
         {detail?.id&&<Stack spacing={1.15}>
           <Typography variant="subtitle2" fontWeight={850}>判断・訂正・引き継ぎを追記</Typography>
           <TextField select SelectProps={{native:true}} size="small" value={eventKind} label="種類" onChange={e=>setEventKind(e.target.value)}>

@@ -169,10 +169,10 @@ async function get(input={}) {
  if(!snap.exists)throw new Error('Context not found');
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
- const [history,projects]=await Promise.all([historyIncluded?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
+ const [history,projects]=await Promise.all([historyIncluded&&input.includeEvents!==false?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
  const context=serialize(snap);
  const conditionSet=projectConditions(context);
- return {context:{...(historyIncluded?context:currentView(context)),...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded,
+ return {context:{...(historyIncluded?context:currentView(context)),...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded:historyIncluded&&input.includeEvents!==false,
   linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
 }
 async function save(input={},options={}) {
@@ -213,7 +213,7 @@ async function save(input={},options={}) {
    tx.set(ref,{...data,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
- return get({id:ref.id,includeHistory:options.includeHistory!==false});
+ return get({id:ref.id,includeHistory:options.includeHistory!==false,includeEvents:options.includeEvents!==false});
 }
 async function addEvent(input={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');

@@ -633,8 +633,9 @@ function Console({ detail, onDojo, onNotice, onError }) {
 
 // ---- Page --------------------------------------------------------------------
 
-export default function Submarines() {
-  const [params, setParams] = useSearchParams();
+export default function Submarines({embedded=false}) {
+  const [params, setRawParams] = useSearchParams();
+  const setParams = useCallback(next => setRawParams(embedded ? {...next,legacy:'1'} : next),[embedded,setRawParams]);
   const navigate = useNavigate();
   const selectedId = params.get('id') || '';
   const view = params.get('view') === 'fleet' ? 'fleet' : 'haul';
@@ -678,7 +679,7 @@ export default function Submarines() {
         {selectedId ? (
           <Button startIcon={<ArrowBack />} onClick={() => open('')} sx={{ px: 0, color: V.muted }}>成果に戻る</Button>
         ) : (
-          <Typography component="h1" sx={{ fontSize: 20, fontWeight: 900, letterSpacing: '-0.02em' }}>{view === 'fleet' ? '探索の艦隊' : '全艦の成果'}</Typography>
+          <Typography component="h1" sx={{ fontSize: 20, fontWeight: 900, letterSpacing: '-0.02em' }}>{view === 'fleet' ? (embedded?'移行前の実行一覧':'探索の艦隊') : (embedded?'探索成果・本人評価':'全艦の成果')}</Typography>
         )}
         <Stack direction="row" gap={0.5}>
           {!selectedId && (
