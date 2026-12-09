@@ -191,7 +191,7 @@ function App() {
     if (path.startsWith('/persistent-tasks')) return '継続タスクセンター';
     if (path.startsWith('/exploration-center')) return '探索タスク';
     if (path.startsWith('/exploration')) return '改善システム';
-    if (path.startsWith('/submarines')) return 'Project Submarine';
+    if (path.startsWith('/submarines')) return '探索成果・本人評価';
     if (path.startsWith('/prompts')) return 'プロンプト管理';
     if (path.startsWith('/outputs')) return 'アウトプットDB';
     if (path.startsWith('/cleanup')) return '削除センター';
@@ -640,7 +640,7 @@ function App() {
                 <Route path="/stockboard" element={<Navigate to="/boards?board=stocks" replace />} />
                 <Route path="/agent-ideas" element={<AgentIdeaSpace />} />
                 <Route path="/meta" element={<MetaStrategy />} />
-                <Route path="/discover" element={<Navigate to="/submarines?sub=discover" replace />} />
+                <Route path="/discover" element={<Navigate to="/exploration-center?legacy=1&sub=discover" replace />} />
                 <Route path="/taste" element={<PersonalTaste />} />
                 <Route path="/self-model" element={<SelfModel />} />
                 <Route path="/anilist/callback" element={<AniListOAuthCallback />} />
@@ -649,8 +649,8 @@ function App() {
                 <Route path="/social-archive" element={<SocialArchive />} />
                 <Route path="/public-cms" element={<PublicCms />} />
                 <Route path="/characters" element={<CharacterLibrary />} />
-                <Route path="/curation-sources" element={<Navigate to="/submarines" replace />} />
-                <Route path="/jobs/*" element={<Navigate to="/submarines?sub=job-db" replace />} />
+                <Route path="/curation-sources" element={<Navigate to="/exploration-center?legacy=1" replace />} />
+                <Route path="/jobs/*" element={<Navigate to="/exploration-center?legacy=1&sub=job-db" replace />} />
                 <Route path="/persistent-tasks" element={<PersistentTaskCenter />} />
                 <Route path="/exploration-center" element={<ExplorationCenter />} />
                 <Route path="/submarines" element={<Navigate replace to={'/exploration-center?'+new URLSearchParams({...Object.fromEntries(new URLSearchParams(location.search)),legacy:'1'}).toString()+location.hash} />} />

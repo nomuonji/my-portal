@@ -352,3 +352,20 @@ test('rejected launch closes targeted dojo runs without claiming an observation'
   await subs.sortieFinish({submarineId:'scout',sortieId:retry.sortieId,summary:'No find',notMovedReason:'No observation',dojoReports:[{dojoId:'finder-dojo',verdicts:[{hypothesisId,result:'inconclusive',observed:'No observation'}],notMovedReason:'No observation'}]});
   assert.equal((await dojo.get({id:'finder-dojo'})).position.openRunId,null);
 });
+
+
+test('ordinary task contract prefers the successor API and retains dedicated production and old-client boundaries', async () => {
+ const { subs } = await setup();
+ await subs.commission({ id: 'scout', name: 'Scout', summary: 'S', loadout, mission: outcome, ...auth });
+ const old=await subs.get({id:'scout',view:'brief',includeBodies:false});
+ const {createTaskAdapter}=require('../functions/explorationCenter');
+ const adapter=createTaskAdapter({fleet:subs,registry:{},ledger:{}});
+ const next=await adapter.taskGet({taskId:'legacy:scout'});
+ assert.deepEqual(next.contract.protocol,old.protocol);
+ assert.match(next.contract.protocol[0],/exploration_center_task_get/);
+ assert.match(next.contract.protocol[0],/SS-05 production is excluded/);
+ assert.match(next.contract.protocol[1],/^Use exploration_center_task_start and exploration_center_task_finish/);
+ assert.match(next.contract.protocol[1],/compatibility aliases/);
+ assert.match(next.contract.protocol[1],/exact run ID/);
+ await assert.rejects(adapter.taskGet({taskId:'legacy:viral-post'}),/production\/private scope/);
+});

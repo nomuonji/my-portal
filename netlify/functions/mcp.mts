@@ -674,7 +674,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     // MCP Apps may cache tools/list. Keep the established tool name and
     // route a reserved, read-only dojo prefix to a small server-side projection.
     if (args.projectId === "dojo:__queue") {
-      // Review training trials only. Fleet haul stays on /submarines; no
+      // Review training trials only. Fleet haul stays on /exploration-center?legacy=1; no
       // canonical fleet synchronization or haul reads are needed for this view.
       const listed = await explorationBaseStore.list({ status: "active" });
       const bases: any[] = listed.items || [];
