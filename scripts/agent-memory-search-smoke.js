@@ -180,3 +180,23 @@ test('production Turso query path reads only eligible documents and keeps exact-
   sqlite.close();
  }
 });
+
+test('legacy malformed array metadata cannot hide valid evidence or invent a domain',async()=>{
+  const custom=rows.slice(0,5).map((x,i)=>({...x,title:i===4?'根拠を確認':'legacy '+i,observation:i===1?'根拠を確認':'',domains:i===0?null:i===1?'test':i===2?undefined:i===3?[null,17,'other']:['test'],sourceUrls:i===0?{}:i===1?'https://example.com/legacy':i===2?null:i===3?[null,'https://example.com/valid']:['https://example.com/current'],materialIds:i===0?true:[],legacyEventIds:i===2?{}:[]}));
+  reset(custom);
+  const result=await list({query:'根拠を確認',limit:5,preview:true},{matchTerms:['根拠を確認'],knowledgeOnly:true});
+  assert.deepEqual(result.items.map(x=>x.id),[custom[1].id,custom[4].id]);
+  assert.deepEqual(result.items[0].domains,[]);
+  assert.deepEqual(result.items[0].sourceUrls,[]);
+  assert.deepEqual(result.items[1].domains,['test']);
+  assert.equal(result.readCount,5);
+  reset(custom);
+  const scoped=await list({domain:'test',limit:5});
+  assert.deepEqual(scoped.items.map(x=>x.id),[custom[4].id]);
+  reset(custom);
+  const all=await list({limit:5});
+  assert.deepEqual(all.items.map(x=>x.id),custom.map(x=>x.id));
+  assert.deepEqual(all.items[3].domains,['other']);
+  assert.deepEqual(all.items[3].sourceUrls,['https://example.com/valid']);
+  assert.equal(custom[1].domains,'test','source document not mutated');
+});
