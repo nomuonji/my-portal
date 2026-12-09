@@ -634,3 +634,15 @@ test('formal review requires an action, not a request to cancel or inspect the r
   assert.equal(decisionReads(q).some(x=>x.read.args.id==='idea-final-judge'),want,q);
  }
 });
+
+
+test('explicit edge alchemy review loads current conditions without starting Clef for unrelated tasks',()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const required=["alchemy-system","alchemy-execution","market-idea-feedback-governance","idea-final-judge","market-research-orchestrator","monetization-intelligence"];
+ for(const q of ["エッジ錬金の新規案をClefで提出前審査して候補と点数を保存","エッジ錬金の条件で判定して","エッジ錬金案をClefで審査して"]){
+  for(const phase of [undefined,'evaluation']) assert.deepEqual(decisionReads(q,phase).map(x=>x.read.args.id),required,q);
+ }
+ for(const q of ["錬金のClef候補履歴を見せて","Clefで記事品質を評価して","エッジ錬金の審査を中止して","エッジ錬金の審査基準を確認","エッジ錬金案を発想して","エッジ錬金のClef API接続エラーを修正","エッジ錬金の評価をやめて"]){
+  assert.notDeepEqual(decisionReads(q,'evaluation').map(x=>x.read.args.id),required,q);
+ }
+});
