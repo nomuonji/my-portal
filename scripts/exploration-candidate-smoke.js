@@ -79,3 +79,25 @@ test('rank binds revision, sends only public abstraction, persists provider resu
  assert.equal(db.docs.get(path+'rank2').failure,'LIMIT');
  assert.deepEqual(db.docs.get(path+'rank2').conditions,[]);
 });
+
+test('generic run is exclusive, revision-pinned, counts only actual new evaluations, and closes idempotently',async()=>{
+ const {runStart,runFinish}=require('../functions/explorationCandidateStore'),database=fake();
+ database.docs.set('contexts/scope',{revision:4,status:'active',decisions:'## 条件一覧｜test\n- C-01｜必須｜private wording'});
+ const start={contextId:'scope',runId:'run1',expectedRevision:4,objective:'Find real candidates',confirm:true};
+ await assert.rejects(runStart({...start,expectedRevision:3},{database}),/revision/);
+ assert.equal((await runStart(start,{database})).inserted,true);
+ assert.equal((await runStart(start,{database})).inserted,false);
+ await assert.rejects(runStart({...start,runId:'run2'},{database}),/Another/);
+ const finish={contextId:'scope',runId:'run1',outcome:'candidate_review',summary:'Review required',nextAction:'Check evidence',confirm:true};
+ await assert.rejects(runFinish(finish,{database}),/requires recorded evaluation/);
+ const row=validateRecord({...valid,runId:'run1'},set);
+ await writeRow(database,'scope',row);
+ await writeRow(database,'scope',row);
+ assert.equal(database.docs.get('explorationCandidatePools/scope/runs/run1').evaluationCount,1);
+ await assert.rejects(writeRow(database,'scope',{...row,evaluationId:'e2',conditionRevision:5}),/revision differs/);
+ assert.equal((await runFinish(finish,{database})).updated,true);
+ assert.equal((await runFinish(finish,{database})).updated,false);
+ await assert.rejects(runFinish({...finish,summary:'Changed'},{database}),/Finish conflict/);
+ await assert.rejects(writeRow(database,'scope',{...row,evaluationId:'e3'}),/not open/);
+ assert.equal((await runStart({...start,runId:'run2'},{database})).inserted,true);
+});

@@ -38,3 +38,6 @@ Contextは目的・現在地・条件の正本。候補と採点履歴は同じD
 - SS-05は能力改善・制作に接続する。旧URL・実行契約・履歴・本人評価・スケジュールは変更しない。旧艦候補の移行とContext間の共通候補ID/評価参照は後続工程。実データ照合・冪等移行・独立レビュー・本番検証後に旧実行経路を切り替える。
 
 エージェントは owner-authorized `exploration_center_list` で一覧を取得し、選択したContextの条件や旧実行契約のみ読む。一覧は出航・新規艦作成・候補移行を実行しない。
+
+### 新しいContext探索実行
+条件を取得後、`exploration_center_run_start` でrunId、条件版、今回の目的・実際に使うSkill/Pack参照を登録する。候補record/rankに同じrunIdを付与すると評価件数が原子的に増える。終了は`exploration_center_run_finish`で実際の結果・次の操作を記録する。不合格候補のみなら no_qualifying_candidate、障害はblocked、中断はinterrupted。candidate_reviewは評価があることを必要とするが合格を意味しない。run終了は親探索の終了ではない。1 Contextにつき同時openは1件。旧艦とは二重起動しない（旧経路の切替は未実施）。

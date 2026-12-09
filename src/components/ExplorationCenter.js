@@ -14,13 +14,26 @@ function useResource(path,revision=0){
  const [state,setState]=useState({loading:true});
  useEffect(()=>{let cancelled=false;setState({loading:true});api(path).then(data=>{if(!cancelled)setState({data})}).catch(e=>{if(!cancelled)setState({error:e.message})});return()=>{cancelled=true}},[path,revision]);return state;
 }
+function RunHistory({id}){
+ const [opened,setOpened]=useState(false),[cursor,setCursor]=useState(null),[items,setItems]=useState([]),[openRun,setOpenRun]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function load(next=null){
+  setBusy(true);setError('');
+  try{const p=new URLSearchParams({resource:'exploration_center_runs',contextId:id,limit:'15'});if(next)p.set('cursor',next);
+   const r=await api('?'+p);setItems(old=>next?[...old,...r.items.filter(x=>!old.some(y=>y.id===x.id))]:r.items);setCursor(r.nextCursor);setOpenRun(r.openRunId);setOpened(true);
+  }catch(e){setError(e.message)}finally{setBusy(false)}
+ }
+ return <Paper variant="outlined" sx={{p:1.5}}><Stack gap={1}><Stack direction="row" justifyContent="space-between" alignItems="center"><Typography fontWeight={800}>探索実行履歴</Typography><Button disabled={busy} onClick={()=>load()}>{opened?'更新':'取得'}</Button></Stack>
+ {error&&<Alert severity="error">{error}</Alert>}{busy&&<CircularProgress size={20}/>}
+ {opened&&<><Typography variant="caption">開いている実行：{openRun||'なし'}（実行記録であり稼働監視ではない）</Typography>{items.map(r=><Box key={r.id} sx={{borderTop:'1px solid',borderColor:'divider',pt:1}}><Typography variant="subtitle2">{r.objective}</Typography><Typography variant="caption">{r.id} · 条件 rev.{r.conditionRevision} · 評価 {r.evaluationCount} · {r.status==='open'?'未終了':r.outcome}</Typography>{r.summary&&<Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{r.summary}</Typography>}{r.nextAction&&<Typography variant="caption">次：{r.nextAction}</Typography>}</Box>)}{!items.length&&<Typography variant="body2">記録はありません。</Typography>}{cursor&&<Button disabled={busy} onClick={()=>load(cursor)}>次の履歴</Button>}</>}
+ </Stack></Paper>;
+}
 function TaskContext({id}){
  const state=useResource('?resource=context&id='+encodeURIComponent(id)+'&includeEvents=false');
  if(state.loading)return <CircularProgress size={20}/>;
  if(state.error)return <Alert severity="warning">担当Context取得失敗：{state.error}</Alert>;
  const c=state.data?.context;if(!c)return <Alert severity="warning">担当Context未取得</Alert>;
  return <Stack gap={1.5}><Typography variant="subtitle2">{c.title} · rev.{c.revision} · {statusLabel(c.status)}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap'}}>{c.purpose||c.summary}</Typography>
- {c.conditionSet?.status==='ready'?<><Box component="details"><Typography component="summary" variant="body2">現行採否条件</Typography>{c.conditionSet.items.map(x=><Typography key={x.id} variant="body2" sx={{my:.5}}>{x.id} · {x.typeLabel} · {x.text}</Typography>)}</Box><ExplorationCandidates key={id} context={c} api={api}/></>:<Alert severity="info">現行条件一覧が未整備です。未評価を不合格や0点と扱いません。</Alert>}</Stack>;
+ {c.conditionSet?.status==='ready'?<><Box component="details"><Typography component="summary" variant="body2">現行採否条件</Typography>{c.conditionSet.items.map(x=><Typography key={x.id} variant="body2" sx={{my:.5}}>{x.id} · {x.typeLabel} · {x.text}</Typography>)}</Box><ExplorationCandidates key={id} context={c} api={api}/><RunHistory key={'runs-'+id} id={id}/></>:<Alert severity="info">現行条件一覧が未整備です。未評価を不合格や0点と扱いません。</Alert>}</Stack>;
 }
 export default function ExplorationCenter(){
  const [params,setParams]=useSearchParams(),[revision,refresh]=useState(0);

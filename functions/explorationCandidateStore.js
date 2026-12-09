@@ -19,6 +19,61 @@ async function contextSet(database,id,reader=ref=>ref.get()){
  return set;
 }
 async function conditionsGet(input){return contextSet(db(),input.contextId)}
+const runDoc=(pool,id)=>pool.collection('runs').doc(key(id,'runId'));
+function checkRun(snap,revision){
+ if(!snap.exists||snap.data().status!=='open')throw Error('Exploration run not open');
+ if(snap.data().conditionRevision!==revision)throw Error('Run condition revision differs');
+ return snap.data();
+}
+async function runStart(input,{database=db()}={}){
+ if(input.confirm!==true)throw Error('confirm=true required');
+ const id=key(input.runId,'runId'),pool=root(database,input.contextId),ref=runDoc(pool,id);
+ const objective=text(input.objective,1000,'objective');
+ const methodRefs=(input.methodRefs||[]).map(v=>text(v,200,'methodRef'));
+ if(methodRefs.length>15||new Set(methodRefs).size!==methodRefs.length)throw Error('Invalid method references');
+ const requestHash=hash({id,objective,methodRefs,expectedRevision:input.expectedRevision});
+ return database.runTransaction(async tx=>{
+  const [p,r]=await Promise.all([tx.get(pool),tx.get(ref)]);
+  if(r.exists){const old=r.data();if(old.requestHash!==requestHash)throw Error('Run ID conflict');return {run:old,inserted:false}}
+  const set=await contextSet(database,input.contextId,q=>tx.get(q));
+  if(set.revision!==input.expectedRevision)throw Error('Condition revision changed');
+  const previous=p.exists?p.data():{};
+  if(previous.openRunId)throw Error('Another exploration run is open');
+  const run={id,status:'open',objective,methodRefs,conditionRevision:set.revision,startedAt:new Date().toISOString(),finishedAt:null,evaluationCount:0,requestHash};
+  tx.set(ref,run);tx.set(pool,{...previous,openRunId:id});
+  return {run,inserted:true};
+ });
+}
+async function runFinish(input,{database=db()}={}){
+ if(input.confirm!==true)throw Error('confirm=true required');
+ const id=key(input.runId,'runId'),pool=root(database,input.contextId),ref=runDoc(pool,id);
+ const outcome=input.outcome;if(!['candidate_review','no_qualifying_candidate','blocked','interrupted'].includes(outcome))throw Error('Invalid outcome');
+ const summary=text(input.summary,3000,'summary'),nextAction=text(input.nextAction,1000,'nextAction');
+ const finishHash=hash({outcome,summary,nextAction});
+ return database.runTransaction(async tx=>{
+  const [p,r]=await Promise.all([tx.get(pool),tx.get(ref)]);
+  if(!r.exists)throw Error('Run not found');
+  const old=r.data();
+  if(old.status==='finished'){if(old.finishHash!==finishHash)throw Error('Finish conflict');return {run:old,updated:false}}
+  if(!p.exists||p.data().openRunId!==id||old.status!=='open')throw Error('Run ownership mismatch');
+  if(outcome==='candidate_review'&&!old.evaluationCount)throw Error('Candidate review requires recorded evaluation');
+  const run={...old,status:'finished',finishedAt:new Date().toISOString(),outcome,summary,nextAction,finishHash};
+  tx.set(ref,run);tx.set(pool,{...p.data(),openRunId:null});
+  return {run,updated:true};
+ });
+}
+async function runList(input,{database=db()}={}){
+ const pool=root(database,input.contextId);
+ // Access to old run evidence does not depend on the current condition revision.
+ const context=await database.collection('contexts').doc(key(input.contextId,'contextId')).get();
+ if(!context.exists||input.contextId==='private-agent-context')throw Error('Context unavailable');
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
+ let q=pool.collection('runs').orderBy('startedAt','desc').orderBy(FieldPath.documentId(),'desc');
+ if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.contextId!==input.contextId)throw Error('Invalid cursor');q=q.startAfter(c.at,key(c.id,'runId'))}
+ const [p,s]=await Promise.all([pool.get(),q.limit(limit+1).get()]);
+ const docs=s.docs.slice(0,limit),last=docs.at(-1);
+ return {openRunId:p.exists?p.data().openRunId||null:null,items:docs.map(d=>{const {requestHash,finishHash,...v}=d.data();return v}),nextCursor:s.docs.length>limit?Buffer.from(JSON.stringify({contextId:input.contextId,at:last.data().startedAt,id:last.id})).toString('base64url'):null};
+}
 function validateRecord(input,set){
  if(input.confirm!==true)throw Error('confirm=true required');
  if(input.expectedRevision!==set.revision)throw Error('Condition revision changed');
@@ -34,7 +89,7 @@ function validateRecord(input,set){
  const evidenceCheck=input.assessment===true?checkConditions(set,{expectedRevision:set.revision,judgments}):null;
  if(judgments.length&&input.assessment!==true)throw Error('Judgments require assessment=true');
  const refs=(input.sourceUrls||[]).map(v=>{const u=new URL(v);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||v.length>1000)throw Error('Invalid source URL');return v});
- return {candidateId,evaluationId,title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||input.assessment===true||seen.has(c.id)),evidenceCheck,evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
+ return {candidateId,evaluationId,...(input.runId?{runId:key(input.runId,'runId')}:{ }),title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||input.assessment===true||seen.has(c.id)),evidenceCheck,evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
 }
 async function writeRow(database,contextId,row,{expectedRevision=null}={}){
  const pool=root(database,contextId),candidateRef=pool.collection('candidates').doc(key(row.candidateId,'candidateId')),evaluationRef=candidateRef.collection('evaluations').doc(key(row.evaluationId,'evaluationId'));
@@ -44,6 +99,8 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
   const [candidate,existing]=await Promise.all([tx.get(candidateRef),tx.get(evaluationRef)]);
   if(existing.exists){if(existing.data().payloadHash!==payloadHash)throw Error('Evaluation ID conflict');return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:false}}
   if(expectedRevision!==null){const set=await contextSet(database,contextId,ref=>tx.get(ref));if(set.revision!==expectedRevision)throw Error('Condition revision changed')}
+  const runRef=row.runId?runDoc(pool,row.runId):null;
+  const run=runRef?checkRun(await tx.get(runRef),row.conditionRevision):null;
   const previous=candidate.exists?candidate.data():{};
   const recordedAt=row.recordedAt||new Date().toISOString();
   const previousLatest=previous.latestOverall;
@@ -51,6 +108,7 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
   const latestOverall=updateOverall?{...row.overall,recordedAt,evaluationId:row.evaluationId,conditionRevision:row.conditionRevision,model:row.model,verdict:row.verdict}:previousLatest||null;
   const latest=String(recordedAt)>=String(previous.updatedAt||'');
   tx.set(evaluationRef,{...row,recordedAt,payloadHash});
+  if(runRef)tx.set(runRef,{...run,evaluationCount:(run.evaluationCount||0)+1});
   tx.set(candidateRef,{id:row.candidateId,title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
   return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:true};
  });
@@ -70,15 +128,17 @@ async function rank(input,{database=db(),decision=require('./cloudDecision')}={}
  if(!decision.validate(payload))throw Error('Invalid or unsanitized public rank payload');
  const labels=conditionId?['met','not_met']:['submit','reject'];
  if(payload.candidates.length!==2||labels.some(id=>!payload.candidates.some(c=>c.id===id)))throw Error('Expected pair of decision labels');
- const requestHash=hash({candidateId,evaluationId,conditionId,expectedRevision:input.expectedRevision,title,evidence,payload});
+ const runId=input.runId?key(input.runId,'runId'):null;
+ const requestHash=hash({candidateId,evaluationId,conditionId,expectedRevision:input.expectedRevision,title,evidence,payload,...(runId?{runId}:{})});
  const ref=root(database,input.contextId).collection('candidates').doc(candidateId).collection('evaluations').doc(evaluationId),old=await ref.get();
  if(old.exists){if(old.data().requestHash!==requestHash)throw Error('Evaluation ID conflict');return {candidateId,evaluationId,inserted:false,result:old.data().providerResult}}
+ if(runId)checkRun(await runDoc(root(database,input.contextId),runId).get(),set.revision);
  const result=await decision.rank(payload);
  const scores=new Map(result.results.map(c=>[c.id,c.score]));
  const complete=result.mode==='advisory'&&labels.every(id=>scores.has(id));
  const overall=complete&&!conditionId?pair({submit:scores.get('submit'),reject:scores.get('reject')},'submit','reject'):null;
  const conditions=complete&&conditionId?[{id:conditionId,...pair({met:scores.get('met'),notMet:scores.get('not_met')},'met','notMet')}]:[];
- const row={candidateId,evaluationId,title,kind:'candidate',model:result.model||null,overall,conditions,axes:null,evidence,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>!conditionId||c.id===conditionId),evaluatedAt:new Date().toISOString(),provenance:'provider-result',verdict:'unverified',failure:complete?null:result.reason||'INCOMPLETE_PROVIDER_RESULT',providerResult:result,requestHash,publicRankInput:payload};
+ const row={candidateId,evaluationId,...(runId?{runId}:{}),title,kind:'candidate',model:result.model||null,overall,conditions,axes:null,evidence,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>!conditionId||c.id===conditionId),evaluatedAt:new Date().toISOString(),provenance:'provider-result',verdict:'unverified',failure:complete?null:result.reason||'INCOMPLETE_PROVIDER_RESULT',providerResult:result,requestHash,publicRankInput:payload};
  // The immutable snapshot is valid as a historical record even if the Context
  // changes while a provider request is in flight. No result is an approval.
  const saved=await writeRow(database,input.contextId,row);
@@ -121,4 +181,4 @@ async function migrate(input){
  for(const row of batch)out.push(await writeRow(database,input.contextId,row));
  return {...summary,inserted:out.filter(x=>x.inserted).length,processed:out.length,nextOffset:offset+batch.length<plan.rows.length?offset+batch.length:null};
 }
-module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow};
+module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow,runStart,runFinish,runList};
