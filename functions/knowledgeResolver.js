@@ -269,6 +269,25 @@ function decisionReads(task,phase){
   add({tool:"context_get",args:{id:"information-pool",includeHistory:false}},"情報プール収録の本人条件を復元し、事業案の最終採否と混同しない。採用前に根拠付きで照合");
   return reads;
  }
+ // A formal market-idea review is a separate decision from ideation, user
+ // feedback recording, publication, or API maintenance. Load the existing
+ // rubric and save/readback contract, not historical concrete examples.
+ const formalIdeaReview=(!phase||phase==="evaluation")&&!technical&&!OPERATIONAL_RE.test(t)&&
+   /idea\s*memory|アイデアメモリ|市場(?:の)?(?:アイデア|案)|事業(?:アイデア|案)|マネタイズ案|収益化案/i.test(t)&&
+   /最終審査|合格判定|採点(?:して|する|を|し)|審査(?:して|する|を)|評価して/.test(t)&&
+   !/とは|どういう|教えて|仕組み|仕様|履歴|結果を確認|公開|配信|本人評価|ボツを記録|goodを記録|審査しない|採点しない|審査せず|採点せず|新規.{0,12}探索|発想して/i.test(t);
+ if(formalIdeaReview){
+  const when="evaluation",pointers=[
+   {when,read:{tool:"context_get",args:{id:"market-idea-feedback-governance",includeHistory:false}},why:"独立候補固定後の重複・採否照合と本人評価境界"},
+   {when,read:skillRead("idea-final-judge"),why:"現行6軸非相殺の最終審査。本人採否や初回評価を捏造しない"},
+   {when,read:skillRead("market-research-orchestrator"),why:"現行v4の正式提出・原子保存・読戻し契約"}
+  ];
+  if(/事業(?:アイデア|案)|マネタイズ|収益|金脈|錬金/.test(t)){
+   pointers.push({when,read:{tool:"context_get",args:{id:"alchemy-system",includeHistory:false}},why:"収益事業の固有エッジ・複利性・初動容易性と既存ゲート"});
+   pointers.push({when,read:{tool:"skill_pack_get",args:{id:"monetization-intelligence",resolve:true,manifestOnly:true}},why:"承認済み収益Packの評価責務を維持"});
+  }
+  return pointers;
+ }
  // Resolve the existing execution contract before broad creative advice.
  // For cross-system requests with a concrete commercial target, keep the
  // limited read budget on the target, rather than loading portfolio registries.

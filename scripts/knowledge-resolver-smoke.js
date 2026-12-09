@@ -603,3 +603,25 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
   assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(ids),query);
  }
 });
+
+
+test('formal market idea review reads current rubric and save contract without routing unrelated tasks',async()=>{
+ const {decisionReads}=require('../functions/knowledgeResolver');
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const required=['market-idea-feedback-governance','idea-final-judge','market-research-orchestrator'];
+ const positives=["既存の市場アイデアを最終審査してIdea Memoryへ保存","事業アイデアの最終審査をして","Idea Memoryの候補を採点して登録","既存の収益化案の合格判定をして"];
+ for(const q of positives){
+  for(const phase of [undefined,'evaluation']){
+   const reads=decisionReads(q,phase);
+   for(const id of required)assert.ok(reads.some(x=>x.read.args.id===id),q+': '+id);
+   assert.ok(reads.every(x=>x.when==='evaluation'&&!x.read.args.referencePaths),q);
+   const r=await bootstrapTaskRouting([],q,phase,async()=>{throw Error('Unexpected broad lookup')});
+   assert.deepEqual(r.taskRouting.decisionReads,reads,q);
+  }
+ }
+ const commercial=decisionReads(positives[1],'evaluation');
+ assert.ok(commercial.some(x=>x.read.args.id==='alchemy-system'));
+ assert.ok(commercial.some(x=>x.read.args.id==='monetization-intelligence'&&x.read.args.manifestOnly===true));
+ for(const q of ["Idea MemoryのAPI接続エラーを修正","市場アイデアの最終審査とは？","市場アイデアの最終審査の結果を確認","市場アイデアを新規探索して","市場アイデアを審査しないで","Idea Memoryの本人評価を記録して","記事の公開前審査をして","情報プールの収録基準に合うか審査して","既存教材動画の字幕と音声の同期だけを修正"])assert.ok(!decisionReads(q,'evaluation').some(x=>x.read.args.id==='idea-final-judge'),q);
+ assert.ok(!decisionReads(positives[0],'ideation').some(x=>x.read.args.id==='idea-final-judge'));
+});
