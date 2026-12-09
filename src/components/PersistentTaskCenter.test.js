@@ -1,0 +1,37 @@
+import React from 'react';
+import {render,screen,fireEvent} from '@testing-library/react';
+import PersistentTaskCenter from './PersistentTaskCenter';
+jest.mock('react-router-dom',()=>{const React=require('react');return {Link:({to,children,...props})=><a href={to} {...props}>{children}</a>,useSearchParams:()=>{const [p,s]=React.useState(new URLSearchParams());return [p,v=>s(new URLSearchParams(v))]}}},{virtual:true});
+jest.mock('../firebase',()=>({auth:{currentUser:{getIdToken:async()=> 'token'}}}));
+test('types filter without extra fetch; native production detail reads its Context only on selection',async()=>{
+ const data={items:[{id:'context:information-pool',type:'exploration',relatedTypes:['collection'],title:'情報プール',status:'active',system:'探索タスク',execution:{kind:'exploration-adapter'}},{id:'activity:abc',type:'production',title:'制作活動',status:'paused',contextId:'abc',system:'Output Library',execution:{kind:'specialized'}}],counts:{tasks:2,byType:{exploration:1,production:1}}};
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:async()=>url.includes('resource=context&')?{context:{revision:4,purpose:'本来の目的'}}:data}));
+ render(<PersistentTaskCenter/>);
+ expect(await screen.findByText('情報プール')).toBeInTheDocument();
+ expect(global.fetch).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole('button',{name:'収集'}));expect(screen.getByText('情報プール')).toBeInTheDocument();expect(screen.queryByText('制作活動')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'制作 1'}));expect(screen.queryByText('情報プール')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'詳細'}));expect(await screen.findByText('本来の目的')).toBeInTheDocument();expect(screen.getByText('保留')).toBeInTheDocument();
+ expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test('migrated improvement shows canonical position, never obsolete Context progress',async()=>{
+ const data={items:[{id:'activity:imp',type:'improvement',title:'改善活動',status:'active',contextId:'imp',system:'改善システム',execution:{kind:'specialized'}}],counts:{tasks:1,byType:{improvement:1}}};
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:async()=>url.includes('resource=context&')?{context:{revision:4,purpose:'目的の本文',improvement:{mode:'active'},currentState:'obsolete position',nextActions:'obsolete action'},legacyTextHistorical:true,canonicalPosition:{explicit:true,pathLabels:['親課題','子課題'],current:'現行課題',goal:'現行目標',exit:'現行終了条件',next:'現行操作'}}:data}));
+ render(<PersistentTaskCenter/>);
+ fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(await screen.findByText('現行操作')).toBeInTheDocument();
+ expect(screen.getByText('現行課題')).toBeInTheDocument();
+ expect(screen.getByText('現行終了条件')).toBeInTheDocument();
+ expect(screen.queryByText('obsolete position')).not.toBeInTheDocument();
+ expect(screen.queryByText('obsolete action')).not.toBeInTheDocument();
+});
+test('unavailable canonical improvement position never falls back to historical text',async()=>{
+ const data={items:[{id:'activity:imp',type:'improvement',title:'改善活動',status:'active',contextId:'imp',system:'改善システム',execution:{kind:'specialized'}}],counts:{tasks:1,byType:{improvement:1}}};
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:async()=>url.includes('resource=context&')?{context:{revision:4,improvement:{mode:'active'},currentState:'old state',nextActions:'old next'},legacyTextHistorical:true,canonicalPosition:{explicit:false}}:data}));
+ render(<PersistentTaskCenter/>);
+ fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(await screen.findByText(/現行位置が未設定または取得不能/)).toBeInTheDocument();
+ expect(screen.queryByText('old state')).not.toBeInTheDocument();
+ expect(screen.queryByText('old next')).not.toBeInTheDocument();
+});

@@ -22,7 +22,7 @@ function buildCatalog(fleet,contexts){
  const items=[],support=[],byId=new Map();
  for(const s of fleet){
   if(!s?.id)continue;
-  const live={id:'legacy:'+s.id,legacyId:s.id,title:s.name||s.id,status:s.status||null,mission:s.mission?.statement||'',openRunId:s.openSortieId||null,confirmedCount:s.confirmedCount??null,candidateCount:s.candidateCount??null,canonicalStore:s.haulCanonical?.where||null,routineJobIds:s.routineJobIds||[],methods:(s.loadout||[]).map(g=>({id:g.id,kind:g.kind,version:g.version??null,role:g.role,improvementId:g.dojoId||null}))};
+  const live={id:'legacy:'+s.id,legacyId:s.id,title:s.name||s.id,status:s.status||null,mode:s.mode||null,mission:s.mission?.statement||'',openRunId:s.openSortieId||null,confirmedCount:s.confirmedCount??null,candidateCount:s.candidateCount??null,canonicalStore:s.haulCanonical?.where||null,routineJobIds:s.routineJobIds||[],methods:(s.loadout||[]).map(g=>({id:g.id,kind:g.kind,version:g.version??null,role:g.role,improvementId:g.dojoId||null}))};
   if(s.id==='viral-post'){support.push({...live,improvementId:'viral-post-method-discovery'});continue}
   const [group,title]=legacy[s.id]||['unclassified',live.title];
   items.push({...live,group,title,source:'legacy-execution'});

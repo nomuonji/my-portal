@@ -41,7 +41,7 @@ function ExplorationCatalog(){
  const id=params.get('task')||'',candidate=params.get('candidate')||'',state=useResource('?resource=exploration_center',revision),data=state.data;
  const selected=data?.items.find(x=>x.id===id)||(data&&candidate&&id.startsWith('context:')&&id!=='context:private-agent-context'?{id,contextId:id.slice(8),title:'関連する候補評価',mission:''}:null);
  return <Stack gap={2} sx={{maxWidth:1100,mx:'auto',pb:6}}>
- <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography component="h1" variant="h5" fontWeight={850}>探索センター</Typography><Button onClick={()=>refresh(v=>v+1)}>再取得</Button></Stack>
+ <Stack direction="row" justifyContent="space-between" alignItems="center"><Stack><Button component={Link} to="/persistent-tasks" sx={{alignSelf:"flex-start",px:0}}>継続タスク一覧</Button><Typography component="h1" variant="h5" fontWeight={850}>探索タスク</Typography></Stack><Button onClick={()=>refresh(v=>v+1)}>再取得</Button></Stack>
  <Typography variant="body2" color="text.secondary">探索対象と能力改善を分離。候補・評価履歴は必要時だけ取得します。既存の実行契約と本人評価は正本への接続で保持します。</Typography>
  {state.error&&<Alert severity="error">{state.error}</Alert>}{state.loading&&<CircularProgress size={24}/>}
  {data&&<>

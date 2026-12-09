@@ -59,3 +59,8 @@ rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確�
 `exploration_center_task_get/start/finish/candidates` は一覧の taskId (`legacy:<id>` / `context:<id>`) を受け、既存の唯一の正本・実行ロックへ振り分ける。旧艦の契約・装備・本人評価は内部アダプターに残し、旧APIは互換のみ。新旧開始の競合で勝者を中断しない。SS-05制作・private scopeは対象外。既存専門候補は原典参照を維持し、未採点とAIスコアを区別する。Contextの採否条件は現行の条件正本を使用する。
 
 #386のCLI直DB接続で移行未検証となったため、既存のrelease署名鍵を用いる固定操作へ移行。署名は操作/offset/sourceHash/時刻に限定し、期限120秒、未署名403。対象Context・入力レコードはサーバー固定。実データは外部に返さず、10件ずつ原文由来の行・ハッシュ・候補投影を検証する。既存の正本・権限・費用上限は変更しない。
+
+## 継続タスクセンター
+`/persistent-tasks` は探索・制作・研究・改善・監視・収集の上位索引。探索は `/exploration-center` の既存実行・候補評価機能をそのまま利用する。SS-05は制作であり汎用探索APIから起動しない。その他の活動は明示的なContext参照と担当正本へ接続する。`persistent_task_list/get` は読取専用で、定期化や新しい実行台帳を作らない。活動の分類は主分類＋関連分類、重複集計なし。登録状態、起動方式、実行状態を区別し、未確認は未確認のまま表示する。
+
+追加登録は既存Contextに `persistent-task` と一つの `persistent-type:production|research|improvement|monitoring|collection` を付ける。探索の追加は従来の exploration-task。既存探索と重複するContextは一件として保持し、曖昧な複数主分類や非公開領域は表示しない。タグは実行・定期化の承認ではない。

@@ -32,6 +32,8 @@ import * as improvementToolsImport from "../../functions/improvementToolSchemas.
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as explorationCandidateImport from "../../functions/explorationCandidateStore.js";
 import * as explorationCenterImport from "../../functions/explorationCenter.js";
+import * as persistentTaskCenterImport from "../../functions/persistentTaskCenter.js";
+const persistentTaskCenter: any = (persistentTaskCenterImport as any).default ?? persistentTaskCenterImport;
 import * as explorationLegacyReleaseImport from "../../functions/explorationLegacyRelease.js";
 const explorationLegacyRelease:any=(explorationLegacyReleaseImport as any).default??explorationLegacyReleaseImport;
 const explorationCenter: any = (explorationCenterImport as any).default ?? explorationCenterImport;
@@ -394,6 +396,10 @@ export default async (request: Request) => {
         view: "full",
         eventLimit: Math.min(Math.max(Number(url.searchParams.get("eventLimit")) || 40, 1), 300),
       }));
+      if (resource === "persistent_tasks" || resource === "persistent_task") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        return json(resource === "persistent_tasks" ? await persistentTaskCenter.list() : await persistentTaskCenter.get({taskId:url.searchParams.get("taskId")||""}));
+      }
       if (resource === "exploration_center") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
         return json(await explorationCenter.list());

@@ -93,6 +93,7 @@ import PublicCms from './components/PublicCms';
 import CharacterLibrary from './components/CharacterLibrary';
 import ConsumerModels from './components/ConsumerModels';
 import ExplorationCenter from './components/ExplorationCenter';
+import PersistentTaskCenter from './components/PersistentTaskCenter';
 import PageErrorBoundary from './components/PageErrorBoundary';
 import Outputs from './components/Outputs';
 import Prompts from './components/Prompts';
@@ -187,7 +188,8 @@ function App() {
     if (path.startsWith('/public-cms')) return 'Public CMS';
     if (path.startsWith('/characters')) return 'キャラクターDB';
     if (path.startsWith('/consumer-models')) return 'Consumer Models';
-    if (path.startsWith('/exploration-center')) return '探索センター';
+    if (path.startsWith('/persistent-tasks')) return '継続タスクセンター';
+    if (path.startsWith('/exploration-center')) return '探索タスク';
     if (path.startsWith('/exploration')) return '改善システム';
     if (path.startsWith('/submarines')) return 'Project Submarine';
     if (path.startsWith('/prompts')) return 'プロンプト管理';
@@ -216,7 +218,7 @@ function App() {
     if (path.startsWith('/thinking')) return '/thinking';
     if (path.startsWith('/agent-ideas')) return '/agent-ideas';
     if (path.startsWith('/meta')) return '/meta';
-    if (path.startsWith('/exploration-center') || path.startsWith('/submarines')) return '/exploration-center';
+    if (path.startsWith('/persistent-tasks') || path.startsWith('/exploration-center') || path.startsWith('/submarines')) return '/persistent-tasks';
     if (path.startsWith('/ogiri')) return '/ogiri';
     return false;
   }, [location.pathname]);
@@ -387,7 +389,7 @@ function App() {
     {
       label: '自分',
       items: [
-        { to: '/exploration-center', label: '探索センター', hint: '探索タスク・候補・評価・実行履歴', icon: <SubmarineIcon /> },
+        { to: '/persistent-tasks', label: '継続タスク', hint: '探索・制作・研究・改善・監視・収集の正本と実行契約', icon: <SubmarineIcon /> },
         { to: '/boards', match: BOARD_PATHS, label: 'ボード', hint: '企画・ビジネス / 興味・趣味 / ネタ・表現 / メモ', icon: <ViewCompactIcon /> },
         { to: '/self-model', label: '自己モデル', hint: '方向性・思想の変遷・葛藤・ロールモデル', icon: <PsychologyAltIcon /> },
         { to: '/taste', label: '好みの記録', hint: '好き嫌い / 根拠 / 訂正履歴', icon: <TasteIcon /> },
@@ -649,6 +651,7 @@ function App() {
                 <Route path="/characters" element={<CharacterLibrary />} />
                 <Route path="/curation-sources" element={<Navigate to="/submarines" replace />} />
                 <Route path="/jobs/*" element={<Navigate to="/submarines?sub=job-db" replace />} />
+                <Route path="/persistent-tasks" element={<PersistentTaskCenter />} />
                 <Route path="/exploration-center" element={<ExplorationCenter />} />
                 <Route path="/submarines" element={<Navigate replace to={'/exploration-center?'+new URLSearchParams({...Object.fromEntries(new URLSearchParams(location.search)),legacy:'1'}).toString()+location.hash} />} />
                 <Route path="/consumer-models" element={<ConsumerModels />} />
@@ -713,7 +716,7 @@ function App() {
           >
             <BottomNavigationAction value="/" label="ホーム" icon={<HomeIcon />} component={Link} to="/" />
             <BottomNavigationAction value="/thinking" label="思考" icon={<PsychologyAltIcon />} component={Link} to="/thinking" />
-            <BottomNavigationAction value="/exploration-center" label="探索" icon={<SubmarineIcon />} component={Link} to="/exploration-center" />
+            <BottomNavigationAction value="/persistent-tasks" label="継続" icon={<SubmarineIcon />} component={Link} to="/persistent-tasks" />
             <BottomNavigationAction value="/boards" label="ボード" icon={<ViewCompactIcon />} component={Link} to="/boards" />
             <BottomNavigationAction value="/dashboard" label="Agent HQ" icon={<DashboardIcon />} component={Link} to="/dashboard" />
           </BottomNavigation>
