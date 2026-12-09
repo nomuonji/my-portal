@@ -46,3 +46,36 @@ test('separate rows and exact idempotency: re-evaluation updates projection with
  assert.equal(db.docs.get(path).latestOverall.submit,.1);
  assert.equal(db.docs.get(path).evaluationCount,3);
 });
+
+test('score-free condition assessment distinguishes missing evidence from explicit pass',()=>{
+ const input={...valid,overall:undefined,conditions:[],assessment:true,judgments:[{id:'C-01',result:'pass'}]};
+ assert.equal(validateRecord(input,set).evidenceCheck.status,'incomplete');
+ const row=validateRecord({...input,judgments:[{id:'C-01',result:'pass',evidence:'observed source'}]},set);
+ assert.equal(row.evidenceCheck.status,'pass');
+ assert.equal(row.verdict,'unverified');
+ assert.equal(row.overall,null);
+});
+test('rank binds revision, sends only public abstraction, persists provider results and failures',async()=>{
+ const {rank}=require('../functions/explorationCandidateStore');
+ const db=fake();
+ db.docs.set('contexts/scope',{revision:4,status:'active',decisions:'## 条件一覧｜test\n- C-01｜必須｜private wording'});
+ const payload={nonSensitive:true,task:'Assess public evidence',criterion:'Evidence exists',candidates:[{id:'met',description:'Evidence found'},{id:'not_met',description:'Evidence not found'}]};
+ const input={contextId:'scope',candidateId:'alpha',evaluationId:'rank1',title:'Private title',expectedRevision:4,conditionId:'C-01',evidence:'private evidence',rank:payload,confirm:true};
+ let count=0;
+ const decision={validate:require('../functions/cloudDecision').validate,rank:async p=>{count++;assert.deepEqual(p,payload);return {mode:'advisory',model:'clef',results:[{id:'met',score:.2},{id:'not_met',score:.6}]}}};
+ const deps={database:db,decision};
+ await assert.rejects(rank({...input,expectedRevision:3},deps),/revision/);
+ await assert.rejects(rank({...input,conditionId:'X-01'},deps),/Unknown/);
+ assert.equal(count,0);
+ assert.equal((await rank(input,deps)).inserted,true);
+ assert.equal((await rank(input,deps)).inserted,false);
+ assert.equal(count,1);
+ const path='explorationCandidatePools/scope/candidates/alpha/evaluations/';
+ const saved=db.docs.get(path+'rank1');
+ assert.equal(saved.conditions[0].margin,-.4);
+ assert.equal(saved.conditionSnapshot[0].text,'private wording');
+ assert.equal(saved.overall,null);
+ await rank({...input,evaluationId:'rank2'},{database:db,decision:{...decision,rank:async()=>({mode:'unavailable',reason:'LIMIT',results:[]})}});
+ assert.equal(db.docs.get(path+'rank2').failure,'LIMIT');
+ assert.deepEqual(db.docs.get(path+'rank2').conditions,[]);
+});
