@@ -104,7 +104,7 @@ async function list(input = {}) {
     .orderBy('updatedAt', 'desc')
     .limit(scanLimit)
     .get();
-  const items = listItems(snapshot).filter((item) => {
+  const matches = listItems(snapshot).filter((item) => {
     if (item.metadata?.migratedToPromptId) return false;
     if (status && (item.status || 'active') !== status) return false;
     if (type && String(item.type || '').toLowerCase() !== type) return false;
@@ -117,8 +117,11 @@ async function list(input = {}) {
       if (!haystack.includes(needle)) return false;
     }
     return true;
-  }).slice(0, limit);
-  return { collection: COLLECTIONS.outputs, items, count: items.length, scanned: snapshot.size, databaseId: DATABASE_ID };
+  });
+  const items = matches.slice(0, limit);
+  return { collection: COLLECTIONS.outputs, items, count: items.length, scanned: snapshot.size,
+    scanLimit, limit, searchScope: 'catalogue_metadata',
+    mayBeIncomplete: snapshot.size >= scanLimit || matches.length > limit, databaseId: DATABASE_ID };
 }
 
 async function get(input = {}) {
@@ -261,7 +264,6 @@ async function addFeedback(input = {}) {
   const feedback = {
     outputId,
     versionId,
-    versionNumber: Number(input.versionNumber) || null,
     score: Math.round(score * 10) / 10,
     scores: normalizeScores(input.scores),
     verdict: text(input.verdict, 40) || 'review',
@@ -278,6 +280,14 @@ async function addFeedback(input = {}) {
     if (!versionSnapshot.exists || versionSnapshot.data().outputId !== outputId) {
       throw new Error('Version not found for output: ' + versionId);
     }
+    const canonicalVersion = Number(versionSnapshot.data().versionNumber);
+    if (!Number.isSafeInteger(canonicalVersion) || canonicalVersion < 1) {
+      throw new Error('Stored version has an invalid versionNumber: ' + versionId);
+    }
+    if (input.versionNumber !== undefined && Number(input.versionNumber) !== canonicalVersion) {
+      throw new Error('versionNumber does not match versionId: ' + versionId);
+    }
+    feedback.versionNumber = canonicalVersion;
     const output = outputSnapshot.data();
     const nextCount = (Number(output.ratingCount) || 0) + 1;
     const nextTotal = (Number(output.ratingTotal) || 0) + feedback.score;

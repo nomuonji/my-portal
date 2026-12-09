@@ -8,7 +8,7 @@ const objectSchema = { type: 'object', additionalProperties: true };
 const TOOLS = [
   {
     name: 'output_list',
-    description: 'My PortalのアウトプットDBを検索します。成果物タイプ・タグ・タイトル・概要で横断検索します。',
+    description: '更新日時順のscanLimit件を対象に、成果物タイプ・タグ・タイトル・概要・メタデータを検索します。本文・評価履歴の検索ではありません。mayBeIncomplete=trueの場合、0件でも全DBに存在しないとは限りません。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -89,7 +89,7 @@ const TOOLS = [
       properties: {
         id: { type: 'string', minLength: 1, maxLength: 180 },
         versionId: { type: 'string', minLength: 1, maxLength: 220 },
-        versionNumber: { type: 'integer', minimum: 1 },
+        versionNumber: { type: 'integer', minimum: 1, description: '任意。省略時は指定versionIdの保存版番号を使用。不一致は拒否。' },
         score: { type: 'number', minimum: 1, maximum: 5 },
         scores: objectSchema,
         verdict: { type: 'string', enum: ['love', 'good', 'revise', 'reject', 'review'], default: 'review' },
