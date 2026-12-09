@@ -67,6 +67,7 @@ import * as chatContextImport from "../../functions/chatContextRegistry.js";
 import * as skillRelationPoliciesImport from "../../functions/chatSkillRelationsStore.js";
 import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
+import * as explorationCandidateImport from "../../functions/explorationCandidateToolSchemas.js";
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
 import * as contextRegistryToolsImport from "../../functions/contextRegistryToolSchemas.js";
@@ -131,6 +132,7 @@ const workspaceApp: any = (workspaceAppImport as any).default ?? workspaceAppImp
 const chatContext: any = (chatContextImport as any).default ?? chatContextImport;
 const skillRelationPolicies: any = (skillRelationPoliciesImport as any).default ?? skillRelationPoliciesImport;
 const improvementTools: any = (improvementToolsImport as any).default ?? improvementToolsImport;
+const explorationCandidate: any = (explorationCandidateImport as any).default ?? explorationCandidateImport;
 const contextRegistry: any = (contextRegistryImport as any).default ?? contextRegistryImport;
 const learningInbox: any = (learningInboxImport as any).default ?? learningInboxImport;
 const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport;
@@ -146,7 +148,7 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...explorationCandidate.TOOLS, ...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
 const SERVER_VERSION = "1.25.0-netlify";
@@ -1192,6 +1194,12 @@ async function handleRpc(message: any, auth: any) {
         }
       }
       // No automatic projection of stored knowledge to Cloudflare. Only the caller's explicit sanitized payload.
+      if(Object.hasOwn(explorationCandidate.handlers,name)){
+        ensureFirebaseAdmin();
+        xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
+        await selfModel.mcpOwner(getAuth(),auth);
+        return {jsonrpc:"2.0",id,result:structured(await explorationCandidate.handlers[name](message.params?.arguments||{}))};
+      }
       if(name==="decision_rank"){
         ensureFirebaseAdmin();
         xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
