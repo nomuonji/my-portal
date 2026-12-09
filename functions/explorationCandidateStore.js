@@ -1,6 +1,6 @@
 'use strict';
 const {getDocumentDb,FieldPath}=require('./documentDb');
-const {projectConditions}=require('./contextConditions');
+const {projectConditions,checkConditions}=require('./contextConditions');
 const {parseLegacy}=require('./explorationLegacyImport');
 const {createHash}=require('node:crypto');
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
@@ -27,11 +27,14 @@ function validateRecord(input,set){
  const ids=new Set(set.items.map(x=>x.id)),seen=new Set();
  const conditions=(input.conditions||[]).map(c=>{if(!ids.has(c.id)||seen.has(c.id))throw Error('Unknown or duplicate condition');seen.add(c.id);return {id:c.id,...pair(c,'met','notMet')}});
  const overall=pair(input.overall,'submit','reject');
- if(!overall&&!conditions.length&&!input.failure)throw Error('Missing score or failure');
+ if(!overall&&!conditions.length&&!input.failure&&input.assessment!==true)throw Error('Missing score, assessment or failure');
  const axes=input.axes??null;if(axes!==null&&(!Array.isArray(axes)||axes.length!==9||axes.some(v=>!Number.isInteger(v)||v<1||v>5)))throw Error('Invalid 9-axis diagnosis');
  const verdict=input.verdict||'unverified';if(!['unverified','not_adopted','not_applicable'].includes(verdict))throw Error('Research record cannot grant approval');
+ const judgments=input.judgments??[];
+ const evidenceCheck=input.assessment===true?checkConditions(set,{expectedRevision:set.revision,judgments}):null;
+ if(judgments.length&&input.assessment!==true)throw Error('Judgments require assessment=true');
  const refs=(input.sourceUrls||[]).map(v=>{const u=new URL(v);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||v.length>1000)throw Error('Invalid source URL');return v});
- return {candidateId,evaluationId,title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||seen.has(c.id)),evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
+ return {candidateId,evaluationId,title,kind:'candidate',model:input.model?text(input.model,160,'model'):null,overall,conditions,axes,evidence,sourceUrls:refs,conditionRevision:set.revision,conditionSnapshot:set.items.filter(c=>overall||input.assessment===true||seen.has(c.id)),evidenceCheck,evaluatedAt:input.evaluatedAt?text(input.evaluatedAt,100,'evaluatedAt'):null,provenance:'caller-reported',verdict,failure:input.failure?text(input.failure,500,'failure'):null};
 }
 async function writeRow(database,contextId,row,{expectedRevision=null}={}){
  const pool=root(database,contextId),candidateRef=pool.collection('candidates').doc(key(row.candidateId,'candidateId')),evaluationRef=candidateRef.collection('evaluations').doc(key(row.evaluationId,'evaluationId'));
@@ -55,15 +58,15 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
 // Rank one explicit condition or the overall submission gate. Only the caller's
 // attested public payload is sent. Stored candidate evidence and private condition
 // wording stay in Portal. Each provider result (including failure) is preserved.
-async function rank(input){
- const database=db(),set=await contextSet(database,input.contextId);
+async function rank(input,{database=db(),decision=require('./cloudDecision')}={}){
+ const set=await contextSet(database,input.contextId);
  if(input.expectedRevision!==set.revision)throw Error('Condition revision changed');
  if(input.confirm!==true)throw Error('confirm=true required');
  const candidateId=key(input.candidateId,'candidateId'),evaluationId=key(input.evaluationId,'evaluationId');
  const title=text(input.title,300,'title'),evidence=text(input.evidence,16000,'evidence');
  const conditionId=input.conditionId||null;
  if(conditionId&&!set.items.some(c=>c.id===conditionId))throw Error('Unknown condition');
- const decision=require('./cloudDecision'),payload=input.rank;
+ const payload=input.rank;
  if(!decision.validate(payload))throw Error('Invalid or unsanitized public rank payload');
  const labels=conditionId?['met','not_met']:['submit','reject'];
  if(payload.candidates.length!==2||labels.some(id=>!payload.candidates.some(c=>c.id===id)))throw Error('Expected pair of decision labels');
@@ -85,14 +88,15 @@ async function record(input){const database=db(),set=await contextSet(database,i
 async function list(input){
  const database=db();await contextSet(database,input.contextId);const pool=root(database,input.contextId),limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const field=input.sort==='recent'?'updatedAt':'latestSubmitSort';
- const query=String(input.query||'').trim().toLowerCase().slice(0,300);
+ const query=String(input.query||'').trim().toLowerCase().slice(0,300),includeControls=input.includeControls===true;
  let q=pool.collection('candidates').orderBy(field,'desc').orderBy(FieldPath.documentId(),'desc');
- if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.field!==field||c.query!==query||c.contextId!==input.contextId)throw Error('Invalid cursor');q=q.startAfter(c.value,key(c.id,'cursor id'))}
+ if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.field!==field||c.query!==query||c.includeControls!==includeControls||c.contextId!==input.contextId)throw Error('Invalid cursor');q=q.startAfter(c.value,key(c.id,'cursor id'))}
  // Bounded scan and explicit continuation even if a text-filtered page has no hits.
- const snap=await q.limit(query?100:limit+1).get(),items=[];let scanned=0,last=null;
- for(const d of snap.docs){if(items.length>=limit)break;scanned++;last=d;const row=d.data();if(!query||[d.id,row.title].some(v=>String(v).toLowerCase().includes(query)))items.push(row)}
- const more=scanned<snap.docs.length||snap.docs.length===(query?100:limit+1);
- return {items,scanned,sort:field,nextCursor:more&&last?Buffer.from(JSON.stringify({field,query,contextId:input.contextId,value:last.data()[field],id:last.id})).toString('base64url'):null};
+ const scanLimit=query||!includeControls?Math.max(100,limit+1):limit+1;
+ const snap=await q.limit(scanLimit).get(),items=[];let scanned=0,last=null;
+ for(const d of snap.docs){if(items.length>=limit)break;scanned++;last=d;const row=d.data();if((includeControls||row.kind!=='control')&&(!query||[d.id,row.title].some(v=>String(v).toLowerCase().includes(query))))items.push(row)}
+ const more=scanned<snap.docs.length||snap.docs.length===scanLimit;
+ return {items,scanned,sort:field,nextCursor:more&&last?Buffer.from(JSON.stringify({field,query,includeControls,contextId:input.contextId,value:last.data()[field],id:last.id})).toString('base64url'):null};
 }
 async function get(input){
  const database=db();await contextSet(database,input.contextId);const ref=root(database,input.contextId).collection('candidates').doc(key(input.candidateId,'candidateId')),d=await ref.get();if(!d.exists)throw Error('Candidate not found');
@@ -107,7 +111,7 @@ async function migrate(input){
  // Read originals only for the explicit migration operation, never on normal listing.
  const history=await require('./contextRegistry').listEvents({contextId:input.contextId,limit:100});
  if(history.count>=100)throw Error('Legacy history window may be incomplete; exact event migration required');
- const plan=parseLegacy(history.items);
+ const plan=parseLegacy(history.items.filter(e=>{const n=Number(e.summary?.match(/^Clef候補保存\s*(\d+)/)?.[1]);return n>=1&&n<=29}));
  const summary={candidateCount:plan.candidateCount,controlCount:plan.controlCount,evaluationCount:plan.rows.length,conditionCount:plan.conditionCount,issues:plan.issues};
  if(input.confirm!==true)return summary;
  if(plan.issues.length||plan.candidateCount!==110||plan.controlCount!==3||plan.conditionCount!==384||plan.rows.length!==125)throw Error('Legacy inventory differs from reviewed migration counts');
