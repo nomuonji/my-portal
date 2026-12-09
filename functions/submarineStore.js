@@ -21,7 +21,7 @@ const SYNC_EVERY_MS = 15 * 60 * 1000;
 const PROTOCOL = [
   'For ordinary exploration, use persistent_task_list/get and exploration_center_task_get (taskId=legacy:<id>, includeBodies=true when executing) before starting. The loadout uses 道場-released versions, not latest edits. SS-05 production is excluded from the generic task adapter: follow its dedicated SIWC contract.',
   'Use exploration_center_task_start and exploration_center_task_finish with legacy options for ordinary exploration. If the new tools are unavailable, the old submarine_get / submarine_sortie_start / submarine_sortie_finish are compatibility aliases. Use the matching start/finish path and exact run ID; do not open a second 道場 run or switch to a new run.',
-  'Starting opens the shared sortie and a practice run in each trained gear’s 道場. Declare hypotheses in dojoRuns, give verdicts in dojoReports, and use the returned dojoRuns runId for ledger changes.'
+  'Starting opens the shared sortie and a practice run in each trained gear’s 道場. Declare hypotheses in dojoRuns, give verdicts in dojoReports, and use the returned dojoRuns runId for ledger changes.',
   'Judge every find against mission.acceptance before bringing it back. Write finds to their canonical store first when the submarine has one (haulCanonical), then list them as haul with ref = that ID.',
   'Finishing closes the same sortie and the 道場 runs. Give each 道場 its verdicts. A sortie that brought nothing back and changed no chart or ledger is recorded as stalled.',
   'The mission belongs to the user: never change it without authorization. Haul stays a candidate until the user confirms it (unless mission.confirmedBy is measurement).',
