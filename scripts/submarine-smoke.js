@@ -324,3 +324,26 @@ test('concurrent task and legacy launches use the same lock; neither abandons th
  assert.equal((await subs.get({id:'scout'})).position.openSortieId,winning.sortieId);
  await assert.rejects(subs.sortieStart({submarineId:'scout',objective:'no takeover',noTakeover:true}),/at sea/);
 });
+
+test('rejected launch closes targeted dojo runs without claiming an observation',async()=>{
+  const {dojo,subs}=await setup();
+  await subs.commission({id:'scout',name:'Scout',summary:'S',mission:outcome,loadout,...auth});
+  const h=await dojo.upsertItems({baseId:'finder-dojo',kind:'hypothesis',items:[{title:'Finds are useful',statement:'Finds can be useful.',mechanism:'Review a real find.'}]});
+  const hypothesisId=h.changed[0].id;
+  const start=dojo.startRun;
+  let changed=false;
+  dojo.startRun=async args=>{
+    const result=await start(args);
+    if(!changed){changed=true;await subs.update({submarineId:'scout',name:'Renamed'});}
+    return result;
+  };
+  const input={submarineId:'scout',objective:'test find',noTakeover:true,dojoRuns:[{dojoId:'finder-dojo',targets:[{hypothesisId,prediction:'a useful find'}]}]};
+  await assert.rejects(subs.sortieStart(input),/Task changed/);
+  const brief=await dojo.get({id:'finder-dojo'});
+  assert.equal(brief.position.openRunId,null);
+  assert.equal((await subs.get({id:'scout'})).position.openSortieId,null);
+  const retry=await subs.sortieStart(input);
+  assert.equal(retry.dojoRuns.length,1);
+  await subs.sortieFinish({submarineId:'scout',sortieId:retry.sortieId,summary:'No find',notMovedReason:'No observation',dojoReports:[{dojoId:'finder-dojo',verdicts:[{hypothesisId,result:'inconclusive',observed:'No observation'}],notMovedReason:'No observation'}]});
+  assert.equal((await dojo.get({id:'finder-dojo'})).position.openRunId,null);
+});
