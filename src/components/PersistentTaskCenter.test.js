@@ -14,3 +14,24 @@ test('types filter without extra fetch; native production detail reads its Conte
  fireEvent.click(screen.getByRole('button',{name:'詳細'}));expect(await screen.findByText('本来の目的')).toBeInTheDocument();expect(screen.getByText('保留')).toBeInTheDocument();
  expect(global.fetch).toHaveBeenCalledTimes(2);
 });
+
+test('migrated improvement shows canonical position, never obsolete Context progress',async()=>{
+ const data={items:[{id:'activity:imp',type:'improvement',title:'改善活動',status:'active',contextId:'imp',system:'改善システム',execution:{kind:'specialized'}}],counts:{tasks:1,byType:{improvement:1}}};
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:async()=>url.includes('resource=context&')?{context:{revision:4,purpose:'目的の本文',improvement:{mode:'active'},currentState:'obsolete position',nextActions:'obsolete action'},legacyTextHistorical:true,canonicalPosition:{explicit:true,pathLabels:['親課題','子課題'],current:'現行課題',goal:'現行目標',exit:'現行終了条件',next:'現行操作'}}:data}));
+ render(<PersistentTaskCenter/>);
+ fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(await screen.findByText('現行操作')).toBeInTheDocument();
+ expect(screen.getByText('現行課題')).toBeInTheDocument();
+ expect(screen.getByText('現行終了条件')).toBeInTheDocument();
+ expect(screen.queryByText('obsolete position')).not.toBeInTheDocument();
+ expect(screen.queryByText('obsolete action')).not.toBeInTheDocument();
+});
+test('unavailable canonical improvement position never falls back to historical text',async()=>{
+ const data={items:[{id:'activity:imp',type:'improvement',title:'改善活動',status:'active',contextId:'imp',system:'改善システム',execution:{kind:'specialized'}}],counts:{tasks:1,byType:{improvement:1}}};
+ global.fetch=jest.fn(url=>Promise.resolve({ok:true,json:async()=>url.includes('resource=context&')?{context:{revision:4,improvement:{mode:'active'},currentState:'old state',nextActions:'old next'},legacyTextHistorical:true,canonicalPosition:{explicit:false}}:data}));
+ render(<PersistentTaskCenter/>);
+ fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(await screen.findByText(/現行位置が未設定または取得不能/)).toBeInTheDocument();
+ expect(screen.queryByText('old state')).not.toBeInTheDocument();
+ expect(screen.queryByText('old next')).not.toBeInTheDocument();
+});

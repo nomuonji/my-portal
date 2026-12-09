@@ -7,7 +7,19 @@ const label=t=>types.find(([k])=>k===t)?.[1]||'未分類';
 const status=s=>({active:'登録中',paused:'保留',archived:'保管済',decommissioned:'退役'}[s]||'未確認');
 async function api(query){const user=auth.currentUser;if(!user)throw Error('ログインが必要です');const r=await fetch('/api/agent-ideas?'+query,{headers:{Authorization:'Bearer '+await user.getIdToken()}});const v=await r.json().catch(()=>({}));if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}
 function useRead(query){const [state,setState]=useState({loading:true});useEffect(()=>{let stopped=false;setState({loading:true});api(query).then(data=>{if(!stopped)setState({data})}).catch(e=>{if(!stopped)setState({error:e.message})});return()=>{stopped=true}},[query]);return state}
-function ContextDetail({id}){const s=useRead('resource=context&id='+encodeURIComponent(id)+'&includeEvents=false');if(s.loading)return <CircularProgress size={20}/>;if(s.error)return <Alert severity="warning">{s.error}</Alert>;const c=s.data?.context;if(!c)return <Alert severity="warning">正本未取得</Alert>;return <Stack gap={1}><Typography fontWeight={800}>担当Context · rev.{c.revision}</Typography>{[['目的',c.purpose],['現在地',c.currentState],['次の行動',c.nextActions]].filter(([,v])=>v).map(([k,v])=><Box key={k}><Typography variant="caption" color="text.secondary">{k}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{v}</Typography></Box>)}</Stack>}
+function ContextDetail({id}){
+ const s=useRead('resource=context&id='+encodeURIComponent(id)+'&includeEvents=false');
+ if(s.loading)return <CircularProgress size={20}/>;
+ if(s.error)return <Alert severity="warning">{s.error}</Alert>;
+ const c=s.data?.context;if(!c)return <Alert severity="warning">正本未取得</Alert>;
+ const canonical=s.data.legacyTextHistorical===true||c.improvement?.mode==='active'||!!s.data.canonicalPosition;
+ const pos=s.data.canonicalPosition;
+ const fields=canonical?[['目的',c.purpose],['課題階層',pos?.pathLabels?.join(' / ')],['現在地',pos?.current],['目標',pos?.goal],['終了条件',pos?.exit],['次の行動',pos?.next]]:[['目的',c.purpose],['現在地',c.currentState],['次の行動',c.nextActions]];
+ return <Stack gap={1}><Typography fontWeight={800}>担当Context · rev.{c.revision}</Typography>
+ {canonical&&!pos?.explicit&&<Alert severity="info">改善システムの現行位置が未設定または取得不能です。旧記述から次の行動を推定しません。</Alert>}
+ {fields.filter(([,v])=>v).map(([k,v])=><Box key={k}><Typography variant="caption" color="text.secondary">{k}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{v}</Typography></Box>)}
+ </Stack>;
+}
 export default function PersistentTaskCenter(){
  const [p,setP]=useSearchParams(),[refresh,setRefresh]=useState(0),filter=p.get('type')||'all',id=p.get('task')||'';
  const state=useRead('resource=persistent_tasks&refresh='+refresh),data=state.data,selected=data?.items.find(t=>t.id===id);
