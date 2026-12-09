@@ -421,7 +421,7 @@ export default async (request: Request) => {
       if (resource === "contexts") return json(await contextRegistry.list({projectId:url.searchParams.get("projectId")||undefined,domain:url.searchParams.get("domain")||undefined,includeArchived:url.searchParams.get("includeArchived")==="true"}));
       if (resource === "exploration_candidates" || resource === "exploration_candidate" || resource === "exploration_conditions") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
-        const args={contextId:url.searchParams.get("contextId")||"",candidateId:url.searchParams.get("candidateId")||undefined,sort:url.searchParams.get("sort")||undefined,query:url.searchParams.get("q")||undefined,cursor:url.searchParams.get("cursor")||undefined,limit:Number(url.searchParams.get("limit"))||20};
+        const args={contextId:url.searchParams.get("contextId")||"",candidateId:url.searchParams.get("candidateId")||undefined,sort:url.searchParams.get("sort")||undefined,query:url.searchParams.get("q")||undefined,includeControls:url.searchParams.get("includeControls")==="true",cursor:url.searchParams.get("cursor")||undefined,limit:Number(url.searchParams.get("limit"))||20};
         return json(await (resource==="exploration_candidates"?explorationCandidate.list:resource==="exploration_candidate"?explorationCandidate.get:explorationCandidate.conditionsGet)(args));
       }
       if (resource === "context") return json(await contextRegistry.get({id:url.searchParams.get("id")||"",includeEvents:url.searchParams.get("includeEvents")!=="false"}));
