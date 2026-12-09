@@ -1,5 +1,4 @@
 import React,{useEffect,useState,useRef} from 'react';
-import {Link} from 'react-router-dom';
 import {Alert,Box,Button,Chip,CircularProgress,Divider,Paper,Stack,TextField,Typography} from '@mui/material';
 const fmt=v=>typeof v==='number'?v.toFixed(4):'未取得';
 const axisLabels=['顧客魅力','商品優位性・形式価値','集客力','収益性','制作容易性','運営容易性','固有エッジ','複利性','初動容易性'];
@@ -7,9 +6,9 @@ const time=v=>v?new Date(v).toLocaleString('ja-JP'):'不明';
 function IdentityScopes({id,api}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function load(next=null){setBusy(true);setError('');try{const p=new URLSearchParams({resource:'exploration_candidate_identity',identityId:id,limit:'20'});if(next)p.set('cursor',next);const r=await api('?'+p);setData(old=>next?{...r,scopes:[...old.scopes,...r.scopes]}:r)}catch(e){setError(e.message)}finally{setBusy(false)}}
- return <Stack gap={.5}><Button size="small" sx={{alignSelf:'flex-start'}} disabled={busy} onClick={()=>load()}>共通候補の他条件での評価先</Button>{error&&<Alert severity="error">{error}</Alert>}{data&&<><Typography variant="caption" sx={{overflowWrap:'anywhere'}}>{data.identity.canonicalRef}</Typography>{data.scopes.map(s=><Button key={s.contextId} size="small" component={Link} to={'/exploration-center?task='+encodeURIComponent('context:'+s.contextId)} sx={{alignSelf:'flex-start'}}>{s.contextId} ／ {s.candidateId}</Button>)}{data.nextCursor&&<Button disabled={busy} onClick={()=>load(data.nextCursor)}>次の評価先</Button>}</>}</Stack>;
+ return <Stack gap={.5}><Button size="small" sx={{alignSelf:'flex-start'}} disabled={busy} onClick={()=>load()}>共通候補の他条件での評価先</Button>{error&&<Alert severity="error">{error}</Alert>}{data&&!data.found&&<Typography variant="caption">共通候補参照が見つかりません。</Typography>}{data?.found&&<><Typography variant="caption" sx={{overflowWrap:'anywhere'}}>{data.identity.canonicalRef}</Typography>{data.scopes.map(s=><Button key={s.contextId} size="small" href={'/exploration-center?task='+encodeURIComponent('context:'+s.contextId)+'&candidate='+encodeURIComponent(s.candidateId)} sx={{alignSelf:'flex-start'}}>{s.contextId} ／ {s.candidateId}</Button>)}{data.nextCursor&&<Button disabled={busy} onClick={()=>load(data.nextCursor)}>次の評価先</Button>}</>}</Stack>;
 }
-export default function ExplorationCandidates({context,api}){
+export default function ExplorationCandidates({context,api,initialCandidateId=''}){
  const id=context.id,[open,setOpen]=useState(false),[items,setItems]=useState([]),[cursor,setCursor]=useState(null),[query,setQuery]=useState(''),[submitted,setSubmitted]=useState(''),[sort,setSort]=useState('score'),[controls,setControls]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyCursor,setHistoryCursor]=useState(null),[migration,setMigration]=useState(null);
  const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;},[]);
@@ -34,7 +33,7 @@ export default function ExplorationCandidates({context,api}){
  };
  const labels=new Map((context.conditionSet?.items||[]).map(c=>[c.id,c]));
  return <Box sx={{border:'1px solid',borderColor:'divider',borderRadius:2,p:1.5}}>
-  <Stack direction="row" alignItems="center" justifyContent="space-between"><Box><Typography variant="subtitle1" fontWeight={850}>探索候補・評価DB</Typography><Typography variant="caption" color="text.secondary">現行条件 rev.{context.revision} ／ 採点は合格・採用とは別</Typography></Box><Button disabled={busy} onClick={()=>{if(open){generation.current++;setOpen(false);}else{setOpen(true);list();}}}>{open?'閉じる':'候補を見る'}</Button></Stack>
+  <Stack direction="row" alignItems="center" justifyContent="space-between"><Box><Typography variant="subtitle1" fontWeight={850}>探索候補・評価DB</Typography><Typography variant="caption" color="text.secondary">現行条件 rev.{context.revision} ／ 採点は合格・採用とは別</Typography></Box><Button disabled={busy} onClick={()=>{if(open){generation.current++;setOpen(false);}else{setOpen(true);if(initialCandidateId)detail({id:initialCandidateId,title:initialCandidateId});else list();}}}>{open?'閉じる':initialCandidateId?'指定候補を見る':'候補を見る'}</Button></Stack>
   {open&&<Stack spacing={1.25} sx={{mt:1.5}}>
    {error&&<Alert severity="error">{error}</Alert>}
    <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
@@ -43,7 +42,7 @@ export default function ExplorationCandidates({context,api}){
     <Button disabled={busy} onClick={()=>{setSubmitted(query);list({q:query});}}>検索</Button><Button disabled={busy} onClick={()=>{setControls(!controls);list({includeControls:!controls});}}>{controls?'対照を除外':'対照も表示'}</Button>
    </Stack>
    {busy&&<CircularProgress size={20}/>}
-   {items.length===0&&!busy&&<Typography color="text.secondary" variant="body2">この範囲に候補はありません。未移行の履歴は下の移行操作から確認できます。</Typography>}
+   {items.length===0&&!selected&&!busy&&<Typography color="text.secondary" variant="body2">この範囲に候補はありません。未移行の履歴は下の移行操作から確認できます。</Typography>}
    {items.map(c=><Paper variant="outlined" key={c.id} sx={{p:1.2}}><Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}><Box sx={{minWidth:0}}><Typography variant="subtitle2" fontWeight={800} sx={{overflowWrap:'anywhere'}}>{c.title}</Typography><Typography variant="caption" color="text.secondary">{c.id} · 評価 {c.evaluationCount} · 条件別 {c.conditionScoreCount}</Typography></Box><Box sx={{textAlign:'right',flexShrink:0}}><Typography fontWeight={800}>{fmt(c.latestOverall?.submit)}</Typography><Typography variant="caption" color="text.secondary">差 {fmt(c.latestOverall?.margin)}</Typography></Box></Stack><Stack direction="row" alignItems="center" flexWrap="wrap" gap={.5}><Chip size="small" variant="outlined" label={c.kind==='control'?'審査器対照':c.latestVerdict==='not_adopted'?'未採用':'未確認'}/>{c.latestOverall?.conditionRevision==null&&<Chip size="small" variant="outlined" label="旧条件版不明"/>}<Button size="small" disabled={busy} onClick={()=>detail(c)}>評価履歴</Button></Stack></Paper>)}
    {cursor&&<Button disabled={busy} onClick={()=>list({next:cursor})}>次の候補を取得</Button>}
    {selected&&<Paper variant="outlined" sx={{p:1.5}}><Stack direction="row" alignItems="center" justifyContent="space-between"><Typography fontWeight={850}>{selected.title}：評価履歴</Typography><Button size="small" disabled={busy} onClick={()=>{setSelected(null);setHistory([]);}}>閉じる</Button></Stack>
