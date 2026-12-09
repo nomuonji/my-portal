@@ -14,14 +14,14 @@ The collections live in the existing default My Portal document database, so Fir
 
 - Never overwrite a saved version's content. Use `output_version_create`.
 - Never rewrite a saved evaluation. Add another `output_feedback_add` record for a new judgment.
-- Evaluation always points to a specific `versionId`; newer versions do not inherit older scores.
+- Evaluation always points to a specific `versionId`; newer versions do not inherit older scores. The stored version determines `versionNumber`; an explicit mismatch is rejected before writing feedback or updating aggregates. Aggregate ratings are across versions, not a current-version verdict.
 - `type` is a free-form string. Common values include `song`, `lyrics`, `article`, `video`, `script`, `image`, `code`, and `prompt`.
 - Metadata is intentionally extensible. Example for music: `genre`, `sunoStylePrompt`, `tempo`, `vocalType`. Example for video: `duration`, `aspectRatio`, `sourceAssets`.
 - Archiving hides a deliverable from the active working set but preserves every version and evaluation.
 
 ## My Portal MCP
 
-- `output_list`: find existing outputs.
+- `output_list`: find existing outputs in the bounded, newest-updated catalogue scan (title, summary, type, tags, metadata; not version bodies or feedback). `mayBeIncomplete` is true when the scan cap is reached or additional matches are omitted by the result limit; absence in those results is not absence in the library. Use the exact ID and `output_get` when known. No additional database reads are required for these indicators.
 - `output_get`: read a deliverable with version and feedback history.
 - `output_create`: create the record and initial version atomically.
 - `output_version_create`: append a new version with a transactionally allocated version number.
