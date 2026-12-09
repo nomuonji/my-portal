@@ -17,7 +17,7 @@ test('legacy initial and re-evaluated scores are independent',()=>{
  assert.equal(p.candidateCount,3);assert.equal(p.conditionCount,24);assert.equal(p.rows.length,4);assert.deepEqual(p.issues,[]);
  const a=p.rows.filter(r=>r.candidateId==='historical-ornament-design');assert.equal(a[0].overall.submit,.8124);assert.equal(a[1].overall.submit,.0444);assert.equal(a[0].conditions.length,0);assert.equal(a[1].conditions.length,8);assert.equal(a[0].axes,null);assert.equal(a[1].axes.length,9);
 });
-const set={revision:4,items:[{id:'C-01',kind:'required',text:'Evidence'}]};
+const set={contextId:'scope',status:'ready',revision:4,items:[{id:'C-01',kind:'required',text:'Evidence'}]};
 const valid={candidateId:'alpha',evaluationId:'e1',title:'Candidate',expectedRevision:4,evidence:'Not verified',overall:{submit:.7,reject:.2},conditions:[{id:'C-01',met:.2,notMet:.6}],confirm:true};
 test('record validation enforces actual score ranges, current conditions and no auto-approval',()=>{
  const row=validateRecord(valid,set);
