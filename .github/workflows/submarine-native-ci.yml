@@ -12,7 +12,6 @@ on:
       - 'scripts/persistent-task-smoke.js'
       - 'src/components/PersistentTaskCenter*'
       - 'functions/explorationCandidate*'
-      - 'functions/explorationLegacyImport.js'
       - 'scripts/exploration-*-smoke.js'
       - 'src/components/ExplorationCenter.js'
       - 'src/components/ExplorationCandidates.js'
@@ -40,7 +39,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js scripts/persistent-task-smoke.js
-      - run: node --check scripts/migrate-exploration-legacy.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
       - run: node --test scripts/submarine-smoke.js

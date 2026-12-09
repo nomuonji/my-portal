@@ -34,8 +34,6 @@ import * as explorationCandidateImport from "../../functions/explorationCandidat
 import * as explorationCenterImport from "../../functions/explorationCenter.js";
 import * as persistentTaskCenterImport from "../../functions/persistentTaskCenter.js";
 const persistentTaskCenter: any = (persistentTaskCenterImport as any).default ?? persistentTaskCenterImport;
-import * as explorationLegacyReleaseImport from "../../functions/explorationLegacyRelease.js";
-const explorationLegacyRelease:any=(explorationLegacyReleaseImport as any).default??explorationLegacyReleaseImport;
 const explorationCenter: any = (explorationCenterImport as any).default ?? explorationCenterImport;
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
@@ -179,16 +177,6 @@ export default async (request: Request) => {
       if(request.method!=="POST") return json({error:"Method not allowed"},405);
       ensureFirebaseAdmin();
       return json(await learningInbox.submitRequest(request));
-    }
-    // Fixed, reviewed legacy migration only; no arbitrary document or source selection.
-    if(url.pathname==="/api/agent-ideas/exploration-legacy/release"){
-      if(request.method!=="POST")return json({error:"Method not allowed"},405);
-      if(Number(request.headers.get("content-length")||0)>2048)return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403);
-      let proof:any;
-      try { const raw=await request.text();if(raw.length>2048)throw Error("request too large");proof=JSON.parse(raw); } catch { return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403); }
-      if(!explorationLegacyRelease.verifyProof(env,proof))return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403);
-      try { ensureFirebaseAdmin();return json(await explorationLegacyRelease.execute(proof)); }
-      catch(e){const stage=typeof (e as any)?.stage==="string"&&/^[a-z-]{1,60}$/.test((e as any).stage)?(e as any).stage:"server";return json({error:"EXPLORATION_LEGACY_UNVERIFIED",stage},500);}
     }
     // Fixed read-only release check; no model content or caller-selected references.
     if (url.pathname === "/api/agent-ideas/world-market/release-verify") {
@@ -715,10 +703,6 @@ export default async (request: Request) => {
       if (action === "chat_skill_upsert") return json(await chatContext.upsertSkill({skill:body.skill,bodyEdits:body.bodyEdits,referenceEdits:body.referenceEdits,expectedRevision:body.expectedRevision,changeReason:body.changeReason,confirm:body.confirm===true}));
       if (action === "chat_skill_relation_policy_publish") return json(await skillRelationPolicies.publish({policy:body.policy,expectedRevision:body.expectedRevision,changeReason:body.changeReason,benchmark:body.benchmark,confirm:body.confirm===true}));
       if (Object.hasOwn(improvementTools.handlers,action)&&!["improvement_get","improvement_attempt_list","improvement_history_list","improvement_legacy_preview","improvement_action_check","improvement_links_get","improvement_resolution_check","improvement_resume","improvement_hypothesis_list","improvement_plan","improvement_research_inventory","improvement_catalog","improvement_cross_graph_get","improvement_cross_graph_history"].includes(action)) return json(await improvementTools.handlers[action](body));
-      if(action==="exploration_candidate_migrate_legacy"){
-        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
-        return json(await explorationCandidate.migrate(body));
-      }
       if (action === "context_save") return json(await contextRegistry.save({id:body.id,context:body.context,conditionChangeReason:body.conditionChangeReason,expectedRevision:body.expectedRevision,confirm:body.confirm===true},{includeEvents:body.includeEvents!==false}));
       // Legacy learning handoff write action retired.
       // Legacy learning handoff write action retired.

@@ -1,22 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {parseLegacy}=require('../functions/explorationLegacyImport');
 const {validateRecord,writeRow}=require('../functions/explorationCandidateStore');
-function event(n,detail){return {id:String(n).padStart(64,'0'),summary:'Clef候補保存 '+String(n).padStart(2,'0')+'｜test',createdAt:'2026-12-09T17:'+String(n).padStart(2,'0')+':00.000Z',detail}}
-test('legacy re-evaluation does not overwrite first score or invent missing data',()=>{
- const events=[event(3,'pnp｜original title｜0.5958｜0.0389｜0.5569｜不合格'),event(5,'lureo｜rights｜submit 0.7563｜reject 0.0210｜差0.7353\nweb-business-resale｜resale｜submit 0.247（報告）｜reject 不明'),event(12,'pnp｜再評価: .0447/.0154/.0293。旧 .5958/.0389 は保持。\npuzzlehunt-itch｜puzzle｜.4219/.0272/.3947｜説明\npuzzlehunt-itch条件別met/not_met: AL-01 .1/.2; AL-02 .1/.2; AL-03 .1/.2; AL-04 .1/.2; AL-05 .1/.2; AL-06 .1/.2; AL-07 .1/.2; AL-08 .1/.2。')];
- const p=parseLegacy(events.reverse());
- assert.deepEqual(p.issues,[]);
- assert.equal(p.candidateCount,4);assert.equal(p.conditionCount,8);
- assert.deepEqual(p.rows.filter(r=>r.candidateId==='pnp').map(r=>r.overall.submit),[.5958,.0447]);
- assert.equal(p.rows.find(r=>r.candidateId==='web-business-resale').overall.reject,null);
- assert.equal(p.rows[0].conditionRevision,null);assert.equal(p.rows[0].model,null);
-});
-test('legacy initial and re-evaluated scores are independent',()=>{
- const p=parseLegacy([event(19,'local-sound-corpus｜sound｜.2320/.0309/.2011｜evidence\nhistorical-ornament-design｜design｜初回.8124/.0389/.7735、追加競合精査後.0444/.0312/.0132。9軸3/2/2/2/3/3/1/3/3\nsource-acquisition-index｜index｜.2523/.0197/.2326｜evidence\n条件別met/not_met：\nsound .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2\nornament .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2\nindex .1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2;.1/.2')]);
- assert.equal(p.candidateCount,3);assert.equal(p.conditionCount,24);assert.equal(p.rows.length,4);assert.deepEqual(p.issues,[]);
- const a=p.rows.filter(r=>r.candidateId==='historical-ornament-design');assert.equal(a[0].overall.submit,.8124);assert.equal(a[1].overall.submit,.0444);assert.equal(a[0].conditions.length,0);assert.equal(a[1].conditions.length,8);assert.equal(a[0].axes,null);assert.equal(a[1].axes.length,9);
-});
 const set={contextId:'scope',status:'ready',revision:4,items:[{id:'C-01',kind:'required',text:'Evidence'}]};
 const valid={candidateId:'alpha',evaluationId:'e1',title:'Candidate',expectedRevision:4,evidence:'Not verified',overall:{submit:.7,reject:.2},conditions:[{id:'C-01',met:.2,notMet:.6}],confirm:true};
 test('record validation enforces actual score ranges, current conditions and no auto-approval',()=>{
@@ -207,4 +191,19 @@ test('provider exceptions are preserved as unavailable and reservation completes
  assert.equal(r.result.reason,'PROVIDER_EXCEPTION');assert.equal(r.status,'completed');
  const e=database.docs.get('explorationCandidatePools/scope/candidates/alpha/evaluations/overlap');
  assert.equal(e.failure,'PROVIDER_EXCEPTION');assert.equal(e.overall,null);
+});
+
+test('retired import has no callable migration, but persisted original scores, controls and unknown provenance stay readable',async()=>{
+ const store=require('../functions/explorationCandidateStore'), tools=require('../functions/explorationCandidateToolSchemas'),database=fake();
+ assert.equal(store.migrate,undefined);assert.equal(tools.handlers.exploration_candidate_migrate_legacy,undefined);assert.equal(tools.TOOLS.some(t=>t.name==='exploration_candidate_migrate_legacy'),false);
+ const prior=process.env.PORTAL_DB_BACKEND;process.env.PORTAL_DB_BACKEND='turso';
+ try{
+  database.docs.set('contexts/alchemy-system',{status:'archived',revision:8,decisions:''});
+  const path='explorationCandidatePools/alchemy-system/candidates/',original={id:'historical',title:'Historical result',kind:'candidate',evaluationCount:2,sourceEventId:'source-01',latestOverall:{submit:.0447,reject:.0154,conditionRevision:null,model:null}};
+  const one={candidateId:'historical',evaluationId:'first',overall:{submit:.5958,reject:.0389},conditions:[],conditionRevision:null,model:null,sourceEventId:'source-01',provenance:'legacy-event'},two={...one,evaluationId:'second',overall:{submit:.0447,reject:.0154}};
+  database.docs.set(path+'historical',original);database.docs.set(path+'historical/evaluations/first',one);database.docs.set(path+'historical/evaluations/second',two);database.docs.set(path+'control',{id:'control',title:'Control',kind:'control',evaluationCount:1});
+  const detail=await store.get({contextId:'alchemy-system',candidateId:'historical'},{database});assert.deepEqual(detail.candidate,original);assert.deepEqual(detail.evaluations,[one,two]);
+  assert.deepEqual((await store.list({contextId:'alchemy-system'},{database})).items.map(t=>t.id),['historical']);assert.deepEqual((await store.list({contextId:'alchemy-system',includeControls:true},{database})).items.map(t=>t.id),['historical','control']);
+  assert.deepEqual(database.docs.get(path+'historical/evaluations/first'),one);
+ }finally{if(prior===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=prior}
 });
