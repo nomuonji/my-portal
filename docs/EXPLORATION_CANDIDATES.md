@@ -57,3 +57,5 @@ rank は provider 実行前に `rankRequests/{evaluationId}` を原子的に確�
 
 ### 統一実行契約
 `exploration_center_task_get/start/finish/candidates` は一覧の taskId (`legacy:<id>` / `context:<id>`) を受け、既存の唯一の正本・実行ロックへ振り分ける。旧艦の契約・装備・本人評価は内部アダプターに残し、旧APIは互換のみ。新旧開始の競合で勝者を中断しない。SS-05制作・private scopeは対象外。既存専門候補は原典参照を維持し、未採点とAIスコアを区別する。Contextの採否条件は現行の条件正本を使用する。
+
+#386のCLI直DB接続で移行未検証となったため、既存のrelease署名鍵を用いる固定操作へ移行。署名は操作/offset/sourceHash/時刻に限定し、期限120秒、未署名403。対象Context・入力レコードはサーバー固定。実データは外部に返さず、10件ずつ原文由来の行・ハッシュ・候補投影を検証する。既存の正本・権限・費用上限は変更しない。

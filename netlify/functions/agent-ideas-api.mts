@@ -32,6 +32,8 @@ import * as improvementToolsImport from "../../functions/improvementToolSchemas.
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as explorationCandidateImport from "../../functions/explorationCandidateStore.js";
 import * as explorationCenterImport from "../../functions/explorationCenter.js";
+import * as explorationLegacyReleaseImport from "../../functions/explorationLegacyRelease.js";
+const explorationLegacyRelease:any=(explorationLegacyReleaseImport as any).default??explorationLegacyReleaseImport;
 const explorationCenter: any = (explorationCenterImport as any).default ?? explorationCenterImport;
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
@@ -175,6 +177,16 @@ export default async (request: Request) => {
       if(request.method!=="POST") return json({error:"Method not allowed"},405);
       ensureFirebaseAdmin();
       return json(await learningInbox.submitRequest(request));
+    }
+    // Fixed, reviewed legacy migration only; no arbitrary document or source selection.
+    if(url.pathname==="/api/agent-ideas/exploration-legacy/release"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      if(Number(request.headers.get("content-length")||0)>2048)return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403);
+      let proof:any;
+      try { const raw=await request.text();if(raw.length>2048)throw Error("request too large");proof=JSON.parse(raw); } catch { return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403); }
+      if(!explorationLegacyRelease.verifyProof(env,proof))return json({error:"EXPLORATION_LEGACY_FORBIDDEN"},403);
+      try { ensureFirebaseAdmin();return json(await explorationLegacyRelease.execute(proof)); }
+      catch(e){const stage=typeof (e as any)?.stage==="string"&&/^[a-z-]{1,60}$/.test((e as any).stage)?(e as any).stage:"server";return json({error:"EXPLORATION_LEGACY_UNVERIFIED",stage},500);}
     }
     // Fixed read-only release check; no model content or caller-selected references.
     if (url.pathname === "/api/agent-ideas/world-market/release-verify") {
