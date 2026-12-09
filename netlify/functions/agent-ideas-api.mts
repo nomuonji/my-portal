@@ -384,8 +384,7 @@ export default async (request: Request) => {
       }));
       if (resource === "exploration_center") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
-        const [fleet, contexts] = await Promise.all([submarineStore.list({}),contextRegistry.list({domain:"exploration-task",currentOnly:true})]);
-        return json(explorationCenter.buildCatalog(fleet.items || [], contexts.items || []));
+        return json(await explorationCenter.list());
       }
       if (resource === "submarines") {
         await submarineFleet.ensureFleet(submarineStore, { actor: "My Portal UI" }).catch((error: any) => console.error("fleet ensure failed", String(error?.message || error)));

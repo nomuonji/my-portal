@@ -7,6 +7,10 @@ on:
       - 'functions/agentMemoryStore.js'
       - 'scripts/siwc-queue-validation-smoke.js'
       - 'functions/submarineStore.js'
+      - 'functions/explorationCenter.js'
+      - 'functions/explorationCandidate*'
+      - 'functions/explorationLegacyImport.js'
+      - 'scripts/exploration-*-smoke.js'
       - 'scripts/submarine-execution-smoke.js'
       - 'functions/skillPackRegistry.js'
       - 'functions/chatContextRegistry.js'
@@ -27,6 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
       - run: node --test scripts/submarine-execution-smoke.js scripts/skill-pack-version-smoke.js scripts/siwc-queue-validation-smoke.js scripts/skill-references-smoke.js

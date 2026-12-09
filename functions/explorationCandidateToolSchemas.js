@@ -7,6 +7,7 @@ const obj=(properties,required=[])=>({type:'object',properties,required,addition
 const scope={contextId:s(160)};
 const paging={limit:integer(1,50),cursor:s(2000)};
 const defs=[
+ ['exploration_center_list','List exploration tasks grouped by revenue, taste and reusable assets, including existing execution/Context references. Read-only compatibility view; no commissioning or dispatch. SS-05 production is separate. Fetch a selected Context and its conditions or legacy execution separately. Status is registration status, not proof of actual execution.',obj({}),require('./explorationCenter').list,true],
  ['exploration_conditions_get','Read only the current canonical condition rows and revision. Use exact condition IDs to guide Clef; never forward private condition text or source records to the provider. No context history.',obj(scope,['contextId']),store.conditionsGet,true],
  ['exploration_candidate_list','List compact candidate summaries by latest overall score or recency, within one Context. Search title/ID; follow nextCursor even when a filtered page is empty. No full evaluation histories.',obj({...scope,...paging,query:s(300),includeControls:{type:'boolean'},sort:{type:'string',enum:['score','recent']}},['contextId']),store.list,true],
  ['exploration_candidate_get','Get one candidate and paginated immutable evaluations. Legacy unknowns remain null. Scores are advisory, not adoption.',obj({...scope,...paging,candidateId:s(160)},['contextId','candidateId']),store.get,true],

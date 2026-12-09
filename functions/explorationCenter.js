@@ -36,4 +36,11 @@ function buildCatalog(fleet,contexts){
  }
  return {items,support,counts:{tasks:items.length,legacy:items.filter(t=>t.legacyId).length,context:items.filter(t=>t.contextId).length},migration:'compatibility'};
 }
-module.exports={buildCatalog};
+async function list(){
+ const [fleet,contexts]=await Promise.all([
+  require('./submarineStore').list({}),
+  require('./contextRegistry').list({domain:'exploration-task',currentOnly:true}),
+ ]);
+ return buildCatalog(fleet.items||[],contexts.items||[]);
+}
+module.exports={buildCatalog,list};
