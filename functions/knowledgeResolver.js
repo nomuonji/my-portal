@@ -268,6 +268,52 @@ function decisionReads(task,phase){
  const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル.{0,5}上げ|品質向上|面白くしたい|増やしたい|伸ばしたい/.test(t)||failure)?"revision":/制作|執筆|作成|作って|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
+ // 明示された本人の既存活動は担当正本を先に読む。通常の照会・技術操作・
+ // 正式審査・公開の経路と区別し、私的記録そのものはここでは取得しない。
+ const contextRead=(id,why)=>add({tool:"context_get",args:{id,includeHistory:false}},why);
+ const scopedWork=!technical&&!OPERATIONAL_RE.test(t)&&!social&&
+   ["ideation","production","revision"].includes(selected)&&
+   !/公開|第三者|広告|顧客向け|配信|審査|道場|pack|パック|承認版|定期|とは|意味|現在地|進捗|状況|教えて|中断|停止/i.test(t);
+ if(scopedWork){
+  const work=/(?:作[成る]|作って|制作|生成|画像化|描[くい]|考え|探[すし]|発掘|探索|推薦|おすすめ|選[ぶん]|設計|分析|改善|再開|続行)/.test(t);
+  if(work&&/\bmy[ -]?world\b|マイワールド/i.test(t)&&/キャラクター|キャラ|住人|文明|風景|場面|世界観/.test(t)){
+   if(/キャラクター|キャラ|住人/.test(t))contextRead("my-world-character-creation","新規住人の既出パターン除外・本人採否・保存状態を復元。既存の世界原稿と承認条件を維持");
+   contextRead("world-model-development","現行世界原稿・本人世界観の因果的な具現化・採用と公開の境界を確認");
+   return reads;
+  }
+  if(work&&/\bcurio\b|キュリオ/i.test(t)&&/文化|未知|関心|作品|活動|発見/.test(t)){
+   contextRead("curio-editorial-workflow","本人向けの文化探索・現物比較・既出/棄却の契約を復元");
+   contextRead("curio-interest-research","必要な範囲で既存研究の原典・未確認点を照合し、私的保存履歴を公開へ転記しない");
+   return reads;
+  }
+  if(work&&/保有エッジ|手持ちの資産|既存資産/.test(t)&&/小資本|副収入|事業案|ビジネス案|商売/.test(t)&&!/錬金|利確|実行/.test(t)){
+   contextRead("personal-edge-inventory","再利用できる現実の保有能力・制約・比較優位の仮説");
+   add(skillRead("asset-first-monetization-ideation"),"既存資産と新規最小資産から収益出口を設計");
+   add(skillRead("market-research-orchestrator"),"独立した市場観測・支払/集客証拠");
+   contextRead("market-idea-feedback-governance","過去の具体案を発想seedにせず、案を固定した後の重複・採否照合");
+   return reads;
+  }
+  if(/(?:俺|私|僕|自分|本人)(?:の好み|好み|に合う|向け)/.test(t)&&/作品|映画|漫画|アニメ|音楽|書籍|本(?:を|の)/.test(t)&&/推薦|おすすめ|勧め|選んで|探して/.test(t)&&!/事業|市場|売上|集客|収益/.test(t)){
+   add(skillRead("personal-media-recommendations"),"本人向け作品推薦の現行正本、評価と視聴/関心を分離。対象媒体に必要な記録だけ読む");
+   return reads;
+  }
+  if(work&&/司法書士/.test(t)&&/アクティブリコール|構造想起|横断.{0,12}教材/.test(t)){
+   contextRead("legacy-YDdXPTFVRe1lSmb9GwgF","既存構造想起教材の正本・設問と解答検証状態を照合");
+   add(skillRead("comprehension-design"),"理解・想起・根拠の設計");
+   add(skillRead("cognitive-interaction-design"),"操作負荷と学習目標としての想起を区別");
+   add(skillRead("primary-source-writing-gate"),"現行法・原典・未確認の解答を区別");
+   return reads;
+  }
+  if(work&&/\bthe annotated world\b|アノテーテッドワールド/i.test(t)&&/教材|動画|ショート|翻訳|編集/.test(t)){
+   contextRead("sYc4YfteomqM7QC1qGNq","既存教材の原文・制作台帳・話別の公開条件を復元");
+   add(skillRead("comprehension-design"),"原典の論旨・留保・受け手の理解を維持");
+   add(skillRead("primary-source-writing-gate"),"事実・原典・権利を既存契約で確認");
+   return reads;
+  }
+  if(work&&/世界モデル|半ポリフォニー|社会モデル/.test(t)&&/相互作用|利害|社会制度|多声|創作|分析|考え/.test(t))
+   contextRead("world-model-development","実社会モデルの現行範囲と検証・承認・エンジン保留を確認");
+ }
+
  // Information-pool admission is a distinct owner contract, not business approval.
  // Explicit task names and the owner's shorthand are routed before generic revenue advice.
  if(/情報プール|information[- ]pool|ベクトルエッジ探索/i.test(t)){
