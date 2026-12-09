@@ -559,6 +559,10 @@ test('Dreaming: standalone authoring selects the author without loading market o
  const standalone='この題材で面白いX投稿を独立創作して';
  assert.deepEqual(decisionReads(standalone).map(x=>[x.when,x.read.tool,x.read.args.id]),[['production','chat_skill_get','social-post-creation']]);
  assert.deepEqual(decisionReads(standalone,'production').map(x=>x.read.args.id),['social-post-creation']);
+ assert.deepEqual(decisionReads('この題材で面白いX投稿を作って','ideation').map(x=>x.read.args.id),['social-post-creation']);
+ for(const phase of [undefined,'ideation'])assert.deepEqual(decisionReads('X投稿のネタ探しをして',phase).map(x=>x.read.args.id),['viral-topic-discovery']);
+ for(const q of ['投稿のネタ探しPackを正式実行','X投稿のネタ探しをして本文も作って','X投稿のネタ探しと公開審査','ツイオペの投稿のネタ探しと補充'])assert.ok(!decisionReads(q,'ideation').some(x=>x.read.args.id==='viral-topic-discovery'),q);
+ assert.ok(!decisionReads('X投稿のネタ探しをして','evaluation').some(x=>x.read.args.id==='viral-topic-discovery'));
  assert.ok(decisionReads('この題材でX投稿を作って。投稿作成Packを使う').some(x=>x.read.args.id==='viral-post-pack'));
  assert.ok(decisionReads('この題材でX投稿を独立創作して公開前に審査して').some(x=>x.read.args.id==='social-post-quality-gate'));
  assert.ok(decisionReads(standalone,'evaluation').some(x=>x.read.args.id==='social-post-quality-gate'));
@@ -582,16 +586,17 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
  const {decisionReads,selfDevelopmentTask}=require('../functions/knowledgeResolver');
  const {bootstrapTaskRouting}=require('../functions/worldMap');
  const ids=['autonomous-capability-development','agent-agenda','W1Ezf9gmcFe7nwYePmd0'];
- const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽'];
+ const positive=['dreaming 続き','ＤＲＥＡＭＩＮＧ　続き','自己研鑽して','自己改善を再開','Dreamingを最後まで丁寧に進めて','My PortalのDreamingを続行して','My Portalで自己研鑽して。','Dreaming','自己研鑽','創発探索','創発探索 続き','創発 続き','My Portalの創発探索を再開',"My Portalの自己研鑽をChatにやらせて","My Portalの自己研鑽を続けてください","DreamingをChatGPTに実行させてください","自己改善をチャットで進めて","創発探索をChatにやらせて","自己研鑽をChatGPTで実行して"];
  for(const task of positive){
   assert.equal(selfDevelopmentTask(task),true,task);
-  assert.deepEqual(decisionReads(task).map(x=>x.read.args.id),ids,task);
+  const expected=/dreaming/i.test(task.normalize('NFKC'))?[...ids,'global-purpose-hierarchy']:ids;
+  assert.deepEqual(decisionReads(task).map(x=>x.read.args.id),expected,task);
   const result=await bootstrapTaskRouting([],task,undefined,async()=>{throw Error('must not scan unrelated registry')});
-  assert.deepEqual(result.taskRouting.decisionReads.map(x=>x.read.args.id),ids,task);
+  assert.deepEqual(result.taskRouting.decisionReads.map(x=>x.read.args.id),expected,task);
   assert.equal(result.taskRouting.contextLookup,undefined,task);
   assert.deepEqual(result.taskRouting.decisionReads[2].read,{tool:'context_get',args:{id:ids[2],includeHistory:false}});
  }
- for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査']){
+ for(const task of ['今どこ？','Dreamingとは？','Dreamingの進捗を教えて','自己研鑽の状況','Dreamingの終了条件を変更して','自己研鑽のためのバズ投稿企画','続き','Dreamingを中断','動画制作の自己改善','Dreamingの教材だけを精査','創発探索とは？','創発探索の進捗','創発を中断','創発についての調査',"自己研鑽をChatにやらせていい？","My Portalの自己研鑽をChatにやらせないで","動画制作の自己改善をChatにやらせて","Dreamingの進捗をChatに教えて","DreamingをChatに中断させて","自己研鑽の終了条件をChatに変更させて","自己研鑽の教材だけをChatに精査させて"]){
   assert.equal(selfDevelopmentTask(task),false,task);
   assert.ok(!decisionReads(task).some(x=>ids.includes(x.read.args.id)),task);
  }
@@ -599,7 +604,40 @@ test('Dreaming cold start: exact manual requests select current skill, agenda, a
  const resolve=createResolver(sources({contexts:async()=>({items:[unrelated,ctx(ids[1],'Agent Agenda'),ctx(ids[2],'Agent自己研鑽')]}),skills:async()=>({items:[skill(ids[0],'自律自己研鑽'),skill('unrelated','別のDreaming 続き')]})}));
  for(const query of positive){
   const r=await resolve({query,kinds:['context','skill'],memoryPages:0,limit:6});
-  assert.deepEqual(r.decisionReads.map(x=>x.read.args.id),ids,query);
+  assert.deepEqual(r.decisionReads.map(x=>x.read.args.id),/dreaming/i.test(query.normalize('NFKC'))?[...ids,'global-purpose-hierarchy']:ids,query);
   assert.deepEqual(new Set(r.results.map(x=>x.id)),new Set(ids),query);
  }
+});
+
+
+test('Dreaming: existing domain assets are reachable in fresh ordinary requests without unrelated gates',async()=>{
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const cases=[
+  ['My Worldの文明の新しい場面を画像化して','production',['world-model-development']],
+  ['My Worldの新規キャラクターを生成して','production',['my-world-character-creation','world-model-development']],
+  ['Curioで俺好みの未知の文化を探して','ideation',['curio-editorial-workflow','curio-interest-research']],
+  ['俺の保有エッジで小資本ビジネスを考えて','ideation',['personal-edge-inventory','asset-first-monetization-ideation','market-research-orchestrator','market-idea-feedback-governance']],
+  ['司法書士の横断的アクティブリコール教材を作って','production',['legacy-YDdXPTFVRe1lSmb9GwgF','comprehension-design','cognitive-interaction-design','primary-source-writing-gate']],
+  ['The Annotated Worldの英語教材を動画制作して','production',['sYc4YfteomqM7QC1qGNq','comprehension-design','primary-source-writing-gate']],
+  ['俺の好みの作品を推薦して','ideation',['personal-media-recommendations']]
+ ];
+ for(const [q,phase,ids] of cases){
+  const actual=decisionReads(q,phase);
+  assert.deepEqual(actual.map(x=>x.read.args.id),ids,q);
+  assert.ok(!actual.some(x=>['self_model_context','taste_evidence_list','skill_pack_get'].includes(x.read.tool)),q);
+  const r=await bootstrapTaskRouting([],q,phase,async()=>{throw Error('Unexpected broad lookup')});
+  assert.deepEqual(r.taskRouting.decisionReads.map(x=>x.read.args.id),ids,q);
+ }
+ const world=decisionReads('世界モデルを使って社会制度の相互作用を考える','ideation');
+ assert.ok(world.some(x=>x.read.args.id==='world-model-development'));
+ assert.ok(world.some(x=>x.read.args.id==='consumer-model-context'));
+ for(const [q,id] of [
+ ['My Worldの公開状況を教えて','world-model-development'],
+ ['CurioのAPI接続エラーを直して','curio-interest-research'],
+ ['司法書士のアクティブリコールとは何か','legacy-YDdXPTFVRe1lSmb9GwgF'],
+ ['保有エッジの一覧を教えて','asset-first-monetization-ideation'],
+ ['顧客向けに俺の好みの作品を推薦して','personal-media-recommendations'],
+ ['The Annotated Worldの配信審査','sYc4YfteomqM7QC1qGNq']
+ ])assert.ok(!decisionReads(q).some(x=>x.read.args.id===id),q);
+ assert.ok(!decisionReads('My Worldの文明の画像を生成して','publication').some(x=>x.read.args.id==='world-model-development'));
 });

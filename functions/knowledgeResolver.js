@@ -8,7 +8,7 @@ const SELF_DEVELOPMENT_IDS=["W1Ezf9gmcFe7nwYePmd0","autonomous-capability-develo
 // Explicit, unscoped manual execution commands, not mentions or status queries.
 function selfDevelopmentTask(task){
  const q=normalized(task).replace(/[。！!]+$/u,"").trim();
- return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:続き(?:を)?|続行|再開|して|する|やって|進めて|実行して|お願いします)(?:\s*(?:して|やって|進めて|お願いします))?)?$/u.test(q);
+ return /^(?:my\s*portal(?:の|で)?\s*)?(?:dreaming|自己研鑽|自己改善|創発探索|創発)(?:\s*(?:を|の)?\s*(?:(?:最後まで|丁寧に|徹底的に|じっくり|時間をかけて)\s*)*(?:(?:chat\s*gpt|chat|チャットgpt|チャット)(?:に|で)\s*(?:やらせて|実行させて|やって|実行して|続けて|進めて)|(?:続き(?:を)?|続行|再開|続けて|して|する|やって|進めて|実行して|お願いします))(?:\s*(?:して|やって|進めて|ください|下さい|お願いします))?)?$/u.test(q);
 }
 
 // Generic query scaffolding is not evidence of a mechanism match.
@@ -218,9 +218,10 @@ function decisionReads(task,phase){
  if(selfDevelopmentTask(t)){
   const when=phase||"revision";
   return [
-   {when,read:{tool:"chat_skill_get",args:{id:"autonomous-capability-development"}},why:"手動自己研鑽・Dreamingの現行実行版。知識代謝・未精査領域・創発・実務検証を同じ長期目的として扱う"},
+   {when,read:{tool:"chat_skill_get",args:{id:"autonomous-capability-development"}},why:"現行実行版。Dreamingは全体整理、創発探索は別の手動モードとして実行"},
    {when,read:{tool:"context_get",args:{id:"agent-agenda",includeHistory:false}},why:"本人の上位目的と優先順位・権限を復元"},
-   {when,read:{tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},why:"親目的・現在地カード・精査範囲・横断仮説を復元。単発の小実験やカーソル保存は親終了ではない。可能な次操作を選択して実行"}
+   {when,read:{tool:"context_get",args:{id:"W1Ezf9gmcFe7nwYePmd0",includeHistory:false}},why:"親目的・現在地カード・精査範囲・横断仮説を復元。単発の小実験やカーソル保存は親終了ではない。可能な次操作を選択して実行"},
+   ...(/^(?:my\s*portal(?:の|で)?\s*)?dreaming/u.test(t)?[{when,read:{tool:"context_get",args:{id:"global-purpose-hierarchy",includeHistory:false}},why:"Dreamingの全体整理に必要な本人の目的階層と担当正本の配置を復元"}]:[])
   ];
  }
 
@@ -228,11 +229,15 @@ function decisionReads(task,phase){
  const social=socialCreation(t);
  // Standalone authoring is explicitly distinct from the formally approved Pack.
  // Do not import market planning or evaluation into the author's input.
- const standalone=social&&(!phase||phase==="production")&&
+ const standalone=social&&(!phase||phase==="production"||phase==="ideation")&&
    /独立創作|独立投稿作成|独立した投稿(?:を)?(?:作|書)|(?:この|指定(?:された)?)題材(?:で|から)/.test(t)&&
    /創作|作[成る]|作って|書[くい]|制作/.test(t)&&
    !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|下書き補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|市場|調査|ネタ探し/i.test(t);
  if(standalone)return [{when:"production",read:skillRead("social-post-creation"),why:"指定題材の独立創作。正式Pack実行・研究提出・審査・公開は別契約"}];
+ // 題材探索だけなら創作者や審査を起動しない。未承認Packは正式実行しない。
+ const topicOnly=social&&(!phase||phase==="ideation")&&/(?:ネタ探し|題材を探|題材の発掘|ネタを探)/.test(t)&&
+   !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|本文|投稿を作|投稿作成|投稿を書/.test(t);
+ if(topicOnly)return [{when:"ideation",read:skillRead("viral-topic-discovery"),why:"手動の題材探索のみ。創作・正式Pack承認・研究提出・公開は別契約。未承認Packの代替承認ではない"}];
  // A narrowly specified technical revision is not a request to re-ideate,
  // research an audience, or run a whole creative Pack.
  const videoEdit=/(?:動画|ショート|映像|shorts|mp4)/i.test(t)&&
@@ -263,6 +268,52 @@ function decisionReads(task,phase){
  const selected=phase||(/公開前|掲載前|配信前|投稿前|公開審査/.test(t)?"publication":/独立評価|品質審査|対照検証|本人評価/.test(t)?"evaluation":(/改善|改稿|スロップ|slop|レベル.{0,5}上げ|品質向上|面白くしたい|増やしたい|伸ばしたい/.test(t)||failure)?"revision":/制作|執筆|作成|作って|補充|書いて/.test(t)?"production":"ideation");
  if(!DECISION_PHASES.includes(selected))throw Error("invalid phase");
  const reads=[],add=(read,why)=>{if(!reads.some(x=>JSON.stringify(x.read)===JSON.stringify(read)))reads.push({when:selected,read,why})};
+ // 明示された本人の既存活動は担当正本を先に読む。通常の照会・技術操作・
+ // 正式審査・公開の経路と区別し、私的記録そのものはここでは取得しない。
+ const contextRead=(id,why)=>add({tool:"context_get",args:{id,includeHistory:false}},why);
+ const scopedWork=!technical&&!OPERATIONAL_RE.test(t)&&!social&&
+   ["ideation","production","revision"].includes(selected)&&
+   !/公開|第三者|広告|顧客向け|配信|審査|道場|pack|パック|承認版|定期|とは|意味|現在地|進捗|状況|教えて|中断|停止/i.test(t);
+ if(scopedWork){
+  const work=/(?:作[成る]|作って|制作|生成|画像化|描[くい]|考え|探[すし]|発掘|探索|推薦|おすすめ|選[ぶん]|設計|分析|改善|再開|続行)/.test(t);
+  if(work&&/\bmy[ -]?world\b|マイワールド/i.test(t)&&/キャラクター|キャラ|住人|文明|風景|場面|世界観/.test(t)){
+   if(/キャラクター|キャラ|住人/.test(t))contextRead("my-world-character-creation","新規住人の既出パターン除外・本人採否・保存状態を復元。既存の世界原稿と承認条件を維持");
+   contextRead("world-model-development","現行世界原稿・本人世界観の因果的な具現化・採用と公開の境界を確認");
+   return reads;
+  }
+  if(work&&/\bcurio\b|キュリオ/i.test(t)&&/文化|未知|関心|作品|活動|発見/.test(t)){
+   contextRead("curio-editorial-workflow","本人向けの文化探索・現物比較・既出/棄却の契約を復元");
+   contextRead("curio-interest-research","必要な範囲で既存研究の原典・未確認点を照合し、私的保存履歴を公開へ転記しない");
+   return reads;
+  }
+  if(work&&/保有エッジ|手持ちの資産|既存資産/.test(t)&&/小資本|副収入|事業案|ビジネス案|商売/.test(t)&&!/錬金|利確|実行/.test(t)){
+   contextRead("personal-edge-inventory","再利用できる現実の保有能力・制約・比較優位の仮説");
+   add(skillRead("asset-first-monetization-ideation"),"既存資産と新規最小資産から収益出口を設計");
+   add(skillRead("market-research-orchestrator"),"独立した市場観測・支払/集客証拠");
+   contextRead("market-idea-feedback-governance","過去の具体案を発想seedにせず、案を固定した後の重複・採否照合");
+   return reads;
+  }
+  if(/(?:俺|私|僕|自分|本人)(?:の好み|好み|に合う|向け)/.test(t)&&/作品|映画|漫画|アニメ|音楽|書籍|本(?:を|の)/.test(t)&&/推薦|おすすめ|勧め|選んで|探して/.test(t)&&!/事業|市場|売上|集客|収益/.test(t)){
+   add(skillRead("personal-media-recommendations"),"本人向け作品推薦の現行正本、評価と視聴/関心を分離。対象媒体に必要な記録だけ読む");
+   return reads;
+  }
+  if(work&&/司法書士/.test(t)&&/アクティブリコール|構造想起|横断.{0,12}教材/.test(t)){
+   contextRead("legacy-YDdXPTFVRe1lSmb9GwgF","既存構造想起教材の正本・設問と解答検証状態を照合");
+   add(skillRead("comprehension-design"),"理解・想起・根拠の設計");
+   add(skillRead("cognitive-interaction-design"),"操作負荷と学習目標としての想起を区別");
+   add(skillRead("primary-source-writing-gate"),"現行法・原典・未確認の解答を区別");
+   return reads;
+  }
+  if(work&&/\bthe annotated world\b|アノテーテッドワールド/i.test(t)&&/教材|動画|ショート|翻訳|編集/.test(t)){
+   contextRead("sYc4YfteomqM7QC1qGNq","既存教材の原文・制作台帳・話別の公開条件を復元");
+   add(skillRead("comprehension-design"),"原典の論旨・留保・受け手の理解を維持");
+   add(skillRead("primary-source-writing-gate"),"事実・原典・権利を既存契約で確認");
+   return reads;
+  }
+  if(work&&/世界モデル|半ポリフォニー|社会モデル/.test(t)&&/相互作用|利害|社会制度|多声|創作|分析|考え/.test(t))
+   contextRead("world-model-development","実社会モデルの現行範囲と検証・承認・エンジン保留を確認");
+ }
+
  // Information-pool admission is a distinct owner contract, not business approval.
  // Explicit task names and the owner's shorthand are routed before generic revenue advice.
  if(/情報プール|information[- ]pool|ベクトルエッジ探索/i.test(t)){
