@@ -229,11 +229,15 @@ function decisionReads(task,phase){
  const social=socialCreation(t);
  // Standalone authoring is explicitly distinct from the formally approved Pack.
  // Do not import market planning or evaluation into the author's input.
- const standalone=social&&(!phase||phase==="production")&&
+ const standalone=social&&(!phase||phase==="production"||phase==="ideation")&&
    /独立創作|独立投稿作成|独立した投稿(?:を)?(?:作|書)|(?:この|指定(?:された)?)題材(?:で|から)/.test(t)&&
    /創作|作[成る]|作って|書[くい]|制作/.test(t)&&
    !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|下書き補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|市場|調査|ネタ探し/i.test(t);
  if(standalone)return [{when:"production",read:skillRead("social-post-creation"),why:"指定題材の独立創作。正式Pack実行・研究提出・審査・公開は別契約"}];
+ // 題材探索だけなら創作者や審査を起動しない。未承認Packは正式実行しない。
+ const topicOnly=social&&(!phase||phase==="ideation")&&/(?:ネタ探し|題材を探|題材の発掘|ネタを探)/.test(t)&&
+   !/pack|パック|道場|改善システム|承認版|本番|公開|配信|予約|補充|運用|ツイオペ|ついオペ|tweets\s*operator|審査|評価|改稿|改善|本文|投稿を作|投稿作成|投稿を書/.test(t);
+ if(topicOnly)return [{when:"ideation",read:skillRead("viral-topic-discovery"),why:"手動の題材探索のみ。創作・正式Pack承認・研究提出・公開は別契約。未承認Packの代替承認ではない"}];
  // A narrowly specified technical revision is not a request to re-ideate,
  // research an audience, or run a whole creative Pack.
  const videoEdit=/(?:動画|ショート|映像|shorts|mp4)/i.test(t)&&
