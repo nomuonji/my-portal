@@ -425,6 +425,10 @@ export default async (request: Request) => {
       if (resource === "improvement") return json(await improvementTools.handlers.improvement_get({contextId:url.searchParams.get("id")||""}));
       if (resource === "improvement_attempts") return json(await improvementTools.handlers.improvement_attempt_list({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||undefined,sectionProblemId:url.searchParams.get("sectionProblemId")||undefined,beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
       if (resource === "contexts") return json(await contextRegistry.list({projectId:url.searchParams.get("projectId")||undefined,domain:url.searchParams.get("domain")||undefined,includeArchived:url.searchParams.get("includeArchived")==="true"}));
+      if (resource === "exploration_candidate_identity") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        return json(await explorationCandidate.identityGet({identityId:url.searchParams.get("identityId")||"",limit:Number(url.searchParams.get("limit"))||20,cursor:url.searchParams.get("cursor")||undefined}));
+      }
       if (resource === "exploration_center_runs") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
         return json(await explorationCandidate.runList({contextId:url.searchParams.get("contextId")||"",limit:Number(url.searchParams.get("limit"))||20,cursor:url.searchParams.get("cursor")||undefined}));

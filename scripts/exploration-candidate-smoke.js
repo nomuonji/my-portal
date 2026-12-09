@@ -101,3 +101,24 @@ test('generic run is exclusive, revision-pinned, counts only actual new evaluati
  await assert.rejects(writeRow(database,'scope',{...row,evaluationId:'e3'}),/not open/);
  assert.equal((await runStart({...start,runId:'run2'},{database})).inserted,true);
 });
+
+test('canonical identity links scopes without rewriting evaluations or allowing duplicate same-scope identities',async()=>{
+ const {identityLink}=require('../functions/explorationCandidateStore'),database=fake();
+ const row=validateRecord(valid,set);
+ await writeRow(database,'scope',row);
+ await writeRow(database,'other',row);
+ await writeRow(database,'scope',{...row,candidateId:'duplicate'});
+ const p='explorationCandidatePools/scope/candidates/alpha';
+ const before=JSON.stringify(database.docs.get(p+'/evaluations/e1'));
+ const a={contextId:'scope',candidateId:'alpha',canonicalRef:'catalog:abc123',confirm:true};
+ const linked=await identityLink(a,{database});
+ assert.equal(linked.inserted,true);
+ assert.equal((await identityLink(a,{database})).inserted,false);
+ assert.equal((await identityLink({...a,contextId:'other'},{database})).identityId,linked.identityId);
+ await assert.rejects(identityLink({...a,candidateId:'duplicate'},{database}),/already mapped/);
+ await assert.rejects(identityLink({...a,canonicalRef:'catalog:xyz'},{database}),/already linked/);
+ await writeRow(database,'scope',{...row,evaluationId:'e2'});
+ assert.equal(database.docs.get(p).identityId,linked.identityId);
+ assert.equal(JSON.stringify(database.docs.get(p+'/evaluations/e1')),before);
+ assert.equal(database.docs.get('explorationCandidateIdentities/'+linked.identityId+'/scopes/other').candidateId,'alpha');
+});

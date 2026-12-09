@@ -19,6 +19,37 @@ async function contextSet(database,id,reader=ref=>ref.get()){
  return set;
 }
 async function conditionsGet(input){return contextSet(db(),input.contextId)}
+// A canonical reference is supplied explicitly, never inferred from fuzzy titles.
+function identityKey(ref){return hash(text(ref,1000,'canonicalRef'))}
+function identityDoc(database,id){return database.collection('explorationCandidateIdentities').doc(key(id,'identityId'))}
+async function identityLink(input,{database=db()}={}){
+ if(input.confirm!==true)throw Error('confirm=true required');
+ const contextId=key(input.contextId,'contextId'),candidateId=key(input.candidateId,'candidateId');
+ const canonicalRef=text(input.canonicalRef,1000,'canonicalRef'),identityId=identityKey(canonicalRef);
+ const candidateRef=root(database,contextId).collection('candidates').doc(candidateId);
+ const identity=identityDoc(database,identityId),scope=identity.collection('scopes').doc(contextId);
+ return database.runTransaction(async tx=>{
+  const [c,i,s]=await Promise.all([tx.get(candidateRef),tx.get(identity),tx.get(scope)]);
+  if(!c.exists||c.data().kind==='control')throw Error('Candidate unavailable');
+  if(c.data().identityId&&c.data().identityId!==identityId)throw Error('Candidate already linked to another identity');
+  if(i.exists&&i.data().canonicalRef!==canonicalRef)throw Error('Identity collision');
+  if(s.exists&&s.data().candidateId!==candidateId)throw Error('Identity already mapped to candidate '+s.data().candidateId);
+  if(c.data().identityId===identityId&&i.exists&&s.exists)return {identityId,contextId,candidateId,inserted:false};
+  if(!i.exists)tx.set(identity,{identityId,canonicalRef,createdAt:new Date().toISOString()});
+  if(!s.exists)tx.set(scope,{contextId,candidateId});
+  tx.set(candidateRef,{...c.data(),identityId});
+  return {identityId,contextId,candidateId,inserted:true};
+ });
+}
+async function identityGet(input,{database=db()}={}){
+ const id=key(input.identityId,'identityId'),ref=identityDoc(database,id),s=await ref.get();
+ if(!s.exists)throw Error('Candidate identity not found');
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
+ let q=ref.collection('scopes').orderBy(FieldPath.documentId());
+ if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.identityId!==id)throw Error('Invalid cursor');q=q.startAfter(key(c.contextId,'contextId'))}
+ const scopes=await q.limit(limit+1).get(),docs=scopes.docs.slice(0,limit),last=docs.at(-1);
+ return {identity:s.data(),scopes:docs.map(d=>d.data()),nextCursor:scopes.docs.length>limit?Buffer.from(JSON.stringify({identityId:id,contextId:last.id})).toString('base64url'):null};
+}
 const runDoc=(pool,id)=>pool.collection('runs').doc(key(id,'runId'));
 function checkRun(snap,revision){
  if(!snap.exists||snap.data().status!=='open')throw Error('Exploration run not open');
@@ -109,7 +140,7 @@ async function writeRow(database,contextId,row,{expectedRevision=null}={}){
   const latest=String(recordedAt)>=String(previous.updatedAt||'');
   tx.set(evaluationRef,{...row,recordedAt,payloadHash});
   if(runRef)tx.set(runRef,{...run,evaluationCount:(run.evaluationCount||0)+1});
-  tx.set(candidateRef,{id:row.candidateId,title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
+  tx.set(candidateRef,{id:row.candidateId,...(previous.identityId?{identityId:previous.identityId}:{}),title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
   return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:true};
  });
 }
@@ -181,4 +212,4 @@ async function migrate(input){
  for(const row of batch)out.push(await writeRow(database,input.contextId,row));
  return {...summary,inserted:out.filter(x=>x.inserted).length,processed:out.length,nextOffset:offset+batch.length<plan.rows.length?offset+batch.length:null};
 }
-module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow,runStart,runFinish,runList};
+module.exports={conditionsGet,record,rank,list,get,migrate,validateRecord,writeRow,runStart,runFinish,runList,identityLink,identityGet};
