@@ -66,7 +66,15 @@ jobs:
               if(!getApps().length)initializeApp({credential:cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON))});
             }
             stage='source';
-            const e=(await registry.listEvents({contextId,eventId})).items[0],p=JSON.parse(e.detail);
+            console.log('BACKEND '+require('./functions/documentDb').backend());
+    let e;
+    try{e=(await registry.listEvents({contextId,eventId})).items[0]}catch(err){
+      const m=String(err?.message||'');
+      const reason=/Context event not found/.test(m)?'event-not-found':/TURSO_DATABASE_URL|TURSO_AUTH_TOKEN/.test(m)?'missing-db-env':/Unauthorized|authentication|401|403|PERMISSION_DENIED/i.test(m)?'db-auth':/fetch|connect|network|timeout|ENOTFOUND/i.test(m)?'db-network':'db-read-other';
+      console.log('SOURCE_READ_REASON '+reason+' type='+String(err?.name||'Error').replace(/[^A-Za-z0-9_]/g,'').slice(0,40));throw err;
+    }
+    const p=JSON.parse(e.detail);
+    console.log('SOURCE_SHAPE '+JSON.stringify({matchingId:e.id===eventId,batch:p.scope==='explicit_batch',fail:p.verdict==='fail',excludeControls:p.excludeControls===true,count:p.candidateIds?.length,unique:new Set(p.candidateIds||[]).size,hasWords:!!p.userWords,hasDate:!!e.createdAt}));
             assert.equal(e.id,eventId);assert.equal(p.scope,'explicit_batch');assert.equal(p.verdict,'fail');assert.equal(p.excludeControls,true);
             assert.equal(p.candidateIds.length,142);assert.equal(new Set(p.candidateIds).size,142);assert.ok(p.userWords);assert.ok(e.createdAt);
             stage='preflight';
