@@ -17,7 +17,8 @@ const profiles=Object.freeze({
  collection:{evidence:'出典・権利・品質・一意性・対象範囲・受入側での利用。',target:'使用可能な固有資産の蓄積と目的への寄与',adapt:'重複/偏り/未消費を診断し、必要な取得方法・選別を変更。件数だけを増やさない。'}
 });
 function loopFor(task){
- const profile=profiles[task.type];if(!profile)throw Error('Unknown persistent task type');
+ const base=profiles[task.type];if(!base)throw Error('Unknown persistent task type');
+ const profile=task.id==='legacy:viral-post'?{...base,target:'固定版ごとの独立した試作品・既存改善側への収穫と実物比較（公開とは別）',adapt:'SIWC専用契約で試作・比較・収穫の詰まりを診断。一般探索・公開・承認版変更を自動化しない。'}:task.contextId==='ugaUq3kFKfsfqchT5jZi'?{...base,evidence:'実際の解答・失点・復習・未見問題での再現。教材制作件数とは別。',target:'本人の試験合格に必要な学習成果と失点削減',adapt:'学習者の誤答原因を識別し、次の演習・想起・転移で確認。本人の学習をAIの教材生成と混同しない。'}:base;
  const kind=task.execution?.kind,contextId=task.contextId;
  const read=kind==='exploration-adapter'?{tool:'exploration_center_task_get',args:{taskId:task.id}}:
  task.id==='legacy:viral-post'?{tool:'submarine_get',args:{id:'viral-post',view:'brief'}}:
