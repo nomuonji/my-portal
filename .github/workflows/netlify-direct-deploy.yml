@@ -85,10 +85,3 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: netlify dev:exec --context production npm run test:world-market:release
 
-
-      - name: Verify and transfer explicit owner feedback after production release
-        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[owner-feedback-release-391]')
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          OWNER_FEEDBACK_RELEASE: approved-391
-        run: netlify dev:exec --context production node scripts/migrate-owner-feedback-391.js
