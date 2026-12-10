@@ -151,7 +151,7 @@ const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPos
 const TOOLS: any[] = [...explorationCandidate.TOOLS, ...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
-const SERVER_VERSION = "1.25.0-netlify";
+const SERVER_VERSION = "1.26.0-netlify";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL = SUPPORTED_PROTOCOLS[0];
 const ALLOWED_SCOPES = new Set(["agent-ideas", "offline_access"]);
@@ -1204,7 +1204,7 @@ async function handleRpc(message: any, auth: any) {
         ensureFirebaseAdmin();
         xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
         await selfModel.mcpOwner(getAuth(),auth);
-        return {jsonrpc:"2.0",id,result:structured(await cloudDecision.rank(message.params?.arguments))};
+        return {jsonrpc:"2.0",id,result:structured(await cloudDecision.rankMcp(message.params?.arguments))};
       }
       if(name==="editorial_quality_check"){
         ensureFirebaseAdmin();
