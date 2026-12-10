@@ -47,3 +47,14 @@ test('unknown state holds; missing run evidence never authorizes new work; inact
  assert.equal(loopFor({...t,status:null,runStateKnown:true}).state,'hold');
  assert.deepEqual(loopFor({...t,status:'active',runStateKnown:true}).read,{tool:'context_get',args:{id:'x'}});
 });
+test('one canonical loop prompt and native improvement target; turn boundary does not imply resolution',()=>{
+ const r=buildCatalog(e,[...refs,{id:'prompt-library',title:'プロンプト管理',status:'active',domains:['persistent-task','persistent-type:improvement']}]);
+ assert.equal(r.loopProtocol.version,2);
+ assert.deepEqual(r.loopProtocol.promptRef,{id:'Cqt95AZLzuGt3jhJHPF7',href:'/prompts?prompt=Cqt95AZLzuGt3jhJHPF7',improvementContextId:'prompt-library',problemId:'loop-prompt-effectiveness'});
+ assert.match(r.loopProtocol.turnBoundary.continueWhen,/有益で許容/);
+ assert.match(r.loopProtocol.turnBoundary.yieldWhen,/本人の停止/);
+ assert.match(r.loopProtocol.turnBoundary.scope,/自動送信/);
+ assert.equal(r.items.filter(t=>t.contextId==='prompt-library').length,1);
+ assert.equal(r.items.find(t=>t.contextId==='prompt-library').loop.ifStructuredActive.args.contextId,'prompt-library');
+ assert.equal(r.items.find(t=>t.id==='legacy:treasure-kw').loop.state,'hold');
+});
