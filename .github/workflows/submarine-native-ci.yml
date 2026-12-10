@@ -9,6 +9,7 @@ on:
       - 'functions/submarineStore.js'
       - 'functions/explorationCenter.js'
       - 'functions/persistentTaskCenter.js'
+      - 'functions/persistentTaskLoop.js'
       - 'scripts/persistent-task-smoke.js'
       - 'src/components/PersistentTaskCenter*'
       - 'functions/explorationCandidate*'
