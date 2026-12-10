@@ -1206,6 +1206,12 @@ async function handleRpc(message: any, auth: any) {
         await selfModel.mcpOwner(getAuth(),auth);
         return {jsonrpc:"2.0",id,result:structured(await cloudDecision.rank(message.params?.arguments))};
       }
+      if(name==="editorial_quality_check"){
+        ensureFirebaseAdmin();
+        xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
+        await selfModel.mcpOwner(getAuth(),auth);
+        return {jsonrpc:"2.0",id,result:structured(await cloudDecision.editorialRank(message.params?.arguments))};
+      }
       // Existing lexical result and canonical pointers stay intact. Optional advisory data is a separate field.
       if(name==="knowledge_resolve"&&(message.params?.arguments?.semanticQuery!==undefined||message.params?.arguments?.decisionRank!==undefined)){
         const {decisionRank,...args}=message.params.arguments;
