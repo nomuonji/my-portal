@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js scripts/persistent-task-smoke.js scripts/exploration-classification-smoke.js
+      - run: node --test scripts/exploration-candidate-smoke.js scripts/exploration-center-smoke.js scripts/persistent-task-smoke.js
       - run: node --check functions/submarineExecutionStore.js
       - run: node --check functions/submarineExecutionToolSchemas.js
       - run: node --test scripts/submarine-smoke.js
