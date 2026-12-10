@@ -431,6 +431,10 @@ export default async (request: Request) => {
       if (resource === "improvement") return json(await improvementTools.handlers.improvement_get({contextId:url.searchParams.get("id")||""}));
       if (resource === "improvement_attempts") return json(await improvementTools.handlers.improvement_attempt_list({contextId:url.searchParams.get("id")||"",problemId:url.searchParams.get("problemId")||undefined,sectionProblemId:url.searchParams.get("sectionProblemId")||undefined,beforeSequence:url.searchParams.has("beforeSequence")?Number(url.searchParams.get("beforeSequence")):undefined}));
       if (resource === "contexts") return json(await contextRegistry.list({projectId:url.searchParams.get("projectId")||undefined,domain:url.searchParams.get("domain")||undefined,includeArchived:url.searchParams.get("includeArchived")==="true"}));
+      if (resource === "exploration_candidate_feedback") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        return json(await explorationCandidate.feedbackList({contextId:url.searchParams.get("contextId")||"",candidateId:url.searchParams.get("candidateId")||"",limit:Number(url.searchParams.get("limit"))||20,cursor:url.searchParams.get("cursor")||undefined}));
+      }
       if (resource === "exploration_candidate_identity") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
         return json(await explorationCandidate.identityGet({identityId:url.searchParams.get("identityId")||"",limit:Number(url.searchParams.get("limit"))||20,cursor:url.searchParams.get("cursor")||undefined}));
@@ -527,6 +531,10 @@ export default async (request: Request) => {
     if (request.method === "POST") {
       const body: any = await parseBody(request);
       const action = String(body.action || "");
+      if (action === "exploration_candidate_feedback") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        return json(await explorationCandidate.feedbackRecord({contextId:body.contextId,candidateIds:[body.candidateId],feedbackId:body.feedbackId,verdict:body.verdict,userWords:body.userWords,confirm:body.confirm},{source:'owner-ui'}));
+      }
       if (action === "lastfm_configure") return json(await mediaConnections.lastfmConfigure({apiKey:body.apiKey}));
       if (action === "trakt_client_configure") return json(await mediaConnections.traktConfigure({clientId:body.clientId}));
       if (action === "filmarks_trakt_migration_run") return json(await mediaConnections.filmarksImportBatch({limit:body.limit}));

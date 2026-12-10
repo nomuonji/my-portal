@@ -207,3 +207,49 @@ test('retired import has no callable migration, but persisted original scores, c
   assert.deepEqual(database.docs.get(path+'historical/evaluations/first'),one);
  }finally{if(prior===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=prior}
 });
+
+test('owner feedback is exact, immutable, independent of AI scores, and not lost on re-evaluation',async()=>{
+ const {feedbackRecord,feedbackList}=require('../functions/explorationCandidateStore'),database=fake();
+ database.docs.set('contexts/scope',activeContext);
+ const row=validateRecord(valid,set),path='explorationCandidatePools/scope/candidates/alpha';
+ await writeRow(database,'scope',row);
+ await writeRow(database,'scope',{...row,candidateId:'beta'});
+ const original=JSON.stringify(database.docs.get(path+'/evaluations/e1'));
+ const input={contextId:'scope',candidateIds:['alpha','beta'],feedbackId:'batch1',verdict:'fail',userWords:'No comparative advantage',batch:true,confirm:true};
+ assert.equal((await feedbackRecord(input,{database})).inserted,2);
+ assert.equal((await feedbackRecord(input,{database})).inserted,0);
+ await assert.rejects(feedbackRecord({...input,userWords:'different'},{database}),/conflict/);
+ await assert.rejects(feedbackRecord({...input,feedbackId:'bad',candidateIds:['alpha','missing']},{database}),/unavailable/);
+ assert.equal(database.docs.get(path+'/humanFeedback/bad'),undefined);
+ assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'fail');
+ assert.equal(database.docs.get(path).latestHumanFeedback.aiAtFeedback.submit,.7);
+ assert.equal(database.docs.get(path).latestOverall.submit,.7);
+ await writeRow(database,'scope',{...row,evaluationId:'e2',overall:{submit:.8,reject:.1,margin:.7}});
+ assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'fail');
+ assert.equal(database.docs.get(path).humanFeedbackCount,1);
+ assert.equal(JSON.stringify(database.docs.get(path+'/evaluations/e1')),original);
+ const oldBackend=process.env.PORTAL_DB_BACKEND;process.env.PORTAL_DB_BACKEND='turso';
+ try{assert.equal((await feedbackList({contextId:'scope',candidateId:'alpha'},{database})).items[0].userWords,input.userWords)}
+ finally{if(oldBackend===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=oldBackend}
+ const later={...input,candidateIds:['alpha'],feedbackId:'individual2',verdict:'pass',userWords:'Now useful',batch:false};
+ await feedbackRecord(later,{database});
+ assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'pass');
+ await feedbackRecord({...input,candidateIds:['alpha'],feedbackId:'older',observedAt:'2026-01-01T00:00:00Z'},{database});
+ assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'pass');
+ assert.equal(database.docs.get(path).humanFeedbackCount,3);
+ assert.equal(database.docs.get('explorationCandidatePools/scope/candidates/beta').latestHumanFeedback.verdict,'fail');
+ await writeRow(database,'scope',{...row,candidateId:'new'});
+ assert.equal(database.docs.get('explorationCandidatePools/scope/candidates/new').latestHumanFeedback,undefined);
+});
+
+test('historical owner feedback captures the old score, not a later re-rank',async()=>{
+ const {feedbackRecord}=require('../functions/explorationCandidateStore'),database=fake();
+ database.docs.set('contexts/scope',activeContext);
+ const row=validateRecord(valid,set),path='explorationCandidatePools/scope/candidates/alpha';
+ await writeRow(database,'scope',{...row,recordedAt:'2026-01-01T00:00:00.000Z'});
+ await writeRow(database,'scope',{...row,evaluationId:'new-score',recordedAt:'2026-01-03T00:00:00.000Z',overall:{submit:.04,reject:.88,margin:-.84}});
+ await feedbackRecord({contextId:'scope',candidateIds:['alpha'],feedbackId:'historical1',verdict:'fail',userWords:'Not an edge',observedAt:'2026-01-02T00:00:00.000Z',confirm:true},{database});
+ assert.equal(database.docs.get(path).latestHumanFeedback.aiAtFeedback.submit,.7);
+ assert.equal(database.docs.get(path).latestOverall.submit,.04);
+ assert.equal(database.docs.get(path).latestHumanFeedback.aiSnapshotSource,'historical_evaluation');
+});

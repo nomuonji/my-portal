@@ -165,7 +165,7 @@ async function writeRow(database,contextId,row,{expectedRevision=null,reservedRe
   tx.set(evaluationRef,{...row,recordedAt,payloadHash,...(lateResult?{lateResult:true}:{})});
   if(reservedRequestHash)tx.set(reservationRef,{...reservation.data(),status:'completed',completedAt:recordedAt});
   if(runRef&&!lateResult)tx.set(runRef,{...run,evaluationCount:(run.evaluationCount||0)+1,...(reservedRequestHash?{pendingRankCount:Math.max(0,(run.pendingRankCount||0)-1)}:{})});
-  tx.set(candidateRef,{id:row.candidateId,...(identityId?{identityId}:{}),title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
+  tx.set(candidateRef,{...(previous.latestHumanFeedback?{latestHumanFeedback:previous.latestHumanFeedback,humanFeedbackCount:previous.humanFeedbackCount||0}:{}),id:row.candidateId,...(identityId?{identityId}:{}),title:latest?row.title:previous.title,kind:row.kind,createdAt:previous.createdAt||recordedAt,updatedAt:latest?recordedAt:previous.updatedAt,latestOverall,latestSubmitSort:latestOverall?.submit??-1,evaluationCount:(previous.evaluationCount||0)+1,conditionScoreCount:(previous.conditionScoreCount||0)+row.conditions.length,latestVerdict:latest?row.verdict:previous.latestVerdict,latestAxes:row.axes&&latest?row.axes:previous.latestAxes||null,sourceEventId:latest?row.sourceEventId||null:previous.sourceEventId||null});
   return {candidateId:row.candidateId,evaluationId:row.evaluationId,inserted:true};
  });
 }
@@ -230,6 +230,63 @@ async function rank(input,{database=db(),decision=require('./cloudDecision')}={}
  return {...saved,status:'completed',result};
 }
 async function record(input){const database=db(),set=await contextSet(database,input.contextId);const row=validateRecord(input,set);return writeRow(database,input.contextId,row,{expectedRevision:set.revision})}
+// Human judgments are an independent, append-only history, never AI evaluations.
+async function feedbackRecord(input,{database=db(),source='owner-chat'}={}){
+ if(input.confirm!==true)throw Error('confirm=true required');
+ const contextId=key(input.contextId,'contextId'),feedbackId=key(input.feedbackId,'feedbackId');
+ if(!Array.isArray(input.candidateIds)||!input.candidateIds.length||input.candidateIds.length>50)throw Error('Expected 1–50 explicit candidate IDs');
+ const ids=input.candidateIds.map(id=>key(id,'candidateId')).sort();
+ if(new Set(ids).size!==ids.length)throw Error('Duplicate candidate ID');
+ if(!['pass','fail','partial','withdrawn'].includes(input.verdict))throw Error('Invalid human verdict');
+ const userWords=text(input.userWords,2000,'userWords');
+ const sourceEventId=input.sourceEventId?key(input.sourceEventId,'sourceEventId'):null;
+ const observedAt=input.observedAt?new Date(input.observedAt).toISOString():null;
+ if(observedAt&&observedAt>new Date().toISOString())throw Error('Future feedback time');
+ const payload={feedbackId,verdict:input.verdict,userWords,source,sourceEventId,observedAt,scope:input.batch===true||ids.length>1?'explicit_batch':'individual'};
+ const payloadHash=hash(payload),pool=root(database,contextId);
+ const refs=ids.map(id=>pool.collection('candidates').doc(id));
+ return database.runTransaction(async tx=>{
+  await contextExists(database,contextId,ref=>tx.get(ref));
+  const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
+  const historyRefs=refs.map(ref=>ref.collection('humanFeedback').doc(feedbackId));
+  const histories=await Promise.all(historyRefs.map(ref=>tx.get(ref)));
+  for(let i=0;i<ids.length;i++){
+   if(!snapshots[i].exists||snapshots[i].data().kind==='control')throw Error('Candidate unavailable: '+ids[i]);
+   if(histories[i].exists&&histories[i].data().payloadHash!==payloadHash)throw Error('Human feedback ID conflict');
+  }
+  const recordedAt=new Date().toISOString(),effectiveAt=observedAt||recordedAt;
+  // Historical import must not attribute a later AI re-score to an earlier owner judgment.
+  const historical=await Promise.all(refs.map(async(ref,i)=>{
+   const old=snapshots[i].data();
+   if(histories[i].exists||!observedAt||String(old.updatedAt||'')<=effectiveAt)return null;
+   const s=await tx.get(ref.collection('evaluations').orderBy('recordedAt','desc').limit(100));
+   return s.docs.map(d=>d.data()).filter(v=>v.recordedAt&&v.recordedAt<=effectiveAt).sort((a,b)=>String(b.recordedAt).localeCompare(String(a.recordedAt))||String(b.evaluationId).localeCompare(String(a.evaluationId)));
+  }));
+  let inserted=0;
+  for(let i=0;i<ids.length;i++){
+   if(histories[i].exists)continue;
+   const old=snapshots[i].data(),past=historical[i],overallRow=past?.find(v=>v.overall),axesRow=past?.find(v=>v.axes);
+   const aiAtFeedback=past===null?(old.latestOverall||null):overallRow?{...overallRow.overall,recordedAt:overallRow.recordedAt,evaluationId:overallRow.evaluationId,conditionRevision:overallRow.conditionRevision??null,model:overallRow.model??null,verdict:overallRow.verdict??null}:null;
+   const row={...payload,candidateId:ids[i],recordedAt,effectiveAt,aiAtFeedback,axesAtFeedback:past===null?(old.latestAxes||null):axesRow?.axes||null,aiSnapshotSource:past===null?'candidate_projection':overallRow?'historical_evaluation':'historical_unavailable'};
+   tx.set(historyRefs[i],{...row,payloadHash});
+   const latest=old.latestHumanFeedback;
+   const newer=!latest||effectiveAt>=latest.effectiveAt;
+   tx.set(refs[i],{...old,latestHumanFeedback:newer?row:latest,humanFeedbackCount:(old.humanFeedbackCount||0)+1});
+   inserted++;
+  }
+  return {contextId,feedbackId,requested:ids.length,inserted,candidateIds:ids};
+ });
+}
+async function feedbackList(input,{database=db()}={}){
+ await contextExists(database,input.contextId);
+ const ref=root(database,input.contextId).collection('candidates').doc(key(input.candidateId,'candidateId'));
+ const d=await ref.get();if(!d.exists||d.data().kind==='control')throw Error('Candidate unavailable');
+ const limit=Math.min(Math.max(Number(input.limit)||20,1),50);
+ let q=ref.collection('humanFeedback').orderBy('effectiveAt','desc').orderBy(FieldPath.documentId(),'desc');
+ if(input.cursor){const c=JSON.parse(Buffer.from(input.cursor,'base64url').toString('utf8'));if(c.contextId!==input.contextId||c.candidateId!==input.candidateId)throw Error('Invalid cursor');q=q.startAfter(c.at,key(c.id,'feedbackId'))}
+ const snap=await q.limit(limit+1).get(),docs=snap.docs.slice(0,limit),last=docs.at(-1);
+ return {items:docs.map(d=>{const {payloadHash,...row}=d.data();return row}),nextCursor:snap.docs.length>limit?Buffer.from(JSON.stringify({contextId:input.contextId,candidateId:input.candidateId,at:last.data().effectiveAt,id:last.id})).toString('base64url'):null};
+}
 async function list(input,{database=db()}={}){
  await contextExists(database,input.contextId);const pool=root(database,input.contextId),limit=Math.min(Math.max(Number(input.limit)||20,1),50);
  const field=input.sort==='recent'?'updatedAt':'latestSubmitSort';
@@ -250,4 +307,4 @@ async function get(input,{database=db()}={}){
  const s=await q.limit(limit+1).get(),docs=s.docs.slice(0,limit),last=docs.at(-1);
  return {candidate:d.data(),evaluations:docs.map(x=>{const {payloadHash,...v}=x.data();return v}),nextCursor:s.docs.length>limit?Buffer.from(JSON.stringify({id:input.candidateId,contextId:input.contextId,at:last.data().recordedAt,eval:last.id})).toString('base64url'):null};
 }
-module.exports={conditionsGet,record,rank,list,get,validateRecord,writeRow,runStart,runFinish,runList,identityLink,identityGet};
+module.exports={conditionsGet,record,rank,list,get,validateRecord,writeRow,runStart,runFinish,runList,identityLink,identityGet,feedbackRecord,feedbackList};
