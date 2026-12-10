@@ -50,13 +50,15 @@ function guidance(attempts=[],hypotheses=[],relations=[],incomplete=false){
   if(a.outcome==='effective')break;
   if(['ineffective','partial','inconclusive'].includes(a.outcome)){
    nonEffective++;
-   if(a.outcome!=='partial')negativeObservations++;
+   if(a.outcome!=='partial'||a.researchObservation?.verdict==='contradicted')negativeObservations++;
    // Distinct partial steps may be genuine progress. Only repeated operations
    // or explicit negative observations are signals for a method review.
+   // A falsified hypothesis can be partial progress yet still be a negative
+   // observation for the current method. Do not confuse outcome with verdict.
    const key=a.operationKey?String(a.problemId||'')+'|'+a.operationKey:null;
    if(key){if(operations.has(key))repeatObservations++;operations.add(key);}
   }
-  if(a.outcome==='ineffective'&&failureRefs.length<5)failureRefs.push(a.id);
+  if((a.outcome==='ineffective'||(a.outcome==='partial'&&a.researchObservation?.verdict==='contradicted'))&&failureRefs.length<5)failureRefs.push(a.id);
  }
  const unassessed=attempts.filter(a=>a.status==='unavailable'||(a.status==='finished'&&!a.outcome)).length;
  const competing=relations.some(e=>e.relation==='contradicts'&&hypotheses.some(h=>h.id===e.sourceId&&['proposed','supported','inconclusive'].includes(h.status))&&hypotheses.some(h=>h.id===e.targetId&&['proposed','supported','inconclusive'].includes(h.status)));
