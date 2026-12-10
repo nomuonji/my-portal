@@ -255,10 +255,19 @@ async function feedbackRecord(input,{database=db(),source='owner-chat'}={}){
    if(histories[i].exists&&histories[i].data().payloadHash!==payloadHash)throw Error('Human feedback ID conflict');
   }
   const recordedAt=new Date().toISOString(),effectiveAt=observedAt||recordedAt;
+  // Historical import must not attribute a later AI re-score to an earlier owner judgment.
+  const historical=await Promise.all(refs.map(async(ref,i)=>{
+   const old=snapshots[i].data();
+   if(histories[i].exists||!observedAt||String(old.updatedAt||'')<=effectiveAt)return null;
+   const s=await tx.get(ref.collection('evaluations').orderBy('recordedAt','desc').limit(100));
+   return s.docs.map(d=>d.data()).filter(v=>v.recordedAt&&v.recordedAt<=effectiveAt).sort((a,b)=>String(b.recordedAt).localeCompare(String(a.recordedAt))||String(b.evaluationId).localeCompare(String(a.evaluationId)));
+  }));
   let inserted=0;
   for(let i=0;i<ids.length;i++){
    if(histories[i].exists)continue;
-   const old=snapshots[i].data(),row={...payload,candidateId:ids[i],recordedAt,effectiveAt,aiAtFeedback:old.latestOverall||null,axesAtFeedback:old.latestAxes||null};
+   const old=snapshots[i].data(),past=historical[i],overallRow=past?.find(v=>v.overall),axesRow=past?.find(v=>v.axes);
+   const aiAtFeedback=past===null?(old.latestOverall||null):overallRow?{...overallRow.overall,recordedAt:overallRow.recordedAt,evaluationId:overallRow.evaluationId,conditionRevision:overallRow.conditionRevision??null,model:overallRow.model??null,verdict:overallRow.verdict??null}:null;
+   const row={...payload,candidateId:ids[i],recordedAt,effectiveAt,aiAtFeedback,axesAtFeedback:past===null?(old.latestAxes||null):axesRow?.axes||null,aiSnapshotSource:past===null?'candidate_projection':overallRow?'historical_evaluation':'historical_unavailable'};
    tx.set(historyRefs[i],{...row,payloadHash});
    const latest=old.latestHumanFeedback;
    const newer=!latest||effectiveAt>=latest.effectiveAt;
