@@ -68,7 +68,7 @@ function routeMatches(route, q) {
 const LAUNCH = [
   { to: '/imakoko', label: '全体イマココ', note: '人生・事業・エージェント自己改善の現在地とブリーフ', icon: <TreeIcon /> },
   { to: '/prompts', label: 'プロンプト管理', note: '改善・制作・調査の指示文 / 現行版と履歴', icon: <BookIcon /> },
-  { to: '/persistent-tasks', label: '継続タスク', note: '探索・制作・研究・改善・監視・収集と担当正本', icon: <DiscoveryIcon /> },
+  { to: '/loop-tasks', label: 'ループタスク', note: '探索・制作・研究・改善・監視・収集の成果と方法改善', icon: <DiscoveryIcon /> },
   { to: '/boards', label: 'ボード', note: '企画・興味・ネタのストック', icon: <BoardIcon /> },
   { to: '/thinking', label: '思考テーマ', note: '長期テーマとContext', icon: <ThinkingIcon /> },
   { to: '/taste', label: '好みの記録', note: '好き嫌いと訂正の履歴', icon: <TasteIcon /> },
