@@ -65,7 +65,7 @@ function createTaskAdapter({fleet=require('./submarineStore'),registry=require('
   const task=parseTask(input.taskId);
   if(task.kind==='legacy'){
    const brief=await fleet.get({id:task.id,view:'brief',includeBodies:input.includeBodies===true});
-   return {taskId:task.taskId,kind:task.kind,contract:brief,loopProtocol,loop:explorationLoop(task.taskId,task.kind,brief.submarine?.status,brief.submarine?.openSortieId??brief.position?.openSortieId,!!brief.submarine&&Object.hasOwn(brief.submarine,'openSortieId'))};
+   return {taskId:task.taskId,kind:task.kind,contract:brief,loopProtocol,loop:explorationLoop(task.taskId,task.kind,brief.submarine?.status,brief.submarine?.openSortieId??brief.position?.openSortieId,Object.hasOwn(brief.position||{},'openSortieId')||Object.hasOwn(brief.submarine||{},'openSortieId'))};
   }
   await scope(task);
   const {context}=await registry.get({id:task.id,includeHistory:false,includeEvents:false});
