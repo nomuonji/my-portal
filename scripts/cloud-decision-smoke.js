@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {rank,validate,requestBody,parse,TOOLS,editorialRank}=require('../functions/cloudDecision');
+const {rank,rankMcp,validate,requestBody,parse,TOOLS,editorialRank}=require('../functions/cloudDecision');
 const configProvider=()=>({account:'a'.repeat(32),token:'fixture-token'});
 const input=(suffix='')=>({nonSensitive:true,task:'Resolve concurrent duplicate database records '+suffix,criterion:'Directly fixes the root cause',candidates:[{id:'internal-id-a',description:'Unique constraint plus atomic transaction'},{id:'internal-id-b',description:'Rephrase a headline'}]});
 const good=(a=.91,b=.08)=>({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:a},c1:{type:'noul',noul:b}},usage:{input_tokens:350,output_tokens:0}}});
@@ -53,7 +53,7 @@ test('MCP exposes advisory-only tool and opt-in knowledge result without replaci
  const schema=require('../functions/worldMapToolSchemas').TOOLS.find(t=>t.name==='knowledge_resolve').inputSchema.properties.decisionRank;
  assert.deepEqual(schema.required,['nonSensitive','task','criterion','candidates']);
  const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
- assert.match(src,/name==="decision_rank"[\s\S]*?requireSecureAccess[\s\S]*?mcpOwner[\s\S]*?cloudDecision\.rank/);
+ assert.match(src,/name==="decision_rank"[\s\S]*?requireSecureAccess[\s\S]*?mcpOwner[\s\S]*?cloudDecision\.rankMcp/);
  assert.match(src,/const \{decisionRank,\.\.\.args\}=message\.params\.arguments/);
  assert.match(src,/const lexical=await knowledgeResolver\.resolve\(args\)/);
  assert.match(src,/structured\(\{\.\.\.lexical,\.\.\.additions\}\)/);
@@ -91,4 +91,44 @@ test('editorial immediate check validates risks, preserves excerpt order, and do
  assert.equal(again.cached,true);assert.equal(calls,1);
  const unavailable=await editorialRank({nonSensitive:true,excerpts:['Different public-facing example']},{configProvider,fetcher:async()=>({ok:false,status:429})});
  assert.equal(unavailable.reason,'FREE_LIMIT_OR_RATE_LIMIT');assert.deepEqual(unavailable.results,[]);
+});
+
+test('cached-catalog compatibility calls the identical native editorial scorer and preserves generic ranking',async()=>{
+ let calls=0;
+ const ex=['Reader guide: compare three plans; costs and cancellation deadlines differ.','A useful worked example.'];
+ const args={nonSensitive:true,task:'editorial_quality_check',criterion:'public-excerpt-v1',candidates:[{id:'p0.0',description:ex[0].slice(0,25)},{id:'p0.1',description:ex[0].slice(25)},{id:'p1.0',description:ex[1]}]};
+ const deps={configProvider,fetcher:async(url,opt)=>{
+  calls++;
+  const body=JSON.parse(opt.body);
+  assert.deepEqual(body.state,{page0:ex[0],page1:ex[1]});
+  assert.match(body.questions.c0.instructions,/PRIMARY editorial quality signal/);
+  assert.match(body.questions.c1.instructions,/SECONDARY triage signal/);
+  return response({success:true,result:{model:'clef-flash',answers:Object.fromEntries([.1,.4,.2,.3].map((n,i)=>['c'+i,{type:'noul',noul:n}])),usage:{input_tokens:400,output_tokens:0}}});
+ }};
+ const a=await rankMcp(args,deps);
+ const b=await editorialRank({nonSensitive:true,excerpts:ex},deps);
+ assert.equal(a.check,'editorial_quality_check');assert.equal(a.primaryRisk,'valueRisk');assert.equal(a.rubricVersion,'slop-first-v2');
+ assert.deepEqual(a.results,b.results);assert.equal(calls,1);assert.equal(b.cached,true);
+ const generic=await rankMcp(input('compat-regression'),{configProvider,fetcher:async()=>response(good(.8,.2))});
+ assert.equal(generic.results[0].id,'internal-id-a');assert.equal(generic.check,undefined);
+ const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
+ assert.match(src,/const SERVER_VERSION = "1\.26\.0-netlify"/);
+ assert.match(src,/cloudDecision\.rankMcp\(message\.params\?\.arguments\)/);
+ assert.match(src,/additions\.decision=await cloudDecision\.rank\(decisionRank\)/);
+});
+test('legacy compatibility refuses partial markers, missing attestation, out of order or oversized chunks and reconstructed sensitive text before inference',async()=>{
+ let calls=0;const deps={configProvider,fetcher:async()=>{calls++;return response(good());}};
+ const a={nonSensitive:true,task:'editorial_quality_check',criterion:'public-excerpt-v1',candidates:[{id:'p0.0',description:'public example'}]};
+ const chunks=(...descs)=>descs.map((description,i)=>({id:'p0.'+i,description}));
+ for(const x of [
+  {...a,nonSensitive:false},{...a,criterion:'arbitrary'},{...a,extra:true},
+  {...a,candidates:[{id:'p1.0',description:'wrong first page'}]},
+  {...a,candidates:[...a.candidates,{id:'p0.2',description:'missing first part'}]},
+  {...a,candidates:chunks('x'.repeat(351))},
+  {...a,candidates:chunks(...Array(6).fill('x'.repeat(350)))},
+  {...a,candidates:chunks('連絡先の電話番','号：0123456789')},
+  {...a,candidates:chunks('example gh','p_abcdefghijklmnopqrstuvwxyz1234567890')}
+ ])assert.equal((await rankMcp(x,deps)).reason,'INVALID_OR_UNSANITIZED_INPUT');
+ assert.equal((await rankMcp(a,{...deps,configProvider:()=>null})).reason,'FREE_CONFIGURATION_REQUIRED');
+ assert.equal(calls,0);
 });
