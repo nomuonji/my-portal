@@ -37,8 +37,8 @@ test('unavailable canonical improvement position never falls back to historical 
 });
 
 test('feedback contract shows native outcome and hold without extra fetch',async()=>{
- const data={items:[{id:'legacy:treasure-kw',type:'exploration',title:'KW保留',status:'paused',system:'探索タスク',execution:{kind:'exploration-adapter'},loop:{state:'hold',profile:{target:'任務の採用結果',evidence:'本人評価原文',adapt:'同じ失敗を繰り返さない'},note:'起動しない'}}],counts:{tasks:1,byType:{exploration:1}},loopProtocol:{principle:'目的→実測→改善',boundary:'既存の権限維持'}};
+ const data={items:[{id:'legacy:treasure-kw',type:'exploration',title:'KW保留',status:'paused',system:'探索タスク',execution:{kind:'exploration-adapter'},loop:{state:'hold',profile:{target:'任務の採用結果',evidence:'本人評価原文',adapt:'同じ失敗を繰り返さない'},note:'起動しない'}}],counts:{tasks:1,byType:{exploration:1}},loopProtocol:{principle:'目的→実測→改善',boundary:'既存の権限維持',promptRef:{href:'/prompts?prompt=loop-id'},turnBoundary:{continueWhen:'可能な次の操作を実行',yieldWhen:'実際の制約で区切る',evidence:'実物と実測'}}};
  global.fetch=jest.fn(()=>Promise.resolve({ok:true,json:async()=>data}));
- render(<PersistentTaskCenter/>);fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
- expect(screen.getByText('成果・改善ループ')).toBeInTheDocument();expect(screen.getByText('本人評価原文')).toBeInTheDocument();expect(screen.getByText(/起動保留・状態要確認/)).toBeInTheDocument();expect(global.fetch).toHaveBeenCalledTimes(1);
+ render(<PersistentTaskCenter/>);expect(await screen.findByRole('link',{name:'ループプロンプト'})).toHaveAttribute('href','/prompts?prompt=loop-id');expect(screen.getByRole('heading',{name:'ループタスク'})).toBeInTheDocument();fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(screen.getByText('成果・改善ループ')).toBeInTheDocument();expect(screen.getByText('可能な次の操作を実行')).toBeInTheDocument();expect(screen.getByText('実際の制約で区切る')).toBeInTheDocument();expect(screen.getByText('本人評価原文')).toBeInTheDocument();expect(screen.getByText(/起動保留・状態要確認/)).toBeInTheDocument();expect(global.fetch).toHaveBeenCalledTimes(1);
 });
