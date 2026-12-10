@@ -85,9 +85,3 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: netlify dev:exec --context production npm run test:world-market:release
 
-      - name: Correct the fixed non-final research candidate manifest
-        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[candidate-classification-20261211]')
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          CANDIDATE_CLASSIFICATION_RELEASE: approved-20261211
-        run: netlify dev:exec --context production node scripts/reclassify-exploration-candidates-20261211.js
