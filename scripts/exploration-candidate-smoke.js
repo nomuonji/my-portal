@@ -228,7 +228,9 @@ test('owner feedback is exact, immutable, independent of AI scores, and not lost
  assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'fail');
  assert.equal(database.docs.get(path).humanFeedbackCount,1);
  assert.equal(JSON.stringify(database.docs.get(path+'/evaluations/e1')),original);
- assert.equal((await feedbackList({contextId:'scope',candidateId:'alpha'},{database})).items[0].userWords,input.userWords);
+ const oldBackend=process.env.PORTAL_DB_BACKEND;process.env.PORTAL_DB_BACKEND='turso';
+ try{assert.equal((await feedbackList({contextId:'scope',candidateId:'alpha'},{database})).items[0].userWords,input.userWords)}
+ finally{if(oldBackend===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=oldBackend}
  const later={...input,candidateIds:['alpha'],feedbackId:'individual2',verdict:'pass',userWords:'Now useful',batch:false};
  await feedbackRecord(later,{database});
  assert.equal(database.docs.get(path).latestHumanFeedback.verdict,'pass');
@@ -238,4 +240,16 @@ test('owner feedback is exact, immutable, independent of AI scores, and not lost
  assert.equal(database.docs.get('explorationCandidatePools/scope/candidates/beta').latestHumanFeedback.verdict,'fail');
  await writeRow(database,'scope',{...row,candidateId:'new'});
  assert.equal(database.docs.get('explorationCandidatePools/scope/candidates/new').latestHumanFeedback,undefined);
+});
+
+test('historical owner feedback captures the old score, not a later re-rank',async()=>{
+ const {feedbackRecord}=require('../functions/explorationCandidateStore'),database=fake();
+ database.docs.set('contexts/scope',activeContext);
+ const row=validateRecord(valid,set),path='explorationCandidatePools/scope/candidates/alpha';
+ await writeRow(database,'scope',{...row,recordedAt:'2026-01-01T00:00:00.000Z'});
+ await writeRow(database,'scope',{...row,evaluationId:'new-score',recordedAt:'2026-01-03T00:00:00.000Z',overall:{submit:.04,reject:.88,margin:-.84}});
+ await feedbackRecord({contextId:'scope',candidateIds:['alpha'],feedbackId:'historical1',verdict:'fail',userWords:'Not an edge',observedAt:'2026-01-02T00:00:00.000Z',confirm:true},{database});
+ assert.equal(database.docs.get(path).latestHumanFeedback.aiAtFeedback.submit,.7);
+ assert.equal(database.docs.get(path).latestOverall.submit,.04);
+ assert.equal(database.docs.get(path).latestHumanFeedback.aiSnapshotSource,'historical_evaluation');
 });
