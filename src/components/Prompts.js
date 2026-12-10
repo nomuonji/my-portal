@@ -29,7 +29,7 @@ function ChromeConnection(){
 
 const empty={title:'',summary:'',tagsText:'',content:'',changeSummary:''};
 export default function Prompts(){
-  const [items,setItems]=useState([]),[selected,setSelected]=useState(''),[detail,setDetail]=useState(null),[version,setVersion]=useState(''),[search,setSearch]=useState(''),[tag,setTag]=useState(''),[archived,setArchived]=useState(false),[draft,setDraft]=useState(empty),[mode,setMode]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [items,setItems]=useState([]),[selected,setSelected]=useState(()=>new URLSearchParams(window.location.search).get('prompt')||''),[detail,setDetail]=useState(null),[version,setVersion]=useState(''),[search,setSearch]=useState(''),[tag,setTag]=useState(''),[archived,setArchived]=useState(false),[draft,setDraft]=useState(empty),[mode,setMode]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const request=useRef(0);
   const load=useCallback(async()=>{try{const r=await api('prompt_list',{includeArchived:true});setItems(r.items);}catch(e){setError(e.message);}finally{setLoading(false);}},[]);
   const read=useCallback(async(id)=>{const n=++request.current;setDetail(null);setVersion('');if(!id)return;try{const r=await api('prompt_get',{id});if(n===request.current){setDetail(r);setVersion(r.current?.id||'');}}catch(e){if(n===request.current)setError(e.message);}},[]);
