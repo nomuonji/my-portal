@@ -31,6 +31,7 @@ import * as skillRelationPoliciesImport from "../../functions/chatSkillRelations
 import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as explorationCandidateImport from "../../functions/explorationCandidateStore.js";
+import * as ownerFeedbackReleaseImport from "../../functions/ownerFeedbackRelease.js";
 import * as explorationCenterImport from "../../functions/explorationCenter.js";
 import * as persistentTaskCenterImport from "../../functions/persistentTaskCenter.js";
 const persistentTaskCenter: any = (persistentTaskCenterImport as any).default ?? persistentTaskCenterImport;
@@ -61,6 +62,7 @@ const chatContext: any = (chatContextImport as any).default ?? chatContextImport
 const skillRelationPolicies: any = (skillRelationPoliciesImport as any).default ?? skillRelationPoliciesImport;
 const improvementTools: any = (improvementToolsImport as any).default ?? improvementToolsImport;
 const explorationCandidate: any = (explorationCandidateImport as any).default ?? explorationCandidateImport;
+const ownerFeedbackRelease:any=(ownerFeedbackReleaseImport as any).default??ownerFeedbackReleaseImport;
 const contextRegistry: any = (contextRegistryImport as any).default ?? contextRegistryImport;
 const learningInbox: any = (learningInboxImport as any).default ?? learningInboxImport;
 const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport;
@@ -177,6 +179,19 @@ export default async (request: Request) => {
       if(request.method!=="POST") return json({error:"Method not allowed"},405);
       ensureFirebaseAdmin();
       return json(await learningInbox.submitRequest(request));
+    }
+    // Fixed one-time migration of an explicit owner feedback event, no arbitrary request writes.
+    if(url.pathname==="/api/agent-ideas/owner-feedback/release-391"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const proof=await parseBody(request);
+      if(!ownerFeedbackRelease.verifyProof(env,proof))return json({error:"OWNER_FEEDBACK_RELEASE_FORBIDDEN"},403);
+      try {
+        await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        return json(await ownerFeedbackRelease.execute(proof.offset));
+      } catch(e) {
+        const stage=typeof (e as any)?.stage==="string"?(e as any).stage:"owner-resolution";
+        return json({error:"OWNER_FEEDBACK_RELEASE_UNVERIFIED",stage},500);
+      }
     }
     // Fixed read-only release check; no model content or caller-selected references.
     if (url.pathname === "/api/agent-ideas/world-market/release-verify") {
