@@ -31,8 +31,6 @@ import * as skillRelationPoliciesImport from "../../functions/chatSkillRelations
 import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
 import * as contextRegistryImport from "../../functions/contextRegistry.js";
 import * as explorationCandidateImport from "../../functions/explorationCandidateStore.js";
-import * as candidateClassificationReleaseImport from "../../functions/explorationCandidateClassificationRelease.js";
-const candidateClassificationRelease:any=(candidateClassificationReleaseImport as any).default??candidateClassificationReleaseImport;
 import * as explorationCenterImport from "../../functions/explorationCenter.js";
 import * as persistentTaskCenterImport from "../../functions/persistentTaskCenter.js";
 const persistentTaskCenter: any = (persistentTaskCenterImport as any).default ?? persistentTaskCenterImport;
@@ -179,19 +177,6 @@ export default async (request: Request) => {
       if(request.method!=="POST") return json({error:"Method not allowed"},405);
       ensureFirebaseAdmin();
       return json(await learningInbox.submitRequest(request));
-    }
-    // Fixed, signed correction of a private manifest; no caller-selected IDs or scores.
-    if(url.pathname==="/api/agent-ideas/exploration-candidates/classification-release-20261211"){
-      if(request.method!=="POST")return json({error:"Method not allowed"},405);
-      const proof=await parseBody(request);
-      if(!candidateClassificationRelease.verifyProof(env,proof))return json({error:"CANDIDATE_CLASSIFICATION_FORBIDDEN"},403);
-      try{
-        await selfModel.owner(getAuth(ensureFirebaseAdmin()));
-        return json(await candidateClassificationRelease.execute(proof.offset));
-      }catch(e){
-        const code=e instanceof Error&&/^[A-Z_]{1,80}$/.test(e.message)?e.message:"CANDIDATE_CLASSIFICATION_UNVERIFIED";
-        return json({error:code},500);
-      }
     }
     // Fixed read-only release check; no model content or caller-selected references.
     if (url.pathname === "/api/agent-ideas/world-market/release-verify") {

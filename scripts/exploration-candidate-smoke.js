@@ -253,3 +253,21 @@ test('historical owner feedback captures the old score, not a later re-rank',asy
  assert.equal(database.docs.get(path).latestOverall.submit,.04);
  assert.equal(database.docs.get(path).latestHumanFeedback.aiSnapshotSource,'historical_evaluation');
 });
+
+test('non-final research stays excluded and cannot be converted by record or rank',async()=>{
+ const store=require('../functions/explorationCandidateStore'),database=fake(),path='explorationCandidatePools/scope/candidates/alpha';
+ database.docs.set('contexts/scope',activeContext);
+ const row=validateRecord(valid,set);
+ await writeRow(database,'scope',row);
+ database.docs.set(path,{...database.docs.get(path),kind:'control',classification:'non_final_research'});
+ const before=JSON.stringify([...database.docs]);let calls=0;
+ await assert.rejects(writeRow(database,'scope',{...row,evaluationId:'new'}),/cannot become a business candidate/);
+ await assert.rejects(store.rank(pendingInput,{database,decision:{validate:require('../functions/cloudDecision').validate,rank:async()=>{calls++;return providerResponse}}}),/cannot be ranked as a business candidate/);
+ assert.equal(calls,0);assert.equal(JSON.stringify([...database.docs]),before);
+ const old=process.env.PORTAL_DB_BACKEND;process.env.PORTAL_DB_BACKEND='turso';
+ try{
+  assert.equal((await store.list({contextId:'scope'},{database})).items.length,0);
+  assert.equal((await store.list({contextId:'scope',includeControls:true},{database})).items[0].classification,'non_final_research');
+  assert.equal((await store.get({contextId:'scope',candidateId:'alpha'},{database})).evaluations.length,1);
+ }finally{if(old===undefined)delete process.env.PORTAL_DB_BACKEND;else process.env.PORTAL_DB_BACKEND=old}
+});
