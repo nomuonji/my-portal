@@ -1,5 +1,6 @@
 'use strict';
 // Compatibility projection only; no commissioning, dispatch or candidate copying.
+const {protocol:loopProtocol,explorationLoop,nativeRunCues}=require('./persistentTaskLoop');
 const legacy={
  discover:['taste','作品・文化探索'],
  'job-db':['revenue','オンライン仕事探索'],
@@ -64,11 +65,11 @@ function createTaskAdapter({fleet=require('./submarineStore'),registry=require('
   const task=parseTask(input.taskId);
   if(task.kind==='legacy'){
    const brief=await fleet.get({id:task.id,view:'brief',includeBodies:input.includeBodies===true});
-   return {taskId:task.taskId,kind:task.kind,contract:brief};
+   return {taskId:task.taskId,kind:task.kind,contract:brief,loopProtocol,loop:explorationLoop(task.taskId,task.kind,brief.submarine?.status,brief.submarine?.openSortieId??brief.position?.openSortieId,!!brief.submarine&&Object.hasOwn(brief.submarine,'openSortieId'))};
   }
   await scope(task);
   const {context}=await registry.get({id:task.id,includeHistory:false,includeEvents:false});
-  return {taskId:task.taskId,kind:task.kind,contract:{id:context.id,title:context.title,summary:context.summary,purpose:context.purpose,status:context.status,revision:context.revision,conditionSet:context.conditionSet||null}};
+  return {taskId:task.taskId,kind:task.kind,contract:{id:context.id,title:context.title,summary:context.summary,purpose:context.purpose,status:context.status,revision:context.revision,conditionSet:context.conditionSet||null},loopProtocol,loop:explorationLoop(task.taskId,task.kind,context.status,null,false)};
  }
  function options(input,kind){
   const v=kind==='legacy'?input.legacy:input.context;
@@ -81,22 +82,22 @@ function createTaskAdapter({fleet=require('./submarineStore'),registry=require('
   if(task.kind==='legacy'){
    if(v.takeover!==undefined)throw Error('Takeover is not allowed by exploration task start');
    const result=await fleet.sortieStart({submarineId:task.id,objective:input.objective,dojoRuns:v.dojoRuns,actor:v.actor,noTakeover:true});
-   return {taskId:task.taskId,kind:task.kind,runId:result.sortieId,result};
+   return {taskId:task.taskId,kind:task.kind,runId:result.sortieId,result,loopNext:nativeRunCues.started};
   }
   if((await scope(task)).status!=='active')throw Error('Exploration context not active');
   const result=await ledger.runStart({contextId:task.id,objective:input.objective,runId:v.runId,expectedRevision:v.expectedRevision,methodRefs:v.methodRefs,confirm:true});
-  return {taskId:task.taskId,kind:task.kind,runId:result.run.id,result};
+  return {taskId:task.taskId,kind:task.kind,runId:result.run.id,result,loopNext:nativeRunCues.started};
  }
  async function taskFinish(input){
   if(input.confirm!==true)throw Error('confirm=true required');
   const task=parseTask(input.taskId),v=options(input,task.kind);
   if(task.kind==='legacy'){
    const result=await fleet.sortieFinish({...v,submarineId:task.id,sortieId:input.runId,summary:input.summary});
-   return {taskId:task.taskId,kind:task.kind,runId:input.runId,result};
+   return {taskId:task.taskId,kind:task.kind,runId:input.runId,result,loopNext:nativeRunCues.finished};
   }
   await scope(task);
   const result=await ledger.runFinish({contextId:task.id,runId:input.runId,summary:input.summary,outcome:v.outcome,nextAction:v.nextAction,confirm:true});
-  return {taskId:task.taskId,kind:task.kind,runId:input.runId,result};
+  return {taskId:task.taskId,kind:task.kind,runId:input.runId,result,loopNext:nativeRunCues.finished};
  }
  async function taskCandidates(input){
   const task=parseTask(input.taskId);
