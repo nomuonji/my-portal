@@ -1,0 +1,114 @@
+name: One-time candidate feedback import
+on:
+  push:
+    branches: [ops/one-time-candidate-feedback-391]
+    paths: ['.github/workflows/one-time-candidate-feedback.yml']
+permissions:
+  contents: read
+concurrency:
+  group: candidate-feedback-import-391
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.repository == 'nomuonji/my-portal' && github.ref == 'refs/heads/ops/one-time-candidate-feedback-391'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NETLIFY_SITE_ID: c9bf69ef-a9f9-44d5-bd3a-3246c2777a53
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm install --global netlify-cli@27.20.1
+      - name: Require production release before importing
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const root='https://api.netlify.com/api/v1/sites/'+process.env.NETLIFY_SITE_ID;
+          const options={headers:{Authorization:'Bearer '+process.env.NETLIFY_AUTH_TOKEN},signal:AbortSignal.timeout(20000)};
+          async function get(path){const r=await fetch(root+path,options);assert.ok(r.ok,'Netlify API unavailable');return r.json()}
+          (async()=>{for(let i=0;i<45;i++){
+            const site=await get('');
+            assert.equal(site.name,'my-portal-agent');
+            if(site.published_deploy?.id){
+              const deploy=await get('/deploys/'+site.published_deploy.id);
+              if(deploy.state==='ready'&&deploy.title==='Direct production b8ad0ad30de4602d636a36e9d7538a17314f70fc'){
+                console.log('RELEASE_CONFIRMED '+deploy.id);return;
+              }
+            }
+            await new Promise(r=>setTimeout(r,10000));
+          }throw Error('Required production release not verified')})().catch(()=>{console.error('RELEASE_NOT_VERIFIED');process.exitCode=1})
+          NODE
+      - name: Import explicit owner feedback and verify all rows
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          cat > .one-time-feedback-import.cjs <<'NODE'
+          const assert=require('node:assert/strict');
+          const {isDeepStrictEqual}=require('node:util');
+          const registry=require('./functions/contextRegistry');
+          const store=require('./functions/explorationCandidateStore');
+          const contextId='alchemy-system';
+          const eventId='f06bf48bedf00cb7a12aca8b45ffd35948c89ba88e9ae2b4323b18ac3285b23c';
+          const feedbackId='owner-batch-20261210-1943';
+          let stage='init';
+          async function main(){
+            // Use the configured canonical backend only. No fallback to a different DB.
+            assert.ok(['turso','firestore'].includes(process.env.PORTAL_DB_BACKEND),'Backend not explicit');
+            if(process.env.PORTAL_DB_BACKEND==='firestore'){
+              const {getApps,initializeApp,cert}=require('firebase-admin/app');
+              assert.ok(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+              if(!getApps().length)initializeApp({credential:cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON))});
+            }
+            stage='source';
+            const e=(await registry.listEvents({contextId,eventId})).items[0],p=JSON.parse(e.detail);
+            assert.equal(e.id,eventId);assert.equal(p.scope,'explicit_batch');assert.equal(p.verdict,'fail');assert.equal(p.excludeControls,true);
+            assert.equal(p.candidateIds.length,142);assert.equal(new Set(p.candidateIds).size,142);assert.ok(p.userWords);assert.ok(e.createdAt);
+            stage='preflight';
+            const before=new Map();
+            let cursor=null;do{
+              const page=await store.list({contextId,limit:50,includeControls:false,sort:'recent',...(cursor?{cursor}:{})});
+              for(const row of page.items)if(p.candidateIds.includes(row.id))before.set(row.id,row);
+              cursor=page.nextCursor;
+            }while(cursor);
+            assert.equal(before.size,142);
+            stage='write';
+            let inserted=0;
+            for(let i=0;i<p.candidateIds.length;i+=10){
+              const candidateIds=p.candidateIds.slice(i,i+10);
+              const r=await store.feedbackRecord({contextId,candidateIds,feedbackId,verdict:'fail',userWords:p.userWords,sourceEventId:eventId,observedAt:e.createdAt,batch:true,confirm:true});
+              assert.equal(r.requested,candidateIds.length);inserted+=r.inserted;
+            }
+            stage='readback';
+            let verified=0;
+            for(const id of p.candidateIds){
+              const r=await store.feedbackList({contextId,candidateId:id,limit:50});
+              const f=r.items.find(x=>x.feedbackId===feedbackId);
+              assert.ok(f);assert.equal(f.verdict,'fail');assert.equal(f.userWords,p.userWords);assert.equal(f.sourceEventId,eventId);
+              assert.equal(f.observedAt,new Date(e.createdAt).toISOString());assert.equal(f.scope,'explicit_batch');
+              verified++;
+            }
+            let projected=0;cursor=null;do{
+              const page=await store.list({contextId,limit:50,includeControls:false,sort:'recent',...(cursor?{cursor}:{})});
+              for(const row of page.items)if(before.has(row.id)){
+                const old=before.get(row.id);
+                assert.ok(isDeepStrictEqual(row.latestOverall,old.latestOverall),'AI score projection unexpectedly changed');
+                assert.equal(row.evaluationCount,old.evaluationCount);
+                assert.ok(row.latestHumanFeedback);
+                if(row.latestHumanFeedback.feedbackId===feedbackId)assert.equal(row.latestHumanFeedback.verdict,'fail');
+                else assert.ok(row.latestHumanFeedback.effectiveAt>=e.createdAt);
+                projected++;
+              }
+              cursor=page.nextCursor;
+            }while(cursor);
+            assert.equal(projected,142);assert.equal(verified,142);
+            console.log('OWNER_FEEDBACK_VERIFIED '+JSON.stringify({requested:142,inserted,verified,projected,aiScoresPreserved:true}));
+          }
+          main().catch(()=>{console.error('OWNER_FEEDBACK_IMPORT_FAILED stage='+stage);process.exitCode=1});
+          NODE
+          netlify dev:exec --context production node .one-time-feedback-import.cjs
