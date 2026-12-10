@@ -32,7 +32,7 @@ test('all six types resolve a native evidence loop without inferring execution o
  assert.ok(r.items.every(t=>t.loop.profile.target&&t.loop.profile.evidence&&t.loop.profile.adapt));
  const paused=r.items.find(t=>t.id==='legacy:treasure-kw');assert.equal(paused.loop.state,'hold');assert.equal(paused.execution.mode,'one_shot');
  const open=r.items.find(t=>t.id==='legacy:discover');assert.equal(open.loop.state,'resume_open_run');assert.deepEqual(open.loop.read,{tool:'exploration_center_task_get',args:{taskId:'legacy:discover'}});
- const unknown=r.items.find(t=>t.id==='context:information-pool');assert.equal(unknown.loop.state,'hold');assert.equal(unknown.runStateKnown,false);
+ const unknown=r.items.find(t=>t.id==='context:information-pool');assert.equal(unknown.loop.state,'restore_native');assert.equal(unknown.runStateKnown,false);
  const prod=r.items.find(t=>t.id==='legacy:viral-post');assert.equal(prod.loop.read.tool,'submarine_get');assert.match(prod.loop.profile.target,/収穫/);assert.equal(prod.execution.kind,'specialized');
  const study=r.items.find(t=>t.contextId==='ugaUq3kFKfsfqchT5jZi');assert.match(study.loop.profile.evidence,/未見問題/);assert.equal(study.loop.ifStructuredActive.args.contextId,study.contextId);
  const monitoring=r.items.find(t=>t.type==='monitoring');assert.match(monitoring.loop.profile.adapt,/欠測/);
