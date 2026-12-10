@@ -145,6 +145,7 @@ async function writeRow(database,contextId,row,{expectedRevision=null,reservedRe
   if(runRef&&!run)throw Error('Reserved run unavailable');
   const lateResult=Boolean(run&&run.status==='finished');
   const previous=candidate.exists?candidate.data():{};
+  if(previous.kind==='control'&&row.kind!=='control')throw Error('Research control cannot become a business candidate');
   const identityId=row.canonicalRef?identityKey(row.canonicalRef):previous.identityId||null;
   let identity=null,scope=null,identitySnap=null,scopeSnap=null;
   if(row.canonicalRef){
@@ -197,6 +198,7 @@ async function rank(input,{database=db(),decision=require('./cloudDecision')}={}
   if(conditionId&&!set.items.some(x=>x.id===conditionId))throw Error('Unknown condition');
   const runRef=runId?runDoc(pool,runId):null,run=runRef?checkRun(await tx.get(runRef),set.revision):null;
   const reservedAt=new Date().toISOString(),previous=c.exists?c.data():null;
+  if(previous?.kind==='control')throw Error('Research control cannot be ranked as a business candidate');
   let identity=null,scope=null,i=null,s=null,identityId=null;
   if(canonicalRef){
    identityId=identityKey(canonicalRef);identity=identityDoc(database,identityId);scope=identity.collection('scopes').doc(contextId);
