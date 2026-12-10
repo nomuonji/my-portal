@@ -68,3 +68,12 @@ test('one task API uses only its canonical adapter and excludes production/priva
  assert.equal(calls.length,count);
 });
 
+
+test('native loop cues reflect open legacy position and preserve execution ownership',async()=>{
+ const {createTaskAdapter}=require('../functions/explorationCenter');let calls=0;
+ const adapter=createTaskAdapter({fleet:{get:async()=>({submarine:{status:'active'},position:{openSortieId:'S-001'}}),sortieStart:async()=>{calls++;return {sortieId:'S-002'}},sortieFinish:async()=>{calls++;return {sortie:{id:'S-002'}}}},registry:{explorationCatalogRefs:async()=>[{id:'alchemy-system',status:'active'}],get:async()=>({context:{id:'alchemy-system',status:'active',revision:2}})},ledger:{}});
+ const old=await adapter.taskGet({taskId:'legacy:discover'});assert.equal(old.loop.state,'resume_open_run');assert.equal(calls,0);
+ const context=await adapter.taskGet({taskId:'context:alchemy-system'});assert.equal(context.loop.state,'restore_native');assert.equal(context.loop.ifStructuredActive.args.contextId,'alchemy-system');assert.equal(calls,0);
+ const started=await adapter.taskStart({taskId:'legacy:discover',objective:'Test',legacy:{},confirm:true});assert.equal(started.runId,'S-002');assert.match(started.loopNext,/重複run/);
+ const finished=await adapter.taskFinish({taskId:'legacy:discover',runId:'S-002',summary:'Result',legacy:{},confirm:true});assert.match(finished.loopNext,/親完了/);assert.equal(calls,2);
+});
