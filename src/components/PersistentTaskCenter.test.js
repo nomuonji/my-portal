@@ -35,3 +35,10 @@ test('unavailable canonical improvement position never falls back to historical 
  expect(screen.queryByText('old state')).not.toBeInTheDocument();
  expect(screen.queryByText('old next')).not.toBeInTheDocument();
 });
+
+test('feedback contract shows native outcome and hold without extra fetch',async()=>{
+ const data={items:[{id:'legacy:treasure-kw',type:'exploration',title:'KW保留',status:'paused',system:'探索タスク',execution:{kind:'exploration-adapter'},loop:{state:'hold',profile:{target:'任務の採用結果',evidence:'本人評価原文',adapt:'同じ失敗を繰り返さない'},note:'起動しない'}}],counts:{tasks:1,byType:{exploration:1}},loopProtocol:{principle:'目的→実測→改善',boundary:'既存の権限維持'}};
+ global.fetch=jest.fn(()=>Promise.resolve({ok:true,json:async()=>data}));
+ render(<PersistentTaskCenter/>);fireEvent.click(await screen.findByRole('button',{name:'詳細'}));
+ expect(screen.getByText('成果・改善ループ')).toBeInTheDocument();expect(screen.getByText('本人評価原文')).toBeInTheDocument();expect(screen.getByText(/起動保留・状態要確認/)).toBeInTheDocument();expect(global.fetch).toHaveBeenCalledTimes(1);
+});
