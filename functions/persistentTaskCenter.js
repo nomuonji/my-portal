@@ -1,6 +1,7 @@
 'use strict';
 // An index, not another execution database. Stable Context IDs are reference
 // anchors; adding to this list neither creates a job nor grants permissions.
+const {protocol:loopProtocol,loopFor}=require('./persistentTaskLoop');
 const fixed=[
  {id:'my-world-character-creation',type:'production',title:'My World キャラクター制作',href:'/characters',system:'My World / Output Library'},
  {id:'ugaUq3kFKfsfqchT5jZi',type:'improvement',title:'司法書士学習・演習改善',system:'司法書士合格ラボ / Learning OS'},
@@ -29,7 +30,7 @@ function buildCatalog(exploration,refs){
   items.push({id:'activity:'+c.id,type:f.type,title:f.title,status:c.status??null,mission:c.summary||'',contextId:c.id,href:f.href||null,system:f.system,execution:{kind:'specialized',mode:null,routineJobIds:[],tools:['context_get'],note:'担当Contextの現行契約・専門正本を参照。新たな定期起動や一律採点は行わない。'},openRunId:null,runStateKnown:false});
  }
  const byType=Object.fromEntries(types.map(type=>[type,items.filter(t=>t.type===type).length]));
- return {items,counts:{tasks:items.length,byType},scope:'registered-and-explicit-reference-index',note:'登録状態・実行方式・稼働状態は別。全Contextや全Work Itemの件数ではない。'};
+ return {items:items.map(t=>({...t,loop:loopFor(t)})),loopProtocol,counts:{tasks:items.length,byType},scope:'registered-and-explicit-reference-index',note:'登録状態・実行方式・稼働状態は別。全Contextや全Work Itemの件数ではない。'};
 }
 async function list(_input={},deps={}){
  const exploration=deps.exploration||require('./explorationCenter'),registry=deps.registry||require('./contextRegistry');
@@ -41,6 +42,6 @@ async function get(input,deps){
  if(typeof input?.taskId!=='string'||input.taskId.length>180)throw Error('Invalid persistent task ID');
  const result=await list({},deps),item=result.items.find(x=>x.id===input.taskId);
  if(!item)throw Error('Persistent task unavailable');
- return {task:item};
+ return {task:item,loopProtocol:result.loopProtocol};
 }
 module.exports={buildCatalog,list,get,types};
