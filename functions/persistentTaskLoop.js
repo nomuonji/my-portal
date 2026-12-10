@@ -2,7 +2,9 @@
 // Derived execution contract, not a second task/run/evaluation store.
 // No scheduler or approval changes; only native evidence can establish progress.
 const protocol=Object.freeze({
- version:1,
+ version:2,
+ promptRef:{id:'Cqt95AZLzuGt3jhJHPF7',href:'/prompts?prompt=Cqt95AZLzuGt3jhJHPF7',improvementContextId:'prompt-library',problemId:'loop-prompt-effectiveness'},
+ turnBoundary:{continueWhen:'親目標未達かつ有益で許容された操作が残るなら、報告ではなく同じ周回で実行する。局所完了・失敗・保存は終了理由にならない。',yieldWhen:'目標達成、本人の停止、実際の制約で有益な操作が尽きた場合、または実行枠の現実の限界。制約の根拠と再開点を残す。',evidence:'実行済み操作と担当正本の実物・実測、残る有益操作、停止根拠。周回数・経過時間・ツール回数だけでは改善としない。',scope:'ChatSequelによる次周回の起動と、一周内の実行密度は別。自動送信、無限実行、停止回避の権限を付与しない。'},
  stages:['restore','observe','choose','execute','verify','learn'],
  principle:'目的と終了条件→担当正本の実物・実測→最大の阻害要因→最小の有益な操作→結果検証→次操作。内側は成果、外側は方法の改善。通常の可逆操作は簡潔に。',
  adaptation:'停滞・明示反証・同じ障壁の反復では題材替えより原因を識別。既存改善システムの仮説・対照・承認版を使用し、効果が確認できた操作だけ採用、無効な操作を削減。通常の部分進展や欠測を失敗と混同しない。',
@@ -34,6 +36,6 @@ function explorationLoop(taskId,kind,status,openRunId,runStateKnown){
 }
 const nativeRunCues=Object.freeze({
  started:'既存runの目的・固定条件・実行契約で操作し、実物/実測を検証。重複runを開始しない。',
- finished:'担当正本の結果・本人評価・未達/反証/欠測から次操作を選ぶ。終了receiptを能力改善・親完了とみなさない。'
+ finished:'担当正本の結果・本人評価・未達/反証/欠測から次操作を選ぶ。終了receiptを能力改善・親完了とみなさない。有益な許容操作が残るなら同じ周回で実行し、実際の制約・本人停止・目標達成なら根拠と再開点を記録する。'
 });
 module.exports={protocol,profiles,loopFor,explorationLoop,nativeRunCues};
