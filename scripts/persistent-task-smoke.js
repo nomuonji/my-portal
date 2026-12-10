@@ -21,3 +21,29 @@ test('catalog obtains only references and resolves existing IDs without dispatch
 });
 
 test('opt-in Context references extend non-exploration types without duplicating a current task or exposing private scopes',()=>{const r=buildCatalog(e,[...refs,{id:'new-collection',title:'収集',status:'active',domains:['persistent-task','persistent-type:collection']},{id:'information-pool',status:'active',domains:['persistent-task','persistent-type:collection']},{id:'bad',domains:['persistent-task','persistent-type:production','persistent-type:research']},{id:'private-agent-context',domains:['persistent-task','persistent-type:research']}]);assert.equal(r.counts.tasks,5);assert.equal(r.counts.byType.collection,1);assert.equal(r.items.filter(x=>x.contextId==='information-pool').length,1);assert.equal(r.items.some(x=>['bad','private-agent-context'].includes(x.contextId)),false);});
+
+test('all six types resolve a native evidence loop without inferring execution or adding reads',()=>{
+ const r=buildCatalog({...e,items:[...e.items,{id:'legacy:discover',legacyId:'discover',title:'active open',status:'active',openRunId:'S-002'}]},[
+ ...refs,{id:'world-model-development',status:'active'},
+ {id:'ugaUq3kFKfsfqchT5jZi',status:'active'},{id:'site-operations-bing-measurement',status:'active'},
+ {id:'corpus',title:'収集',status:'active',domains:['persistent-task','persistent-type:collection']}]);
+ assert.equal(new Set(r.items.map(t=>t.type)).size,6);
+ assert.deepEqual(r.loopProtocol.stages,['restore','observe','choose','execute','verify','learn']);
+ assert.ok(r.items.every(t=>t.loop.profile.target&&t.loop.profile.evidence&&t.loop.profile.adapt));
+ const paused=r.items.find(t=>t.id==='legacy:treasure-kw');assert.equal(paused.loop.state,'hold');assert.equal(paused.execution.mode,'one_shot');
+ const open=r.items.find(t=>t.id==='legacy:discover');assert.equal(open.loop.state,'resume_open_run');assert.deepEqual(open.loop.read,{tool:'exploration_center_task_get',args:{taskId:'legacy:discover'}});
+ const unknown=r.items.find(t=>t.id==='context:information-pool');assert.equal(unknown.loop.state,'hold');assert.equal(unknown.runStateKnown,false);
+ const prod=r.items.find(t=>t.id==='legacy:viral-post');assert.equal(prod.loop.read.tool,'submarine_get');assert.match(prod.loop.profile.target,/収穫/);assert.equal(prod.execution.kind,'specialized');
+ const study=r.items.find(t=>t.contextId==='ugaUq3kFKfsfqchT5jZi');assert.match(study.loop.profile.evidence,/未見問題/);assert.equal(study.loop.ifStructuredActive.args.contextId,study.contextId);
+ const monitoring=r.items.find(t=>t.type==='monitoring');assert.match(monitoring.loop.profile.adapt,/欠測/);
+ const collection=r.items.find(t=>t.type==='collection');assert.match(collection.loop.profile.adapt,/未消費/);
+ assert.equal(JSON.stringify(r).includes('secret'),false);
+});
+test('unknown state holds; missing run evidence never authorizes new work; inactive known run stays on hold',()=>{
+ const {loopFor}=require('../functions/persistentTaskLoop');
+ const t={id:'activity:x',type:'research',contextId:'x',execution:{kind:'specialized'},openRunId:'R-001'};
+ assert.equal(loopFor({...t,status:'active',runStateKnown:false}).state,'restore_native');
+ assert.equal(loopFor({...t,status:'paused',runStateKnown:true}).state,'hold');
+ assert.equal(loopFor({...t,status:null,runStateKnown:true}).state,'hold');
+ assert.deepEqual(loopFor({...t,status:'active',runStateKnown:true}).read,{tool:'context_get',args:{id:'x'}});
+});
