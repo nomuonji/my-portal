@@ -2660,7 +2660,7 @@ async function managerJobUpdate(input) {
     if (patch.priority !== undefined) update.priority = assertEnum(patch.priority, WORK_ITEM_PRIORITIES, 'patch.priority', current.priority || 'medium');
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
-    Object.assign(update,await executionScopes.patchBinding(current,patch,db(),tx));
+    Object.assign(update,await executionScopes.patchBinding(current,{...patch,...(patch.projectId!==undefined?{projectId:update.projectId}:{})},db(),tx));
     if (patch.organizationId !== undefined) {
       const nextOrgId = clampString(patch.organizationId, 160) || null;
       if (current.organizationId && current.organizationId !== nextOrgId) {
@@ -2709,7 +2709,7 @@ async function managerRunGet(input) {
   const id = assertString(input.id, 'id', { max: 160 });
   const snapshot = await db().collection(COLLECTIONS.managerRuns).doc(id).get();
   if (!snapshot.exists) throw new Error('Manager run not found: ' + id);
-  return documentToObject(snapshot);
+  return executionScopes.projectOne(documentToObject(snapshot),db());
 }
 
 async function managerJobHistory(input) {
@@ -2718,9 +2718,7 @@ async function managerJobHistory(input) {
   const limit = Math.min(Math.max(Number(input.limit) || 30, 1), 200);
   const scanLimit = Math.min(Math.max(Number(input.scanLimit) || 300, limit), 1000);
   const snapshot = await db().collection(COLLECTIONS.managerRuns).limit(scanLimit).get();
-  const items = sortRecent(snapshot.docs.map(documentToObject))
-    .filter((item) => item.managerJobId === id)
-    .slice(0, limit);
+  const items = await executionScopes.projectRows(sortRecent(snapshot.docs.map(documentToObject)).filter((item) => item.managerJobId === id).slice(0, limit),db());
   return { id, items, count: items.length, scanned: snapshot.size };
 }
 
@@ -3441,7 +3439,7 @@ async function workItemUpdate(input) {
     if (patch.humanReason !== undefined) update.humanReason = clampString(patch.humanReason, 6000) || '';
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
-    Object.assign(update,await executionScopes.patchBinding(current,patch,db(),tx));
+    Object.assign(update,await executionScopes.patchBinding(current,{...patch,...(patch.projectId!==undefined?{projectId:update.projectId}:{})},db(),tx));
     if (patch.sourceType !== undefined) update.sourceType = clampString(patch.sourceType, 80) || 'manual';
     if (patch.sourceId !== undefined) update.sourceId = clampString(patch.sourceId, 500) || null;
     if (patch.workerMethodId !== undefined) {
