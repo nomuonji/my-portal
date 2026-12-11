@@ -827,3 +827,19 @@ test('known routes point to typed entities without a Project directory or graph 
  assert.equal(routeEntityView({id:'custom',scopeRefs:['brand:fictional']}).scopeSource,'explicit');
  assert.ok(Object.keys(ROUTE_ENTITY_REFS).length>=18);
 });
+
+test('stable structural IDs survive retirement and cannot be removed or silently rebound',()=>{
+ const {g}=scopeFixture();const next={...g,nodes:g.nodes.map(n=>n.id==='asset:fictional'?{...n,lifecycle:'retired'}:n)};
+ structural.validateIdentityContinuity(g,next);
+ assert.throws(()=>structural.validateIdentityContinuity(g,{...g,nodes:g.nodes.filter(n=>n.id!=='asset:fictional')}),/stable entity IDs/);
+ assert.throws(()=>structural.validateIdentityContinuity(g,{...g,legacyScopes:[]}),/historical legacy aliases/);
+ assert.throws(()=>scopes.explicit(['asset:fictional'],next),/retired/);
+});
+test('exact loop-task and research-base provenance refines only the matching native adapter',()=>{
+ const {g}=scopeFixture();const graph={...g,nodes:g.nodes.map(n=>n.id==='asset:fictional'?{...n,refs:[...n.refs,'loop-task:legacy:test-loop','exploration-base:test-research']}:n)};
+ const legacy={id:'test-loop',projectIds:['old-id']};
+ assert.deepEqual(scopes.manyBinding(legacy,graph,'submarines').scopeRefs,['asset:fictional']);
+ assert.equal(scopes.manyBinding(legacy,graph,'submarines').scopeBinding.status,'legacy_source_reference');
+ assert.equal(scopes.manyBinding(legacy,graph,'explorationBases').scopeBinding.status,'legacy_ambiguous');
+ assert.deepEqual(scopes.manyBinding({...legacy,id:'test-research'},graph,'explorationBases').scopeRefs,['asset:fictional']);
+});

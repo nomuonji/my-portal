@@ -272,7 +272,7 @@ async function explorationCatalogRefs(ids){
  if(unique.length>20||unique.some(id=>!(/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(id))))throw Error('Invalid catalog refs');
  const database=db(),snapshots=await Promise.all(unique.map(id=>database.collection(CONTEXTS).doc(id).get()));
  return snapshots.filter(s=>s.exists&&s.id!=='private-agent-context').map(s=>{
-  const c=serialize(s);return {id:c.id,title:c.title,summary:c.summary,status:c.status,domains:c.domains,revision:c.revision};
+  const c=serialize(s);return {id:c.id,title:c.title,summary:c.summary,status:c.status,domains:c.domains,revision:c.revision,scopeRefs:c.scopeRefs||[],scopeBinding:c.scopeBinding||null};
  });
 }
 async function checkCurrentConditions(input={}){
