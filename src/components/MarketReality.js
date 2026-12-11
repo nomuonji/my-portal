@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Box,Button,Card,CardContent,Chip,CircularProgress,Divider,Stack,Table,TableBody,TableCell,TableContainer,TableHead,TableRow,TextField,Typography} from '@mui/material';
 import {auth} from '../firebase';
+import {initialListing,beginListing,completeListing,failListing,emptyListingMessage} from './marketRealityListing';
 const template={business:'',source:'',series:'',sourceType:'csv',sourceRef:'',observedOn:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'}),periodLabel:'',aggregation:'none',columns:[['クリック数','count','sum']]};
 async function api(action,args={}){
  const user=auth.currentUser;if(!user)throw Error('ログインが必要です');
@@ -10,13 +11,17 @@ async function api(action,args={}){
 const number=v=>v==null?'未確認':v.toLocaleString('ja-JP',{maximumFractionDigits:8});
 function Period({row}){return <>{row.periodLabel||[row.from,row.to].filter(Boolean).join(' ～ ')||'—'}{row.periodLabel&&(row.from||row.to)?<Typography variant="caption" display="block">{row.from||'不明'} ～ {row.to||'不明'}</Typography>:null}</>;}
 export default function MarketReality(){
- const [items,setItems]=useState([]),[cursor,setCursor]=useState(null),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[filter,setFilter]=useState({business:'',source:'',series:'',from:'',to:''}),[json,setJson]=useState(''),[csv,setCsv]=useState(''),[meta,setMeta]=useState(JSON.stringify(template,null,2));
- const load=useCallback(async(f={},next=null)=>{
-  setBusy(true);setError('');try{
-   const args=Object.fromEntries(Object.entries(f).filter(([,v])=>v));const page=await api('market_reality_list',{...args,...(next?{cursor:next}:{})});
-   setItems(old=>next?[...old,...page.items]:page.items);setCursor(page.nextCursor);if(!next)setSelected(null);
-  }catch(e){setError(e.message);}finally{setBusy(false);}
+ const [listing,setListing]=useState(initialListing),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[filter,setFilter]=useState({business:'',source:'',series:'',from:'',to:''}),[json,setJson]=useState(''),[csv,setCsv]=useState(''),[meta,setMeta]=useState(JSON.stringify(template,null,2));
+ const load=useCallback(async(f={},previous=null)=>{
+  const {state,args}=beginListing(previous||initialListing(),f,Boolean(previous));
+  setListing(state);setBusy(true);setError('');if(!previous)setSelected(null);
+  try{
+   const page=await api('market_reality_list',args);
+   setListing(completeListing(state,page));
+  }catch(e){setListing(failListing(state,e.message));}finally{setBusy(false);}
  },[]);
+ const {items,nextCursor:cursor}=listing;
+ const emptyMessage=emptyListingMessage(listing);
  useEffect(()=>{load();},[load]);
  const open=async id=>{setBusy(true);setError('');try{setSelected(await api('market_reality_get',{id}));}catch(e){setError(e.message);}finally{setBusy(false);}};
  const run=async(action,args)=>{setBusy(true);setError('');setMessage('');try{const r=await api(action,{...args,confirm:true});setMessage('登録 '+r.created+' 件 / 重複 '+r.reused+' 件 / 観測行 '+r.rows+' 件'+(r.verified?'（読戻し確認済み）':''));await load(filter);}catch(e){setError(e.message);}finally{setBusy(false);}};
@@ -34,7 +39,8 @@ export default function MarketReality(){
  <Button disabled={busy} onClick={()=>load(filter)} variant="contained">検索</Button></Stack>
  {busy&&<CircularProgress size={22}/>}
  <TableContainer><Table size="small"><TableHead><TableRow>{['観測日','事業','ソース / 系列','対象期間','行数',''].map((v,i)=><TableCell key={i}>{v}</TableCell>)}</TableRow></TableHead><TableBody>{items.map(r=><TableRow key={r.id} hover selected={selected?.id===r.id}><TableCell>{r.observedOn}</TableCell><TableCell>{r.business}</TableCell><TableCell>{r.source}<Typography display="block" variant="caption">{r.series}</Typography></TableCell><TableCell>{r.periodLabel}</TableCell><TableCell>{r.rowCount}</TableCell><TableCell><Button size="small" disabled={busy} onClick={()=>open(r.id)}>詳細</Button></TableCell></TableRow>)}</TableBody></Table></TableContainer>
- {!items.length&&!busy&&<Typography color="text.secondary">一致するレポートなし</Typography>}{cursor&&<Button disabled={busy} onClick={()=>load(filter,cursor)}>さらに表示</Button>}
+ {listing.error&&<Alert severity="error">{listing.error}</Alert>}
+ {emptyMessage&&<Typography color="text.secondary">{emptyMessage}</Typography>}{cursor&&<Button disabled={busy} onClick={()=>load({},listing)}>さらに表示（適用済み検索条件）</Button>}
  </Stack></CardContent></Card>
  {selected&&<Card variant="outlined"><CardContent><Stack spacing={2}><Typography variant="h6">{selected.report.business} / {selected.report.series}</Typography>
  <Typography color="text.secondary">{selected.report.source} · {selected.report.sourceType} · {selected.report.periodLabel}</Typography>
