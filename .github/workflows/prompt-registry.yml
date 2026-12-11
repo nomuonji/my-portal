@@ -9,6 +9,9 @@ on:
       - 'functions/chromeExtensionCredentials.js'
       - 'scripts/chrome-extension-credential-smoke.js'
       - 'functions/promptStore.js'
+      - 'functions/quickLinearList.js'
+      - 'functions/linearMcpBridge.js'
+      - 'scripts/quick-linear-list-smoke.js'
       - 'functions/promptToolSchemas.js'
       - 'scripts/prompt-store-smoke.js'
       - '.github/workflows/prompt-registry.yml'
@@ -22,4 +25,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/prompt-store-smoke.js scripts/chrome-extension-credential-smoke.js scripts/extension-bearer-auth-smoke.js
+      - run: node --test scripts/prompt-store-smoke.js scripts/chrome-extension-credential-smoke.js scripts/extension-bearer-auth-smoke.js scripts/quick-linear-list-smoke.js
