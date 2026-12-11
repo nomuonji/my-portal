@@ -2,6 +2,7 @@
 
 const { getDocumentDb, FieldValue } = require('./documentDb');
 const policy = require('./organizationLifecycle');
+const executionScopes=require('./executionScopes');
 
 const DATABASE_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const ORGANIZATIONS = 'memos/agent-control/organizations';
@@ -25,7 +26,7 @@ async function organizationGet(input) {
   const id = idOf(input.id);
   const snapshot = await db().collection(ORGANIZATIONS).doc(id).get();
   if (!snapshot.exists) throw new Error('Organization not found: ' + id);
-  return obj(snapshot);
+  return executionScopes.projectOne(obj(snapshot),db());
 }
 
 async function organizationList(input = {}) {
@@ -33,7 +34,8 @@ async function organizationList(input = {}) {
   const status = clean(input.status, 60);
   const q = clean(input.query, 250).toLowerCase();
   const snapshot = await db().collection(ORGANIZATIONS).limit(250).get();
-  const items = snapshot.docs.map(obj)
+  const scoped=await executionScopes.projectRows(snapshot.docs.map(obj),db());
+  const items = scoped
     .filter(item => (!status || item.status === status)
       && (!q || [item.id, item.title, item.mission, item.domain].some(v => String(v || '').toLowerCase().includes(q))))
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
@@ -51,7 +53,9 @@ async function organizationCreate(input) {
   await db().runTransaction(async tx => {
     const old = await tx.get(ref);
     if (old.exists) throw new Error('Organization already exists: ' + id);
+    const scope=await executionScopes.bindingFor({...input,organizationId:id},db(),tx);
     tx.set(ref, {
+      ...scope,
       title, mission,
       domain: clean(input.domain, 120),
       status: 'incubating',
@@ -76,7 +80,7 @@ async function organizationUpdate(input) {
     throw new Error('Control plane ownership is managed only by organization_graduate');
   }
   if (patch.status === 'independent') throw new Error('Use organization_graduate');
-  const allowed = new Set(['title', 'mission', 'domain', 'status', 'projectId', 'systemOfRecord', 'outcomeContract', 'operatingPolicy', 'evidenceSources']);
+  const allowed = new Set(['title', 'mission', 'domain', 'status', 'projectId', 'scopeRefs', 'systemOfRecord', 'outcomeContract', 'operatingPolicy', 'evidenceSources']);
   for (const key of Object.keys(patch)) if (!allowed.has(key)) throw new Error('Unsupported organization field: ' + key);
   const ref = db().collection(ORGANIZATIONS).doc(id);
   await db().runTransaction(async tx => {
@@ -93,6 +97,7 @@ async function organizationUpdate(input) {
     if (patch.mission !== undefined) next.mission = clean(patch.mission, 12000);
     if (patch.domain !== undefined) next.domain = clean(patch.domain, 120);
     if (patch.projectId !== undefined) next.projectId = clean(patch.projectId, 160) || null;
+    Object.assign(next,await executionScopes.patchBinding({...current,organizationId:id},patch,db(),tx));
     if (patch.systemOfRecord !== undefined) next.systemOfRecord = clean(patch.systemOfRecord, 240);
     if (patch.outcomeContract !== undefined) next.outcomeContract = safe(patch.outcomeContract);
     if (patch.operatingPolicy !== undefined) next.operatingPolicy = safe(patch.operatingPolicy);
