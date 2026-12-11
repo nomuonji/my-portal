@@ -23,13 +23,13 @@ function buildCatalog(fleet,contexts){
  const items=[],support=[],byId=new Map();
  for(const s of fleet){
   if(!s?.id)continue;
-  const live={id:'legacy:'+s.id,legacyId:s.id,title:s.name||s.id,status:s.status||null,mode:s.mode||null,mission:s.mission?.statement||'',openRunId:s.openSortieId||null,confirmedCount:s.confirmedCount??null,candidateCount:s.candidateCount??null,canonicalStore:s.haulCanonical?.where||null,routineJobIds:s.routineJobIds||[],methods:(s.loadout||[]).map(g=>({id:g.id,kind:g.kind,version:g.version??null,role:g.role,improvementId:g.dojoId||null}))};
+  const live={id:'legacy:'+s.id,legacyId:s.id,title:s.name||s.id,status:s.status||null,mode:s.mode||null,mission:s.mission?.statement||'',openRunId:s.openSortieId||null,confirmedCount:s.confirmedCount??null,candidateCount:s.candidateCount??null,canonicalStore:s.haulCanonical?.where||null,scopeRefs:s.scopeRefs||[],scopeBinding:s.scopeBinding||null,routineJobIds:s.routineJobIds||[],methods:(s.loadout||[]).map(g=>({id:g.id,kind:g.kind,version:g.version??null,role:g.role,improvementId:g.dojoId||null}))};
   if(s.id==='viral-post'){support.push({...live,improvementId:'viral-post-method-discovery'});continue}
   const [group,title]=legacy[s.id]||['unclassified',live.title];
   items.push({...live,group,title,source:'legacy-execution'});
  }
  for(const c of contexts)if(c?.id&&c.id!=='private-agent-context')byId.set(c.id,c);
- const add=(id,group,title,c)=>{if(c?.status==='archived')return;items.push({id:'context:'+id,contextId:id,title,group,status:c?.status||null,mission:c?.summary||'',source:'context'})};
+ const add=(id,group,title,c)=>{if(c?.status==='archived')return;items.push({id:'context:'+id,contextId:id,title,group,status:c?.status||null,mission:c?.summary||'',scopeRefs:c?.scopeRefs||[],scopeBinding:c?.scopeBinding||null,source:'context'})};
  for(const [id,group,title] of contextual){add(id,group,title,byId.get(id));byId.delete(id)}
  for(const c of byId.values()){
   const group=(c.domains||[]).find(v=>v.startsWith('exploration-group:'))?.split(':')[1];
@@ -69,7 +69,7 @@ function createTaskAdapter({fleet=require('./submarineStore'),registry=require('
   }
   await scope(task);
   const {context}=await registry.get({id:task.id,includeHistory:false,includeEvents:false});
-  return {taskId:task.taskId,kind:task.kind,contract:{id:context.id,title:context.title,summary:context.summary,purpose:context.purpose,status:context.status,revision:context.revision,conditionSet:context.conditionSet||null},loopProtocol,loop:explorationLoop(task.taskId,task.kind,context.status,null,false)};
+  return {taskId:task.taskId,kind:task.kind,contract:{id:context.id,title:context.title,summary:context.summary,purpose:context.purpose,status:context.status,revision:context.revision,scopeRefs:context.scopeRefs||[],scopeBinding:context.scopeBinding||null,conditionSet:context.conditionSet||null},loopProtocol,loop:explorationLoop(task.taskId,task.kind,context.status,null,false)};
  }
  function options(input,kind){
   const v=kind==='legacy'?input.legacy:input.context;
