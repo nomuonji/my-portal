@@ -6,6 +6,7 @@
 // ledger, constraints and the run log.
 
 const { getDocumentDb } = require('./documentDb');
+const entityScopes=require('./executionScopes');
 const { loopView, loopSummary, ratedEntries, VERDICTS: TRIAL_VERDICTS, FAIL_STAGES, LIMITS } = require('./explorationLoop');
 const { validateLearningAudit } = require('./dojoLearning');
 const { buildResearchInventory, researchFeedbackDigest, researchPage, validateResearchSynthesis } = require('./dojoResearchInventory');
@@ -492,6 +493,7 @@ function createStore(options) {
         counters: { H: 0, K: 0, R: 0, A: 0, PR: 0, E: 0 },
         revision: 0, createdAt: at,
       };
+      Object.assign(base,await entityScopes.manyForSave({}, {...base,...(input.scopeRefs!==undefined?{scopeRefs:input.scopeRefs}:{})},'explorationBases',db(),tx));
       pushEvent(tx, base, { type: 'base_created', summary: base.title, actor: input.actor, detail: { outcome, method: method && { version: method.version } } });
       saveBase(tx, base);
     });
@@ -501,11 +503,12 @@ function createStore(options) {
   async function listBases(input) {
     const status = text(input?.status, 20, 'status', false);
     const snap = await db().collection(COLLECTIONS.bases).limit(200).get();
-    const items = snap.docs.map((doc) => doc.data())
+    const rows=await entityScopes.projectManyRows(snap.docs.map(doc=>doc.data()),'explorationBases',db());
+    const items = rows
       .filter((base) => !status || base.status === status)
       .map((base) => ({
         id: base.id, title: base.title, summary: base.summary, status: base.status, revision: Number(base.revision) || 0,
-        projectIds: base.projectIds || [], packRefs: base.packRefs || [],
+        projectIds: base.projectIds || [], scopeRefs:base.scopeRefs||[], scopeBinding:base.scopeBinding||null, scopeProjection:base.scopeProjection||null, packRefs: base.packRefs || [],
         outcome: base.outcome ? { statement: base.outcome.statement, target: base.outcome.target, deadline: base.outcome.deadline } : null,
         confirmedCount: base.progress?.confirmedCount || 0,
         methodVersion: base.method?.version || null,
@@ -952,13 +955,14 @@ function createStore(options) {
       }
     }
     if ((base.proposals || []).some((p) => p.status === 'pending')) warnings.push('There are pending proposals waiting for the user.');
+    const [scopeView]=await entityScopes.projectManyRows([base],'explorationBases',db());
     const result = {
       purposeAnchor: purposeAnchor(base, 'start'),
       qualityAnchor: qualityAnchor(base, trials, items),
       cycle:cyclePreflight(base),
       base: {
         id: base.id, title: base.title, summary: base.summary, status: base.status, revision: base.revision,
-        projectIds: base.projectIds || [], domains: base.domains || [], canonicalData: base.canonicalData || [],
+        projectIds: base.projectIds || [], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, domains: base.domains || [], canonicalData: base.canonicalData || [],
         packRefs: base.packRefs || [], updatedAt: base.updatedAt,
       },
       outcome: {
