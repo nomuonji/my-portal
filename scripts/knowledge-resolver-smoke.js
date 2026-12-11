@@ -622,27 +622,35 @@ test('portfolio recognition: new strategy recalls a cross-project Context beyond
  const alternative=await resolve({query:'cursive lesson launch plan',kinds:['context'],memoryPages:0});
  assert.deepEqual(alternative.portfolioResolution.targets.map(x=>x.contextId),[map.id]);
 });
-test('portfolio bootstrap: selective lookup, dynamic new domains, no ordinary startup or technical edits, explicit failure',async()=>{
+test('portfolio bootstrap: selective indexed lookup, dynamic new domains, no ordinary startup or technical edits, explicit failure',async()=>{
  const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const {resolvePortfolioRecall}=require('../functions/knowledgeResolver');
  const fresh=ctx('new-domain-map','新領域の横断認識','別分野',{domains:['portfolio-routing','recall:陶芸']});
  const en=ctx('english-map','英語の横断認識','学習資産',{domains:['portfolio-routing','recall:筆記体','recall:英語']});
- const resolve=createResolver(sources({contexts:async()=>({items:[fresh,en]})}));
- let calls=0;
- const lookup=async input=>{calls++;assert.deepEqual(input.kinds,['context']);assert.equal(input.memoryPages,0);return resolve(input);};
+ const paused={...en,id:'paused-map',status:'paused'};
+ let calls=0,fullReads=0;
+ const full=async()=>{fullReads++;throw Error('must not scan all Contexts');};
+ const lookup=(task,phase)=>resolvePortfolioRecall(task,phase,async input=>{
+  calls++;assert.deepEqual(input,{domain:'portfolio-routing',currentOnly:true});return {items:[fresh,en,paused]};
+ });
  for(const q of [undefined,'今日の天気','英語の文法を教えて','英語教材ショートの字幕だけを修正','英語動画のAPIエラーを改善','Dreaming続き']){
-  const r=await bootstrapTaskRouting([],q,undefined,lookup);
+  const r=await bootstrapTaskRouting([],q,undefined,full,lookup);
   assert.ok(!r.taskRouting?.portfolioResolution,q);
  }
  assert.equal(calls,0);
- const a=await bootstrapTaskRouting([],'筆記体で英語を書く教材を販売する新規企画','ideation',lookup);
+ const a=await bootstrapTaskRouting([],'筆記体で英語を書く教材を販売する新規企画','ideation',full,lookup);
  assert.deepEqual(a.taskRouting.portfolioResolution.targets.map(x=>x.contextId),[en.id]);
  assert.ok(!a.taskRouting.conditionResolution);
- const b=await bootstrapTaskRouting([],'陶芸の集客戦略を考えて','ideation',lookup);
+ const b=await bootstrapTaskRouting([],'陶芸の集客戦略を考えて','ideation',full,lookup);
  assert.deepEqual(b.taskRouting.portfolioResolution.targets.map(x=>x.contextId),[fresh.id]);
- assert.equal(calls,2);
- const c=await bootstrapTaskRouting([],'陶芸の企画','ideation',async()=>{throw Error('offline')});
+ assert.equal(calls,2);assert.equal(fullReads,0);
+ const c=await bootstrapTaskRouting([],'陶芸の企画','ideation',full,async()=>{throw Error('offline')});
  assert.equal(c.taskRouting.portfolioResolution.status,'unavailable');
  assert.deepEqual(c.taskRouting.portfolioResolution.targets,[]);
- const d=await bootstrapTaskRouting([],'陶芸の企画','ideation',createResolver(sources({contexts:async()=>{throw Error('offline')}})));
+ const d=await bootstrapTaskRouting([],'陶芸の企画','ideation',full,(q,p)=>resolvePortfolioRecall(q,p,async()=>{throw Error('offline')}));
  assert.equal(d.taskRouting.portfolioResolution.status,'unavailable');
+ const e=await bootstrapTaskRouting([],'陶芸の企画','ideation',full,(q,p)=>resolvePortfolioRecall(q,p,async()=>({items:Array.from({length:250},(_,i)=>({...fresh,id:'map-'+i}))})));
+ assert.equal(e.taskRouting.portfolioResolution.status,'possibly_truncated');
+ assert.equal(e.taskRouting.portfolioResolution.targets.length,3);
+ assert.equal(e.taskRouting.portfolioResolution.truncated,true);
 });
