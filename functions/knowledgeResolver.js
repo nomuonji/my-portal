@@ -113,7 +113,7 @@ function portfolioRecall(contexts,task,phase,coverage){
  if(!portfolioRecallTask(task,phase)||!coverage)return null;
  const q=normalized(task);
  const targets=(contexts||[]).filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
-  !c.domains?.includes("private-agent-context")&&!c.domains?.includes("private")&&c.domains?.includes("portfolio-routing"))
+  Array.isArray(c.domains)&&!c.domains.includes("private-agent-context")&&!c.domains.includes("private")&&c.domains.includes("portfolio-routing"))
  .map(c=>{
   const aliases=[...new Set(c.domains.filter(x=>typeof x==="string"&&x.startsWith("recall:")).map(x=>normalized(x.slice(7))))].filter(x=>x.length>=2);
   const matches=aliases.filter(a=>{
@@ -126,6 +126,18 @@ function portfolioRecall(contexts,task,phase,coverage){
   return {c,matches,score:matches.reduce((n,a)=>n+Math.min(a.length,24),0)};
  }).filter(x=>x.matches.length).sort((a,b)=>b.score-a.score||a.c.id.localeCompare(b.c.id));
  return {status:coverage.status,targets:targets.slice(0,3).map(({c,matches})=>({contextId:c.id,title:c.title,revision:c.revision,matchedAliases:matches,read:{tool:"context_get",args:{id:c.id,includeHistory:false}}})),...(targets.length>3?{truncated:true}:{}),note:"Related cross-project recognition only. Read relevant current Contexts, then their canonical sources. This does not set condition scope, authorize execution, or establish that an asset is available."};
+}
+// Bootstrap uses the existing indexed domain lookup instead of enumerating
+// all Contexts. General knowledge_resolve reuses its already loaded rows.
+async function resolvePortfolioRecall(task,phase,load=input=>require('./contextRegistry').list(input)){
+ if(!portfolioRecallTask(task,phase))return null;
+ try{
+  const result=await load({domain:"portfolio-routing",currentOnly:true});
+  if(!Array.isArray(result?.items))throw Error("invalid portfolio source");
+  return portfolioRecall(result.items,task,phase,{status:result.items.length>=250?"possibly_truncated":"loaded"});
+ }catch{
+  return portfolioRecall([],task,phase,{status:"unavailable"});
+ }
 }
 function createResolver(sources){
  return async function resolve(input={}){
@@ -414,4 +426,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,DECISION_PHASES};
