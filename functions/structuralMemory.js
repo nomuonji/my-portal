@@ -19,7 +19,7 @@ const MARKET_BUSINESS_PREFIX='market-reality:business:';
 function marketRead(ref){
  if(!ref.startsWith(MARKET_BUSINESS_PREFIX))return null;
  const business=ref.slice(MARKET_BUSINESS_PREFIX.length);
- if(!business||business!==business.trim()||business.length>160||/[\u0000-\u001f\u007f]/u.test(business))fail('invalid market observation business selector');
+ if(!business||business!==business.trim()||business.length>120||/[\u0000-\u001f\u007f]/u.test(business))fail('invalid market observation business selector');
  return {tool:'market_reality_list',args:{business,limit:10}};
 }
 const identityRef=ref=>/^context:[a-zA-Z0-9_-]+@\d+$/.test(ref)?ref.replace(/@\d+$/,''):ref;
