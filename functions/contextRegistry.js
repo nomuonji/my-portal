@@ -174,12 +174,12 @@ async function get(input={}) {
  if(!snap.exists)throw new Error('Context not found');
  const projectIds=[...new Set(snap.data().projectIds||[])];
  const historyIncluded=input.includeHistory!==false;
- const [history,projects]=await Promise.all([historyIncluded&&input.includeEvents!==false?listEvents({contextId:id}):{items:[]},Promise.all(projectIds.map(p=>db().collection('projects').doc(p).get()))]);
+ const history=historyIncluded&&input.includeEvents!==false?await listEvents({contextId:id}):{items:[]};
  const serialized=serialize(snap);
  const context=input.includeScopeProjection===true?(await entityScopes.projectManyRows([serialized],'contexts',db()))[0]:serialized;
  const conditionSet=projectConditions(context);
  return {context:{...(historyIncluded?context:currentView(context)),...(conditionSet?{conditionSet}:{})},...(snap.data().improvement?.mode==='active'?{canonicalPosition:require('./improvementStore').position(snap.data().improvement),legacyTextHistorical:true}:{}),history:history.items,historyIncluded:historyIncluded&&input.includeEvents!==false,
-  linkedProjects:projects.filter(d=>d.exists).map(d=>({id:d.id,name:d.data().name||d.id}))};
+  linkedProjects:projectIds.map(id=>({id,name:id,historical:true}))};
 }
 async function save(input={},options={}) {
  if(input.confirm!==true)throw new Error('confirm=true required');
