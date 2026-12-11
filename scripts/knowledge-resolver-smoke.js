@@ -727,3 +727,75 @@ test('structural recall: shared evidence store and generic channel cannot invent
  assert.ok(!q.entities.some(n=>n.id==='brand:unrelated'));
  assert.ok(q.entities.every(n=>n.observedOn==='2026-12-11'&&n.sourceShard===shard.id));
 });
+
+const scopes=require('../functions/executionScopes');
+function scopeFixture(){
+ const {manifest,shard}=structuralFixture();
+ const x=JSON.parse(shard.currentState),p=JSON.parse(manifest.currentState);
+ x.nodes.push({id:'repo:owner/target',type:'repository',label:'owner/target',aliases:[],refs:['project:old-id']});
+ x.edges.push({from:'brand:fictional',rel:'references_repository',to:'repo:owner/target',state:'documented',ref:'project:old-id'});
+ x.legacyScopes.push({legacyProjectId:'single',entityIds:['asset:fictional'],ref:'project:single',legacyTitle:'Single',legacyStatus:'active'});
+ p.nodeCount=x.nodes.length;p.edgeCount=x.edges.length;p.legacyScopeCount=x.legacyScopes.length;p.legacyDirectoryCount=x.legacyScopes.length;
+ const rows=[{...manifest,currentState:JSON.stringify(p)},{...shard,currentState:JSON.stringify(x)}];
+ return {rows,g:structural.collectGraph(rows)};
+}
+test('execution scope migration distinguishes single, documented repository and ambiguous legacy attribution',()=>{
+ const {g}=scopeFixture();
+ const a=scopes.projectBinding({projectId:'single'},g);
+ assert.deepEqual(a.scopeRefs,['asset:fictional']);assert.equal(a.scopeBinding.status,'legacy_single');
+ const b=scopes.projectBinding({projectId:'old-id',title:'架空語学ブランド'},g);
+ assert.deepEqual(b.scopeRefs,[]);assert.equal(b.scopeBinding.status,'legacy_ambiguous');assert.equal(b.scopeBinding.candidates.length,2);
+ const c=scopes.projectBinding({projectId:'old-id',sourceId:'owner/target#12'},g);
+ assert.deepEqual(c.scopeRefs,['brand:fictional','repo:owner/target']);assert.equal(c.scopeBinding.status,'legacy_repository');
+ assert.equal(scopes.projectBinding({projectId:'unknown'},g).scopeBinding.status,'unmapped');
+ assert.equal(scopes.projectBinding({projectId:'old-id'},{status:'unavailable'}).scopeBinding.status,'unavailable');
+ assert.throws(()=>scopes.explicit(['asset:absent'],g),/unknown/);
+ assert.throws(()=>scopes.explicit(['asset:fictional','asset:fictional'],g),/unique/);
+ assert.throws(()=>scopes.explicit(['asset:fictional'],null),/unavailable/);
+});
+test('typed scopes do not widen old queues, and scope-only Managers cannot delegate outside their pinned scope',()=>{
+ const {g}=scopeFixture(),explicit=scopes.explicit(['asset:fictional'],g);
+ const old={id:'old-manager',projectId:'old-id',...scopes.projectBinding({projectId:'old-id'},g)};
+ assert.equal(scopes.queueMatches(old,{projectId:'single',...explicit}),false);
+ assert.equal(scopes.queueMatches(old,{projectId:'old-id'}),true);
+ const job={id:'new-manager',projectId:null,...explicit};
+ assert.equal(scopes.queueMatches(job,{projectId:'single',...scopes.projectBinding({projectId:'single'},g)}),false);
+ assert.equal(scopes.queueMatches(job,{...explicit}),true);
+ assert.equal(scopes.queueMatches(job,{...scopes.explicit(['asset:fictional','brand:fictional'],g)}),false);
+ assert.deepEqual(scopes.generationScope(job,{},job),{scopeRefs:['asset:fictional']});
+ assert.throws(()=>scopes.generationScope(job,{scopeRefs:['brand:fictional']},job),/within/);
+ assert.throws(()=>scopes.generationScope(job,{scopeRefs:[]},job),/within/);
+ assert.throws(()=>scopes.generationScope(job,{projectId:'single'},job),/legacy/);
+ assert.throws(()=>scopes.generationScope(job,{}, {...job,scopeRefs:['brand:fictional']}),/changed/);
+});
+test('bounded scope backfill is idempotent, preserves owner/status/revision, skips active and detects concurrent changes',async()=>{
+ const {rows}=scopeFixture();
+ const records=new Map(rows.map(r=>['contexts/'+r.id,{...r}]));
+ const base='memos/agent-control/workItems/';
+ const original={projectId:'single',status:'blocked',revision:8,claimedBy:null,workerMethodId:'method-1',executionReceipt:{deliveryStatus:'committed'}};
+ records.set(base+'one',{...original});records.set(base+'busy',{...original,status:'running',claimedBy:'worker'});
+ records.set(base+'ambiguous',{...original,projectId:'old-id'});records.set(base+'unknown',{...original,projectId:'other'});
+ const snap=(key)=>({id:key.split('/').pop(),exists:records.has(key),data:()=>records.get(key)});
+ const db={collection:path=>({doc:id=>({key:path+'/'+id,get:async()=>snap(path+'/'+id)}),limit:()=>({get:async()=>({docs:[...records.keys()].filter(key=>key.startsWith(path+'/')).map(snap)})})}),runTransaction:async fn=>fn({get:async ref=>snap(ref.key),update:(ref,patch)=>records.set(ref.key,{...records.get(ref.key),...patch})})};
+ const p=await scopes.migrate({kinds:['workItems']},db);assert.equal(p.written,0);assert.equal(p.kinds.workItems.pending,4);
+ const m=await scopes.migrate({kinds:['workItems'],apply:true,confirm:true,limit:10},db);
+ assert.equal(m.written,2);assert.equal(m.kinds.workItems.activeSkipped,1);assert.equal(m.kinds.workItems.unmapped,1);
+ const result=records.get(base+'one');for(const k of Object.keys(original))assert.deepEqual(result[k],original[k]);
+ assert.equal(records.get(base+'busy').scopeRefs,undefined);assert.deepEqual(records.get(base+'ambiguous').scopeRefs,[]);
+ assert.equal((await scopes.migrate({kinds:['workItems'],apply:true,confirm:true},db)).written,0);
+ await assert.rejects(()=>scopes.migrate({kinds:['workItems'],apply:true},db),/confirm/);
+});
+
+test('scope conflicts and empty explicit scopes cannot silently widen a Manager queue',async()=>{
+ const {g}=scopeFixture();
+ assert.throws(()=>scopes.explicit([],g),/nonempty/);
+ const job={id:'m',projectId:null,...scopes.explicit(['asset:fictional'],g)};
+ assert.throws(()=>scopes.generationScope(job,{}, {id:'old-run',projectId:null,scopeBinding:{status:'unscoped'},scopeRefs:[]}),/changed/);
+ assert.equal(scopes.queueMatches({...job,scopeRefs:[]},{...job}),false);
+ const row={...scopes.explicit(['asset:fictional'],g,'old-id'),projectId:'single'};
+ const actual=(await scopes.projectRows([row],{}))[0];
+ assert.equal(actual.scopeBinding.status,'legacy_conflict');
+ assert.deepEqual(actual.scopeRefs,[]);
+ assert.equal(scopes.queueMatches({...actual,projectId:null},{projectId:'single'}),false);
+ assert.throws(()=>scopes.generationScope(row,{},row),/conflict/);
+});

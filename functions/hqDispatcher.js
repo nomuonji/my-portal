@@ -44,7 +44,7 @@ function dueForJob(job, owner, atMs) {
     reason: 'due',
     id: job.id,
     organizationId: job.organizationId,
-    projectId: job.projectId || null,
+    projectId: job.projectId || null, scopeRefs: job.scopeRefs || [],
     managerMethodId: job.methodId || null,
     priority: job.priority || 'medium',
     localDay: local.day,
@@ -72,7 +72,7 @@ function buildDispatchPlan(jobs, organizations, atMs = Date.now(), limit = 10, m
       return {
         jobId: job.id, due: true, reason: 'stale_manager_run_recovery',
         id: job.id, organizationId: job.organizationId,
-        projectId: job.projectId || null, managerMethodId: job.methodId || null,
+        projectId: job.projectId || null, scopeRefs: job.scopeRefs || [], managerMethodId: job.methodId || null,
         priority: job.priority || 'medium', localDay,
         localHour: job.metadata.hqDispatch.localHour, staleManagerRunId: oldest.id,
         invocationId: 'agent-hq-dispatch:' + job.id + ':' + localDay + ':recovery:' + oldest.id,
@@ -110,7 +110,7 @@ function selectWorkerDispatch(items, jobs, organizations, limit = 3) {
     .map(item => ({
       id: item.id,
       managerJobId: item.sourceId,
-      projectId: item.projectId || null,
+      projectId: item.projectId || null, scopeRefs: item.scopeRefs || [],
       status: item.status,
       workerMethodId: item.workerMethodId || item.metadata?.workerMethodId || null,
     }));

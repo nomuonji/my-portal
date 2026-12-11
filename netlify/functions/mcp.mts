@@ -1,3 +1,5 @@
+import * as executionScopesImport from "../../functions/executionScopes.js";
+const executionScopes:any=(executionScopesImport as any).default??executionScopesImport;
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
@@ -930,6 +932,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     case "organization_get": return structured(await contextStore.organizationGet(args));
     case "organization_create": return structured(await contextStore.organizationCreate(args));
     case "organization_update": return structured(await contextStore.organizationUpdate(args));
+    case "execution_scope_migrate": return structured(await executionScopes.migrate(args));
     case "organization_graduate": return structured(await contextStore.organizationGraduate(args));
     case "control_plane_overview": return structured(await contextStore.controlPlaneOverview(args));
     case "agent_hq_operating_model": return structured(await contextStore.agentHqOperatingModel(args));
