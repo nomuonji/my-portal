@@ -146,6 +146,8 @@ async function manyForSave(current,input,kind,db=database(),tx=null){
 }
 function containsScope(row,ref){return Array.isArray(row.scopeRefs)&&row.scopeRefs.includes(ref);}
 function queueMatches(job,item){
+ const assigned=require('./managerQueue').matches(job,item);
+ if(assigned!==null)return assigned;
  if(job.scopeBinding?.status==='legacy_conflict'||(job.scopeBinding?.status==='explicit'&&job.scopeBinding.legacyProjectId!==(job.projectId||null)))return false;
  if(job.projectId)return item.projectId===job.projectId;
  if(job.scopeBinding?.status!=='explicit')return true;
