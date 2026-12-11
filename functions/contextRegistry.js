@@ -103,7 +103,10 @@ async function list(input={}) {
  if(projectId)query=query.where('projectIds','array-contains',projectId);
  else if(domain)query=query.where('domains','array-contains',domain);
  const docs=await query.limit(250).get();
- const rows=await entityScopes.projectManyRows(docs.docs.map(serialize),'contexts',database);
+ const serialized=docs.docs.map(serialize);
+ // Normal list stays an indexed lightweight read. Resolve missing bindings
+ // only for explicit entity filtering/projection; persisted bindings need no graph read.
+ const rows=input.scopeRef||input.includeScopeProjection===true?await entityScopes.projectManyRows(serialized,'contexts',database):serialized;
  const items=rows.filter(x=>(!input.scopeRef||entityScopes.containsScope(x,input.scopeRef))&&(!projectId||x.projectIds.includes(projectId)) &&
  (!domain||x.domains.includes(domain)) && (input.includeArchived===true||x.status!=='archived'))
  .sort((a,b)=>a.title.localeCompare(b.title));
