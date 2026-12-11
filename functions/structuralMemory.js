@@ -13,6 +13,16 @@ const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
 const array=(x,max)=>Array.isArray(x)&&x.length<=max;
 const unique=x=>new Set(x).size===x.length;
 const rowType=r=>r.id===MANIFEST?'manifest':SHARD.test(r.id||'')?'shard':null;
+// Market observations remain in the private Market Reality store. The graph
+// carries only exact source selectors, never copied revenue or conversion data.
+const MARKET_BUSINESS_PREFIX='market-reality:business:';
+function marketRead(ref){
+ if(!ref.startsWith(MARKET_BUSINESS_PREFIX))return null;
+ const business=ref.slice(MARKET_BUSINESS_PREFIX.length);
+ if(!business||business!==business.trim()||business.length>160||/[\u0000-\u001f\u007f]/u.test(business))fail('invalid market observation business selector');
+ return {tool:'market_reality_list',args:{business,limit:10}};
+}
+const identityRef=ref=>/^context:[a-zA-Z0-9_-]+@\d+$/.test(ref)?ref.replace(/@\d+$/,''):ref;
 function tagged(r){return Array.isArray(r?.domains)&&r.domains.includes(DOMAIN);}
 function parseRecord(row){
  const t=rowType(row);if(!t||!tagged(row))fail('invalid record identity');
@@ -32,6 +42,7 @@ function parseRecord(row){
   if(!n||!idOk(n.id)||!TYPES.has(n.type)||!str(n.label,220)||!array(n.aliases,30)||!n.aliases.every(a=>str(a,160))||!array(n.refs,30)||!n.refs.length||!n.refs.every(a=>str(a,500)))fail('invalid node');
   if(!n.id.startsWith(n.type==='repository'?'repo:':n.type==='reference'?'context:':n.type+':'))fail('node type/id mismatch '+n.id);
   if(n.lifecycle!==undefined&&!['active','retired'].includes(n.lifecycle))fail('invalid entity lifecycle '+n.id);
+  for(const ref of n.refs)if(ref.startsWith('market-reality:')){if(!marketRead(ref))fail('unsupported market observation selector');}
  }
  for(const e of x.edges){
   if(!e||!idOk(e.from)||!idOk(e.to)||!RELS.has(e.rel)||!str(e.ref,500)||!['documented','hypothesis'].includes(e.state)||(e.note!==undefined&&!str(e.note,1000)))fail('invalid relation');
@@ -68,11 +79,20 @@ function collectGraph(rows){
 // historical aliases that cannot be enumerated by a local reverse scan.
 function validateIdentityContinuity(previous,next){
  if(previous?.status!=='loaded')return;
- const ids=new Set(next.nodes.map(n=>n.id));
- const missing=previous.nodes.filter(n=>!ids.has(n.id)).map(n=>n.id);
+ const byId=new Map(next.nodes.map(n=>[n.id,n]));
+ const missing=previous.nodes.filter(n=>!byId.has(n.id)).map(n=>n.id);
  if(missing.length)fail('stable entity IDs cannot be removed; retire with provenance: '+missing.slice(0,8).join(', '));
- const aliases=new Set(next.legacyScopes.map(x=>x.legacyProjectId));
- if(previous.legacyScopes.some(x=>!aliases.has(x.legacyProjectId)))fail('historical legacy aliases cannot be removed');
+ for(const n of previous.nodes){
+  const replacement=byId.get(n.id);
+  const anchors=new Set(n.refs.map(identityRef));
+  if(n.type!==replacement.type||!replacement.refs.map(identityRef).some(ref=>anchors.has(ref)))fail('stable entity identity lost its provenance: '+n.id);
+ }
+ const aliases=new Map(next.legacyScopes.map(x=>[x.legacyProjectId,x]));
+ for(const old of previous.legacyScopes){
+  const replacement=aliases.get(old.legacyProjectId);
+  if(!replacement)fail('historical legacy aliases cannot be removed');
+  if(JSON.stringify([...old.entityIds].sort())!==JSON.stringify([...replacement.entityIds].sort()))fail('historical legacy alias cannot be rebound: '+old.legacyProjectId);
+ }
 }
 function safeGraph(rows){
  try{return collectGraph(Array.isArray(rows)?rows:[])}catch(e){return {status:'invalid',reason:String(e.message||e).slice(0,300)}}
@@ -92,7 +112,7 @@ function recall(rows,task){
  if(!q)return {...out,legacyScopes:g.legacyScopes};
  const byId=new Map(g.nodes.map(n=>[n.id,n]));
  const seeds=g.nodes.filter(n=>n.lifecycle!=='retired').map(n=>{
-  const matched=[...new Set([n.label,...n.aliases].map(norm))].filter(a=>matches(q,a));
+  const matched=[...new Set([n.id,n.label,...n.aliases].map(norm))].filter(a=>matches(q,a));
   return {id:n.id,matched,score:matched.reduce((s,a)=>s+Math.min(40,a.length),0)};
  }).filter(s=>s.matched.length).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).slice(0,5);
  const seen=new Set(seeds.map(s=>s.id)),used=new Map(),paths=[];
@@ -131,7 +151,24 @@ function recall(rows,task){
  const entities=[...seen].map(id=>byId.get(id)),relations=[...used.values()];
  const sourceRefs=[...new Set([...entities.flatMap(n=>n.refs),...relations.map(e=>e.ref)])];
  const reads=sourceRefs.filter(s=>/^context:[a-zA-Z0-9_-]+(?:@\d+)?$/.test(s)).map(s=>s.slice(8).split('@')[0]);
- return {...out,seeds,entities,relations,paths,sourceReads:[...new Set(reads)].slice(0,12).map(id=>({tool:'context_get',args:{id,includeHistory:false}})),bounded:{seedLimit:5,entityLimit:24,relationLimit:32,maxHops:2}};
+ // Return read pointers only for recognized entities. A hypothetical path
+ // permits evidence gathering, not attribution of the report to another brand.
+ const marketEvidenceReads=[];
+ const seedIds=new Set(seeds.map(s=>s.id));
+ const pathById=new Map(paths.map(p=>[p.id,p]));
+ const evidenceKeys=new Set();
+ for(const entity of entities){
+  const pathState=seedIds.has(entity.id)?'seed':pathById.get(entity.id)?.state;
+  for(const ref of entity.refs){
+   const read=marketRead(ref);
+   if(!read||!pathState)continue;
+   const key=JSON.stringify([entity.id,read.args.business]);
+   if(evidenceKeys.has(key))continue;
+   evidenceKeys.add(key);
+   marketEvidenceReads.push({...read,entityId:entity.id,pathState,attribution:'Report business grouping only; not proof of cross-entity conversion or revenue attribution.'});
+  }
+ }
+ return {...out,seeds,entities,relations,paths,sourceReads:[...new Set(reads)].slice(0,12).map(id=>({tool:'context_get',args:{id,includeHistory:false}})),marketEvidenceReads:marketEvidenceReads.slice(0,8),bounded:{seedLimit:5,entityLimit:24,relationLimit:32,maxHops:2,marketEvidenceLimit:8}};
 }
 async function resolve(task,load=input=>require('./contextRegistry').list(input)){
  try{
