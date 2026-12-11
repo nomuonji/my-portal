@@ -78,11 +78,8 @@ import GlobalOverview from './components/GlobalOverview';
 import ThinkingWorkspace from './components/ThinkingWorkspace';
 import Hobby from './components/Hobby';
 import FeatureRequests from './components/FeatureRequests';
-import Project from './components/Project';
-import ProjectDetails from './components/ProjectDetails';
 import ReadingListURLs from './components/ReadingListURLs';
 import ReadingListYouTube from './components/ReadingListYouTube';
-import ProjectForm from './components/ProjectForm';
 import FlashcardList from './components/FlashcardList';
 import Flashcard from './components/Flashcard';
 import FlashcardForm from './components/FlashcardForm';
@@ -419,7 +416,7 @@ function App() {
         { to: '/outputs', label: 'アウトプットDB', hint: '成果物 / バージョン / 採点・フィードバック', icon: <MetaIcon /> },
         { to: '/public-cms', label: 'Public CMS', hint: '思考 → 公開 / 複数サイト', icon: <PublicIcon /> },
         { to: '/characters', label: 'キャラクターDB', hint: 'キャラクター設定 / 画像ライブラリ', icon: <CharacterIcon /> },
-        { to: '/project', label: 'プロジェクトボード', hint: 'Project一覧', icon: <Folder /> },
+        { to: '/?view=structure', label: '構造記憶', hint: '事業・実体・関係・出典', icon: <Folder /> },
       ],
     },
   ];
@@ -667,10 +664,7 @@ function App() {
                 <Route path="/cleanup" element={<CleanupCenter />} />
                 <Route path="/thinking" element={<ThinkingWorkspace />} />
                 <Route path="/feature-requests" element={<FeatureRequests />} />
-                <Route path="/project" element={<Project />} />
-                <Route path="/project/new" element={<ProjectForm />} />
-                <Route path="/project/edit/:projectId" element={<ProjectForm />} />
-                <Route path="/project/details/:projectId" element={<ProjectDetails />} />
+                <Route path="/project/*" element={<Navigate to="/?view=structure" replace />} />
                 <Route path="/reading-list-urls" element={<ReadingListURLs />} />
                 <Route path="/reading-list-youtube" element={<ReadingListYouTube />} />
                 <Route path="/flashcards/new" element={<FlashcardForm />} />
