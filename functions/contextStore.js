@@ -1288,12 +1288,12 @@ async function spaceGetContext(input) {
   opportunities.forEach((item) => { if (item.createdInRunId) runIds.add(item.createdInRunId); });
   const methods = sortRecent(methodSnapshot.docs.map(documentToObject));
 
-  const [sourcesAll, runsAll, agentRunsAll, artifactsAll, projectsAll] = await Promise.all([
+  const [sourcesAll, runsAll, agentRunsAll, artifactsAll, structuralGraph] = await Promise.all([
     getRecentCollection(THINKING_COLLECTIONS.sources, 300),
     getRecentCollection(THINKING_COLLECTIONS.runs, 220),
     getRecentCollection('agent_idea_runs', 220).catch(() => []),
     input.includeArtifacts === false ? Promise.resolve([]) : getRecentCollection(THINKING_COLLECTIONS.artifacts, 220),
-    getRecentCollection('projects', 150).catch(() => []),
+    executionScopes.loadAvailable(db()),
   ]);
 
   const sources = sourcesAll
@@ -1311,10 +1311,7 @@ async function spaceGetContext(input) {
     .filter((item) => item.spaceId === space.id || ideaIds.has(item.ideaId) || runIds.has(item.createdInRunId))
     .slice(0, recentLimit);
 
-  const projects = sortRecent(projectsAll.filter((project) =>
-    project.spaceId === space.id ||
-    (Array.isArray(project.spaceIds) && project.spaceIds.includes(space.id))
-  )).slice(0, 50);
+  const structuralScopeRefs=structuralGraph.status==='loaded'?[...new Set(structuralGraph.edges.filter(e=>e.rel==='references_space'&&e.state==='documented'&&e.to==='space:'+space.id).map(e=>e.from))]:[];
   const themeLocalConstraints = profileContext.items.filter((fact) => String(fact.scope || '') === `space:${space.id}`);
   const relevantProfileFacts = profileContext.items.filter((fact) => String(fact.scope || '') !== `space:${space.id}`);
   const activeIdeas = ideas.filter((item) => item.status === 'active' && !['wild_gig', 'opportunity_source'].includes(item.type));
@@ -1372,7 +1369,9 @@ async function spaceGetContext(input) {
     recentSources: sources,
     recentRuns: runs,
     artifacts,
-    projects,
+    projects:[],
+    structuralScopeRefs,
+    structuralScopeStatus:structuralGraph.status,
     nextActions: space.nextActions || [],
     resumeBrief: [
       space.title,
@@ -2483,7 +2482,7 @@ function managerJobPayload(input) {
 }
 
 async function managerJobCreate(input, actor = {}) {
-  if(input.metadata?.queueRouting)throw Error('Use revision-checked existing Manager queue cutover');
+  if(input.metadata?.queueRouting){const c=managerQueue.contract(input);if(c.legacyAlias!==null||input.projectId)throw Error('New Manager queue must be native; existing legacy partition requires verified cutover');}
   // Compatibility for older connected MCP manifests which do not yet expose
   // organization_create / organizationId. Explicitly opt-in to one-time
   // registration through existing manager_job_create metadata only.
@@ -4285,13 +4284,12 @@ async function controlPlaneOverview(input = {}) {
   await bootstrapSpaceThemeOwnerMigration();
   await ensureLinearSetupTask();
   const database = db();
-  const [workSnapshot, managerJobSnapshot, managerRunSnapshot, spaceSnapshot, runSnapshot, projectSnapshot, memoSnapshot] = await Promise.all([
+  const [workSnapshot, managerJobSnapshot, managerRunSnapshot, spaceSnapshot, runSnapshot, memoSnapshot] = await Promise.all([
     database.collection(COLLECTIONS.workItems).limit(Math.max(limit, 100)).get(),
     database.collection(COLLECTIONS.managerJobs).limit(100).get(),
     database.collection(COLLECTIONS.managerRuns).limit(100).get(),
     database.collection(COLLECTIONS.spaces).limit(100).get(),
     database.collection(THINKING_COLLECTIONS.runs).limit(100).get(),
-    database.collection('projects').limit(100).get(),
     database.collection('memos').limit(150).get(),
   ]);
 
@@ -4306,10 +4304,7 @@ async function controlPlaneOverview(input = {}) {
   const managerRuns = allManagerRuns.filter((item) => ['ready', 'running'].includes(item.status));
   const spaces = sortRecent(spaceSnapshot.docs.map(documentToObject).map(normalizeSpaceObject)).filter((item) => item.status === 'active');
   const runs = sortRecent(runSnapshot.docs.map(documentToObject)).filter((item) => item.status === 'active');
-  const projects = sortRecent(projectSnapshot.docs.map(documentToObject)).filter((item) => {
-    const status = String(item.status || '').toLowerCase();
-    return !['done', 'completed', 'archived', 'cancelled'].includes(status);
-  });
+
   const actionMemos = sortRecent(memoSnapshot.docs.map(documentToObject))
     .filter((item) => ['next_action', 'inbox', 'project'].includes(item.status))
     .slice(0, 50);
@@ -4409,7 +4404,7 @@ async function controlPlaneOverview(input = {}) {
       archived: workItems.filter((item) => ['archived', 'done', 'cancelled'].includes(item.status)).length,
       humanTasks: humanTasks.length,
       activeSpaces: spaces.length,
-      activeProjects: projects.length,
+      activeProjects: 0,
       activeManagerJobs: managerJobs.length,
       readyManagerRuns: managerRuns.filter((item) => item.status === 'ready').length,
       runningManagerRuns: managerRuns.filter((item) => item.status === 'running').length,
@@ -4445,7 +4440,8 @@ async function controlPlaneOverview(input = {}) {
     managerRuns: managerRuns.slice(0, 50),
     activeRuns: runs.slice(0, 30),
     activeSpaces: spaces.slice(0, 50),
-    activeProjects: projects.slice(0, 50),
+    activeProjects: [],
+    structuralMemory:{read:{tool:'world_map_get',args:{detail:'structure'}},note:'Legacy Project originals are historical; execution does not require their directory.'},
     unqueuedNextActions: unqueuedNextActions.slice(0, 100),
     actionMemos,
     linear: {

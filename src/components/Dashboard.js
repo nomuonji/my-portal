@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { marked } from 'marked';
+import {fetchPortalWorld} from './WorldHome';
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -200,7 +200,8 @@ function OfficeRole({ kind, title, subtitle, count }) {
 function Dashboard() {
   const [workItems, setWorkItems] = useState([]);
   const [spaces, setSpaces] = useState([]);
-  const [projects, setProjects] = useState([]);
+  const [entities,setEntities]=useState([]);
+  const [managers,setManagers]=useState([]);
   const [linearOverview, setLinearOverview] = useState({
     configured: null,
     issues: [],
@@ -223,7 +224,7 @@ function Dashboard() {
     priority: 'medium',
     executionMode: 'agent',
     spaceId: '',
-    projectId: '',
+    scopeRef:'',managerId:'',
   });
   const theme = useTheme();
   const navigate = useNavigate();
@@ -234,10 +235,9 @@ function Dashboard() {
       onSnapshot(collection(db, 'memos', 'agent-control', 'workItems'), (snapshot) => {
         setWorkItems(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
       }),
-      onSnapshot(collection(db, 'projects'), (snapshot) => {
-        setProjects(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-      }),
+
     ];
+    fetchPortalWorld('?resource=world_map&detail=structure').then(v=>setEntities(v.entities||[])).catch(e=>console.error('Structural memory:',e));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, []);
 
@@ -255,6 +255,7 @@ function Dashboard() {
         ...(quiet ? { cache: 'no-store' } : {}),
       });
       const payload = await response.json();
+      if(response.ok) setManagers((payload.activeManagerJobs||[]).filter(m=>m.status==='active'));
       if (!response.ok) throw new Error(payload.error || 'Control Planeの取得に失敗しました。');
       setSpaces(payload.activeSpaces || []);
       setLinearOverview({
@@ -405,17 +406,8 @@ function Dashboard() {
     [spaces],
   );
 
-  const activeProjects = useMemo(
-    () => projects
-      .filter((item) => !['done', 'completed', 'archived', 'cancelled'].includes(String(item.status || '').toLowerCase()))
-      .sort((a, b) => toMillis(b.updatedAt || b.createdAt) - toMillis(a.updatedAt || a.createdAt)),
-    [projects],
-  );
-
-  const projectById = useMemo(
-    () => new Map(projects.map((project) => [project.id, project])),
-    [projects],
-  );
+  const activeEntities=useMemo(()=>entities.filter(e=>e.lifecycle!=='retired'),[entities]);
+  const entityById=useMemo(()=>new Map(entities.map(e=>[e.id,e])),[entities]);
 
   const spaceById = useMemo(
     () => new Map(spaces.map((space) => [space.id, space])),
@@ -440,34 +432,11 @@ function Dashboard() {
 
     try {
       setCreateError('');
-      await addDoc(collection(db, 'memos', 'agent-control', 'workItems'), {
-        title,
-        objective: clean(source.objective),
-        instructions: '',
-        status: 'ready',
-        priority: source.priority || 'medium',
-        executionMode: source.executionMode || 'agent',
-        humanReason: clean(source.humanReason),
-        spaceId: source.spaceId || null,
-        projectId: source.projectId || null,
-        sourceType: source.sourceType || 'manual',
-        sourceId: source.sourceId || null,
-        dependencies: [],
-        tags: [],
-        claimedBy: null,
-        claimedModel: null,
-        runId: null,
-        leaseExpiresAt: null,
-        lastHeartbeatAt: null,
-        blockedReason: '',
-        resultSummary: '',
-        nextActions: [],
-        metadata: {},
-        revision: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setDraft({ title: '', objective: '', priority: 'medium', executionMode: 'agent', spaceId: '', projectId: '' });
+      const manager = source.managerId ? managers.find(m => m.id === source.managerId) : null;
+      if (source.managerId && !manager) throw new Error('担当Managerが見つかりません');
+      const legacyProjectId = manager?.metadata?.queueRouting?.mode !== 'assigned' ? manager?.projectId : null;
+      await fetchPortalWorld('',{method:'POST',body:JSON.stringify({action:'work_item_create',...(legacyProjectId ? {projectId:legacyProjectId} : {}),title,objective:clean(source.objective),priority:source.priority||'medium',status:'ready',executionMode:source.executionMode||'agent',humanReason:clean(source.humanReason),spaceId:source.spaceId||null,sourceType:source.sourceType||'manual',sourceId:source.sourceId||null,...(source.scopeRef?{scopeRefs:[source.scopeRef]}:{}),metadata:{queueManagerIds:source.managerId?[source.managerId]:[]}})});
+      setDraft({title:'',objective:'',priority:'medium',executionMode:'agent',spaceId:'',scopeRef:'',managerId:''});
       setCreateOpen(false);
     } catch (error) {
       console.error('Failed to create work item:', error);
@@ -641,9 +610,9 @@ function Dashboard() {
             <Button
               variant="outlined"
               startIcon={<FolderOutlinedIcon />}
-              onClick={() => navigate('/project')}
+              onClick={() => navigate('/?view=structure')}
             >
-              Projects
+              構造記憶
             </Button>
             <Button
               variant="contained"
@@ -713,7 +682,7 @@ function Dashboard() {
       </Box>
 
       <OrganizationsPanel onCreated={() => setOrganizationRevision((value) => value + 1)} />
-      <ManagerJobsPanel key={organizationRevision} projects={projects} />
+      <ManagerJobsPanel key={organizationRevision} entities={entities} />
       <RoutineJobsPanel />
 
       <Paper
@@ -1004,18 +973,7 @@ function Dashboard() {
                   </Typography>
                 )}
 
-                {item.projectId && (
-                  <Chip
-                    size="small"
-                    label={'Project · ' + (projectById.get(item.projectId)?.name || item.projectId)}
-                    variant="outlined"
-                    clickable={projectById.has(item.projectId)}
-                    onClick={projectById.has(item.projectId)
-                      ? () => navigate('/project/details/' + item.projectId)
-                      : undefined}
-                    sx={{ height: 20, fontSize: '0.58rem', mt: 0.7 }}
-                  />
-                )}
+                {(item.scopeRefs||[]).map(id=><Chip key={id} size="small" label={entityById.get(id)?.label||id} variant="outlined"/> )}
 
                 <Box sx={{ display: 'flex', gap: 0.6, mt: 1, flexWrap: 'wrap' }}>
                   <Button size="small" variant="contained" onClick={() => completeHumanTask(item)}>
@@ -1236,18 +1194,7 @@ function Dashboard() {
                                 sx={{ height: 20, fontSize: '0.58rem', maxWidth: '100%' }}
                               />
                             )}
-                            {item.projectId && (
-                              <Chip
-                                size="small"
-                                label={'Project · ' + (projectById.get(item.projectId)?.name || item.projectId)}
-                                variant="outlined"
-                                clickable={projectById.has(item.projectId)}
-                                onClick={projectById.has(item.projectId)
-                                  ? () => navigate('/project/details/' + item.projectId)
-                                  : undefined}
-                                sx={{ height: 20, fontSize: '0.58rem', maxWidth: '100%' }}
-                              />
-                            )}
+                            {(item.scopeRefs||[]).map(id=><Chip key={id} size="small" label={entityById.get(id)?.label||id} variant="outlined"/> )}
                             {item.metadata?.linear && (
                               <Chip
                                 size="small"
@@ -1422,65 +1369,12 @@ function Dashboard() {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7, mb: 1 }}>
             <FolderOutlinedIcon color="primary" />
             <Typography variant="subtitle1" sx={{ fontWeight: 900 }}>
-              Projects · 作業部屋
+              構造記憶
             </Typography>
-            <Chip size="small" label={activeProjects.length} sx={{ ml: 'auto', height: 21 }} />
+            <Chip size="small" label={activeEntities.length} sx={{ ml: 'auto', height: 21 }} />
           </Box>
           <Stack spacing={0.8}>
-            {activeProjects.slice(0, 8).map((project) => (
-              <Box
-                key={project.id}
-                sx={{ p: 1, borderRadius: 2, border: '1px solid ' + border, cursor: 'pointer' }}
-                onClick={() => navigate('/project/details/' + project.id)}
-              >
-                <Typography variant="body2" sx={{ fontWeight: 900 }}>
-                  {project.name || 'Untitled Project'}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                    mt: 0.35,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  {project.description || '説明なし'}
-                </Typography>
-                <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', mt: 0.7 }}>
-                  {project.status && (
-                    <Chip
-                      size="small"
-                      label={project.status}
-                      sx={{ height: 20, fontSize: '0.58rem' }}
-                    />
-                  )}
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={(project.repositories || []).length + ' repos'}
-                    sx={{ height: 20, fontSize: '0.58rem' }}
-                  />
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={(project.mcpTools || []).length + ' MCP'}
-                    sx={{ height: 20, fontSize: '0.58rem' }}
-                  />
-                  <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-                    {formatDate(project.updatedAt || project.createdAt)}
-                  </Typography>
-                </Box>
-              </Box>
-            ))}
-            {activeProjects.length === 0 && (
-              <Typography variant="body2" color="text.secondary">
-                Active Projectはありません。
-              </Typography>
-            )}
+            <Typography variant="body2" color="text.secondary">事業・資産・実体の関係と出典を参照します。</Typography><Button size="small" onClick={()=>navigate('/?view=structure')}>構造記憶を開く</Button>
           </Stack>
         </Paper>
       </Box>
@@ -1663,22 +1557,10 @@ function Dashboard() {
               </Select>
             </FormControl>
             <FormControl>
-              <InputLabel>Project</InputLabel>
-              <Select
-                label="Project"
-                value={draft.projectId}
-                onChange={(event) => setDraft((current) => ({
-                  ...current,
-                  projectId: event.target.value,
-                }))}
-              >
-                <MenuItem value="">紐付けなし</MenuItem>
-                {activeProjects.map((project) => (
-                  <MenuItem key={project.id} value={project.id}>
-                    {project.name || project.id}
-                  </MenuItem>
-                ))}
-              </Select>
+              <InputLabel>関連実体</InputLabel><Select label="関連実体" value={draft.scopeRef} onChange={e=>setDraft(d=>({...d,scopeRef:e.target.value}))}><MenuItem value="">なし</MenuItem>{activeEntities.map(e=><MenuItem key={e.id} value={e.id}>{e.label} ({e.id})</MenuItem>)}</Select>
+            </FormControl>
+            <FormControl>
+              <InputLabel>担当Manager</InputLabel><Select label="担当Manager" value={draft.managerId} onChange={e=>setDraft(d=>({...d,managerId:e.target.value}))}><MenuItem value="">明示担当なし</MenuItem>{managers.map(m=><MenuItem key={m.id} value={m.id}>{m.title||m.id}</MenuItem>)}</Select>
             </FormControl>
           </Stack>
         </DialogContent>

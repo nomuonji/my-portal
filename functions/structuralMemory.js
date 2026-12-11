@@ -140,6 +140,12 @@ async function resolve(task,load=input=>require('./contextRegistry').list(input)
   return recall(r.items,task);
  }catch(e){return {status:'unavailable',reason:String(e.message||e).slice(0,200),note}}
 }
+async function directory(load=input=>require('./contextRegistry').list(input)){
+ const r=await load({domain:DOMAIN,currentOnly:true}),g=safeGraph(r.items);
+ if(g.status!=='loaded')return summary(g);
+ if(g.nodes.length>1000||g.edges.length>3000)fail('directory exceeds UI bounds; use targeted recall');
+ return {...summary(g),entities:g.nodes,relations:g.edges,legacyScopes:g.legacyScopes};
+}
 // All mutations use existing Context CAS. Published shards cannot be edited
 // in place. Stage replacement rows first; the manifest CAS validates the
 // complete new snapshot in the same transaction.
@@ -164,4 +170,4 @@ async function guardSave(tx,database,id,old,data,raw){
   if(m.exists&&parseRecord({...m.data(),id:MANIFEST}).shards.includes(id))fail('published shard is immutable; stage replacement and switch manifest');
  }
 }
-module.exports={DOMAIN,MANIFEST,tagged,parseRecord,collectGraph,safeGraph,recall,resolve,guardSave,validateIdentityContinuity};
+module.exports={DOMAIN,MANIFEST,tagged,parseRecord,collectGraph,safeGraph,recall,resolve,directory,guardSave,validateIdentityContinuity};

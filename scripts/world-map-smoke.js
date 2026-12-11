@@ -88,8 +88,12 @@ try {
     assert.ok(before.agentGuide.instructions.includes('chat_skill_get'));
     assert.ok(before.agentGuide.minimalCustomInstruction.includes('world_map_get'));
     assert.ok(before.agentGuide.minimalCustomInstruction.length<150);
-    assert.equal(before.coverage.projects, 'loaded');
-    assert.equal(before.projects[0].id, 'site-operations');
+    assert.equal(before.coverage.projects, 'not_loaded');
+    assert.deepEqual(before.projects, []);
+    assert.ok(!collectionReads.includes('projects'),'ordinary world directory must not read retired Projects');
+    const legacyDirectory=await world.get({includeLegacy:true});
+    assert.equal(legacyDirectory.coverage.projects,'loaded');
+    assert.equal(legacyDirectory.projects[0].id,'site-operations');
     assert.ok(before.spaces.some(space=>space.id==='seo-space'));
     assert.ok(!before.spaces.some(space=>space.id==='ai-space'));
 
@@ -126,7 +130,7 @@ try {
     const workspace=await world.getWorkspaceIndex();
     assert.deepEqual(workspace.projects,before.projects);
     assert.deepEqual(workspace.skillPacks,before.skillPacks);
-    assert.ok(!collectionReads.some(name=>['spaces','contexts','methods','chatSkills','explorationBases','submarines'].includes(name)),'landing must not load unrelated registries');
+    assert.ok(!collectionReads.some(name=>['projects','spaces','contexts','methods','chatSkills','explorationBases','submarines'].includes(name)),'landing must not load unrelated registries');
     assert.ok(!documentReads.includes('portalContextAtlas/home'),'landing must not read the Guide');
     directoryUnavailable=true;
     const unavailable=await world.getBootstrap();
@@ -183,7 +187,7 @@ try {
     const continuity=await contexts.get({id:legacy.context.id});
     assert.ok(!collectionReads.includes('spaces'),'existing Context must not rerun legacy migration');
     assert.ok(!collectionReads.includes('projects'),'linked projects fetched by ID, not full scan');
-    assert.deepEqual(continuity.linkedProjects,[{id:'site-operations',name:'Site Operations'}]);
+    assert.deepEqual(continuity.linkedProjects,[{id:'site-operations',name:'site-operations',historical:true}]);
     assert.equal(continuity.history.length,3);
     assert.ok(continuity.history.some(x=>x.kind==='decision'));
     assert.ok(continuity.history.some(x=>x.kind==='correction'));
@@ -217,7 +221,7 @@ try {
     const modernDetail=await contexts.get({id:modern.context.id});
     assert.equal(modernDetail.history.length,1);
     assert.deepEqual(collectionReads,['contextEvents'],'nonlegacy detail never reads legacy collections, spaces or unrelated projects');
-    assert.deepEqual(documentReads,['contexts/modern-fixture','projects/site-operations']);
+    assert.deepEqual(documentReads,['contexts/modern-fixture']);
     assert.equal(modernDetail.historyIncluded,true);
     documentReads.length=0;collectionReads.length=0;
     const brief=await contexts.get({id:modern.context.id,includeHistory:false});

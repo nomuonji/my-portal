@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress,
   Dialog, DialogActions, DialogContent, DialogTitle, Divider, InputAdornment,
-  Link as MuiLink, Paper, Stack, Tab, Tabs, TextField, Tooltip, Typography,
+  Paper, Stack, Tab, Tabs, TextField, Tooltip, Typography,
   useTheme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -24,8 +24,9 @@ import {
   PsychologyAlt as ThinkingIcon,
   Dashboard as HqIcon,
 } from '@mui/icons-material';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import ContextPanel from './ContextPanel';
+import StructuralMemoryPanel from './StructuralMemoryPanel';
 import AgentMemoryPanel from './AgentMemoryPanel';
 import AgentGuidePanel from './AgentGuidePanel';
 import { auth } from '../firebase';
@@ -56,7 +57,7 @@ export async function fetchPortalWorld(path = '?resource=world_map', options = {
 const EMPTY = { routes: [], projects: [], spaces: [], methods: [], chatSkills: [], skillPacks: [], contexts: [], warnings: [], coverage: {} };
 const SEARCH_TABS = [
   { id: 'all', label: 'すべて' }, { id: 'guide', label: 'Agent Guide' }, { id: 'routes', label: '分野・入口' },
-  { id: 'projects', label: 'Projects' }, { id: 'skills', label: 'Skills' },
+  { id: 'structure', label: '構造記憶' }, { id: 'skills', label: 'Skills' },
   { id: 'memory', label: 'Agent Memory' }, { id: 'contexts', label: 'Contexts' },
 ];
 function searchable(item) {
@@ -127,14 +128,6 @@ function SectionHeading({ eyebrow, title, subtitle, count, icon }) {
     </Box>
   );
 }
-function StateChip({ value }) {
-  if (!value) return null;
-  return (
-    <Chip size="small" variant="outlined" label={value}
-      color={value === 'active' ? 'success' : 'default'}
-      sx={{ fontSize: '0.72rem', height: 23 }} />
-  );
-}
 function RuleLink({ to, href, children, ...props }) {
   if (to) return <Button size="small" component={RouterLink} to={to} endIcon={<ArrowIcon fontSize="small" />} {...props}>{children}</Button>;
   if (href) return <Button size="small" component="a" href={href} target="_blank" rel="noreferrer" endIcon={<ExternalIcon fontSize="small" />} {...props}>{children}</Button>;
@@ -148,7 +141,17 @@ export default function WorldHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('view');
+  const tab = SEARCH_TABS.some(t => t.id === view) ? view : 'all';
+  const setTab = (next) => setSearchParams(previous => {
+    const params = new URLSearchParams(previous);
+    if (next === 'all') params.delete('view');
+    else params.set('view', next);
+    return params;
+  });
+  const [structure,setStructure]=useState(null);
+  const [structureError,setStructureError]=useState('');
   const [expanded, setExpanded] = useState(null);
 
   const [skillDetail, setSkillDetail] = useState(null);
@@ -175,6 +178,7 @@ export default function WorldHome() {
     setError('');
     try {
       setData(await fetchPortalWorld());
+      try { setStructure(await fetchPortalWorld('?resource=world_map&detail=structure')); setStructureError(''); } catch (e) { setStructure(null); setStructureError(e.message); }
     } catch (err) {
       setError(err.message || 'World Mapを取得できませんでした');
     } finally {
@@ -185,21 +189,11 @@ export default function WorldHome() {
 
   const q = query.trim().toLocaleLowerCase();
   const routes = useMemo(() => (data.routes || []).filter(item => routeMatches(item, q)), [data.routes, q]);
-  const projects = useMemo(() => (data.projects || []).filter(item => !q || searchable(item).includes(q)), [data.projects, q]);
   const packEntries = useMemo(() => new Set((data.skillPacks || []).map(p => p.entrySkillId)), [data.skillPacks]);
   const skillPacks = useMemo(() => (data.skillPacks || []).filter(item => !q || searchable(item).includes(q) || (data.chatSkills||[]).some(s=>s.id===item.entrySkillId && searchable(s).includes(q))), [data.skillPacks, data.chatSkills, q]);
   const skills = useMemo(() => (data.chatSkills || []).filter(item => !packEntries.has(item.id) && (!q || searchable(item).includes(q))), [data.chatSkills, packEntries, q]);
 
-  const tools = useMemo(() => {
-    const results = new Map();
-    (data.projects || []).forEach(project => (project.mcpTools || []).forEach(tool => {
-      const key = String(tool.name || '').trim();
-      if (!key) return;
-      if (!results.has(key)) results.set(key, { name: key, purpose: tool.purpose, projects: [] });
-      results.get(key).projects.push(project.id);
-    }));
-    return [...results.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [data.projects]);
+  const tools = (structure?.entities||[]).filter(e=>['tool','operator'].includes(e.type)&&e.lifecycle!=='retired');
   const show = (name) => tab === 'all' || tab === name;
 
   const openIntelligence = async (id) => {
@@ -277,7 +271,6 @@ export default function WorldHome() {
   };
   const line = theme.palette.divider;
   const surface = theme.palette.background.paper;
-  const linkedProjects = new Map((data.projects || []).map(item => [item.id, item]));
 
   return (
     <Box sx={{ maxWidth: 1460, mx: 'auto', minHeight: '100%', pb: 7 }}>
@@ -305,7 +298,7 @@ export default function WorldHome() {
         </Stack>
         <Launcher rule={line} />
         <Typography component="p" sx={{ fontFamily: fonts.mono, fontSize: 11.5, color: 'text.secondary', mt: 1.4, letterSpacing: '0.03em' }}>
-          INDEX — {data.projects?.length ?? '—'} projects · {data.chatSkills?.length ?? '—'} chat skills · {data.contexts?.length ?? '—'} contexts · {tools.length} tools
+          INDEX — {structure?.counts?.nodes ?? '—'} entities · {data.chatSkills?.length ?? '—'} chat skills · {data.contexts?.length ?? '—'} contexts · {tools.length} tools
           {data.metadataRevision ? ` · map rev ${data.metadataRevision}` : ''}
         </Typography>
       </Box>
@@ -346,7 +339,6 @@ export default function WorldHome() {
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))', lg: 'repeat(3,minmax(0,1fr))' }, gap: 1.2 }}>
             {routes.map((route, i) => {
               const active = expanded === route.id;
-              const project = linkedProjects.get(route.projectId);
               return (
                 <Card key={route.id} variant="outlined" sx={{
                   borderColor: active ? 'text.primary' : line, background: surface,
@@ -376,10 +368,9 @@ export default function WorldHome() {
                         {(route.tools || []).map(tool => <Chip size="small" key={tool} label={tool} variant="outlined" />)}
                       </Stack>
                       <Stack direction="row" flexWrap="wrap" useFlexGap spacing={.3} sx={{ mt: 1.4 }}>
-                        {route.projectId && <RuleLink to={`/project/details/${route.projectId}`}>Project</RuleLink>}
+                        {(route.scopeRefs||[]).map(id=><Chip key={id} size="small" label={id} variant="outlined"/>)}
                         {(route.spaceIds || []).map(id => <RuleLink key={id} to={`/thinking?space=${encodeURIComponent(id)}`}>Space</RuleLink>)}
                         {route.url && <RuleLink href={route.url}>サイト</RuleLink>}
-                        {project?.siteUrl && <RuleLink href={project.siteUrl}>公開サイト</RuleLink>}
                       </Stack>
                     </Box>
                   )}
@@ -390,41 +381,9 @@ export default function WorldHome() {
         </section>
       )}
 
-      {!loading && show('projects') && (
-        <section aria-label="プロジェクト一覧">
-          <SectionHeading eyebrow="02 — Execution" title="Projects" subtitle="実装の単位。GitHubとMCPの所在地を確認できます。" count={projects.length} icon={<FolderIcon color="primary" />} />
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,minmax(0,1fr))' }, gap: 1.25 }}>
-            {projects.map(project => (
-              <Paper key={project.id} variant="outlined" sx={{ p: 2, borderRadius: 2.3, borderColor: line }}>
-                <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={1}>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="subtitle1" fontWeight={800}>{project.name}</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: .55, lineHeight: 1.6 }}>{project.description}</Typography>
-                  </Box>
-                  <StateChip value={project.status} />
-                </Stack>
-                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={.5} sx={{ mt: 1.25 }}>
-                  {(project.mcpTools || []).slice(0, 5).map(item => <Chip key={item.name} size="small" label={item.name} variant="outlined" />)}
-                </Stack>
-                {(project.repositories || []).length > 0 && (
-                  <Box sx={{ mt: 1.4 }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={800}>REPOSITORIES · {project.repositories.length}</Typography>
-                    <Stack direction="row" flexWrap="wrap" useFlexGap gap={.9} sx={{ mt: .45 }}>
-                      {project.repositories.slice(0, 4).map(repo => (
-                        <MuiLink key={repo.fullName} href={repo.url || `https://github.com/${repo.fullName}`} target="_blank" rel="noreferrer"
-                          sx={{ fontFamily: fonts.mono, fontSize: 12, overflowWrap: 'anywhere' }}>{repo.fullName}</MuiLink>
-                      ))}
-                      {project.repositories.length > 4 && <Typography variant="caption" color="text.secondary">+{project.repositories.length - 4}</Typography>}
-                    </Stack>
-                  </Box>
-                )}
-                <Box sx={{ mt: 1.25 }}>
-                  <RuleLink to={`/project/details/${project.id}`}>Projectを見る</RuleLink>
-                  {project.siteUrl && <RuleLink href={project.siteUrl}>サイト</RuleLink>}
-                </Box>
-              </Paper>
-            ))}
-          </Box>
+      {!loading && show('structure') && (
+        <section aria-label="構造記憶"><SectionHeading eyebrow="02 — Structural memory" title="構造記憶" subtitle="実体・関係・出典を確認する。旧Projectは履歴対応のみ。" icon={<FolderIcon color="primary"/>}/>
+          <StructuralMemoryPanel structure={structure} query={q} error={structureError}/>
         </section>
       )}
 
@@ -515,8 +474,8 @@ export default function WorldHome() {
       {!loading && show('memory') && <AgentMemoryPanel api={fetchPortalWorld}/>}
 
       {!loading && show('contexts') && (
-        <section aria-label="Contexts — ProjectとDomainに結びつくコンテクスト">
-          <ContextPanel contexts={data.contexts || []} projects={data.projects || []}
+        <section aria-label="Contexts — 実体とDomainに結びつくコンテクスト">
+          <ContextPanel contexts={data.contexts || []} entities={structure?.entities || []}
             query={q} api={fetchPortalWorld} afterSave={refreshWorld}/>
         </section>
       )}
@@ -527,18 +486,18 @@ export default function WorldHome() {
             <HubIcon color="primary" /><Typography variant="subtitle1" fontWeight={800}>接続先について</Typography>
           </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7, mt: .8 }}>
-            現在のProjectsには {tools.length} 種類のMCP/外部ツール名が登録されています。
+            構造記憶には {tools.length} 種類のMCP/外部ツール名が登録されています。
             これは登録された接続先の一覧であり、現在の接続可否や権限を保証しません。
           </Typography>
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.65} sx={{ mt: 1.4 }}>
             {tools.map(tool => (
-              <Tooltip key={tool.name} title={tool.projects.join(' / ')}>
-                <Chip size="small" label={tool.name} variant="outlined" />
+              <Tooltip key={tool.label} title={(tool.refs||[]).join(' / ')}>
+                <Chip size="small" label={tool.label} variant="outlined" />
               </Tooltip>
             ))}
           </Stack>
           <Stack direction="row" spacing={1} sx={{ mt: 1.6 }} flexWrap="wrap" useFlexGap>
-            <RuleLink to="/project">すべてのProject</RuleLink>
+            <Button size="small" onClick={()=>setTab("structure")}>構造記憶を見る</Button>
             <RuleLink to="/thinking">すべてのSpace</RuleLink>
             <RuleLink to="/dashboard">Agent HQ</RuleLink>
           </Stack>

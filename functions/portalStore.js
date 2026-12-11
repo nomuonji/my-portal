@@ -166,6 +166,7 @@ async function search(input = {}) {
 async function create(input = {}) {
   requireConfirmation(input, 'create');
   const config = collectionConfig(input.collection);
+  if(config.name==='projects')throw Error('Legacy Projects are read-only; use the structural memory pool');
   let data = jsonSafe(input.data && typeof input.data === 'object' ? input.data : {});
   if (config.name === 'ideas') data.owner = 'portal';
   if (config.name === 'curation_sources') data = normalizedSource(data);
@@ -194,6 +195,7 @@ async function create(input = {}) {
 async function update(input = {}) {
   requireConfirmation(input, 'update');
   const config = collectionConfig(input.collection);
+  if(config.name==='projects')throw Error('Legacy Projects are read-only; use the structural memory pool');
   const id = assertString(input.id, 'id', 500);
   let patch = jsonSafe(input.patch && typeof input.patch === 'object' ? input.patch : {});
   if (!Object.keys(patch).length) throw new Error('patch must contain at least one field');
@@ -214,6 +216,7 @@ async function update(input = {}) {
 async function remove(input = {}) {
   requireConfirmation(input, 'delete');
   const config = collectionConfig(input.collection);
+  if(config.name==='projects')throw Error('Legacy Project originals are retained read-only pending archival verification');
   const id = assertString(input.id, 'id', 500);
   const ref = db().collection(config.name).doc(id);
   const existing = await ref.get();

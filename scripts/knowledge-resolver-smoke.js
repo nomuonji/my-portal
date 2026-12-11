@@ -884,3 +884,36 @@ test('native assignment is persisted on new work and cannot be retargeted during
  await assert.rejects(()=>managerQueue.patchMetadata({status:'running',projectId:'old-a',metadata:{queueManagerIds:['manager-a']}},{metadata:{queueManagerIds:['manager-b']}},{metadataPatch:{queueManagerIds:['manager-b']}},db,tx),/running/);
  const u={metadata:{note:'updated'}};await managerQueue.patchMetadata({status:'ready',metadata:{queueManagerIds:['manager-a']}},u,{metadata:{note:'updated'}},db,tx);assert.deepEqual(u.metadata.queueManagerIds,['manager-a']);
 });
+
+test('structural directory is validated and historical Projects cannot be mutated',async()=>{
+ const {manifest,shard}=structuralFixture();
+ const d=await structural.directory(async()=>({items:[manifest,shard]}));
+ assert.equal(d.status,'loaded');assert.equal(d.entities.length,3);assert.equal(d.relations.length,2);assert.equal(d.legacyScopes[0].legacyProjectId,'old-id');
+ const invalid=await structural.directory(async()=>({items:[manifest]}));assert.equal(invalid.status,'invalid');assert.equal(invalid.entities,undefined);
+ const store=require('../functions/portalStore');
+ for(const op of ['create','update','remove'])await assert.rejects(()=>store[op]({collection:'projects',id:'fixture',confirm:true,data:{},patch:{}}),/read-only|read only/);
+});
+test('native assigned Manager does not need a legacy Project alias',()=>{
+ const job={id:'native-manager',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:null}}};
+ assert.equal(managerQueue.matches(job,{metadata:{queueManagerIds:[job.id]}}),true);
+ assert.equal(managerQueue.matches(job,{projectId:'old-id'}),false);
+ assert.deepEqual(managerQueue.legacyAssignments('old-id',[{...job,status:'active'}]),[]);
+});
+
+
+test('explicit creation is visible both before and after verified Manager cutover',async()=>{
+ const legacy={id:'manager-a',status:'active',projectId:'old-a',metadata:{}};
+ const native={...legacy,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}};
+ let jobs=[legacy];
+ const db={collection:path=>({limit:n=>({path,n})})};
+ const tx={get:async()=>({docs:jobs.map(j=>({id:j.id,data:()=>j}))})};
+ const metadata={queueManagerIds:['manager-a']};
+ await assert.rejects(()=>managerQueue.createMetadata({projectId:null,metadata},db,tx),/matching project partition/);
+ await assert.rejects(()=>managerQueue.createMetadata({projectId:'old-b',metadata},db,tx),/matching project partition/);
+ const pre={projectId:'old-a',metadata:await managerQueue.createMetadata({projectId:'old-a',metadata},db,tx)};
+ assert.equal(scopes.queueMatches(legacy,pre),true);
+ jobs=[native];
+ const post={projectId:null,metadata:await managerQueue.createMetadata({projectId:null,metadata},db,tx)};
+ assert.equal(scopes.queueMatches(native,post),true);
+ assert.equal(scopes.queueMatches({...native,id:'manager-b'},post),false);
+});

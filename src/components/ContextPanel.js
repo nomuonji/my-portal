@@ -15,17 +15,17 @@ import {
 
 const makeDraft = () => ({
  title:'',summary:'',purpose:'',decisions:'',currentState:'',nextActions:'',
- projectIds:[],domains:'',status:'active'
+ projectIds:[],scopeRefs:[],domains:'',status:'active'
 });
 const decode = item=>({...makeDraft(),...item,domains:(item.domains||[]).join(', ')});
 const encode = draft=>({
  title:draft.title,summary:draft.summary,purpose:draft.purpose,
  decisions:draft.decisions,currentState:draft.currentState,nextActions:draft.nextActions,
- projectIds:draft.projectIds||[],domains:draft.domains.split(/[,、\n]/).map(x=>x.trim()).filter(Boolean),
+ projectIds:draft.projectIds||[],...((draft.scopeRefs||[]).map(x=>x.trim()).filter(Boolean).length?{scopeRefs:[...new Set(draft.scopeRefs.map(x=>x.trim()).filter(Boolean))]}:{}),domains:draft.domains.split(/[,、\n]/).map(x=>x.trim()).filter(Boolean),
  status:draft.status
 });
 const shortDate = value => value ? new Date(value).toLocaleString('ja-JP') : '';
-export default function ContextPanel({contexts=[],projects=[],query='',api,afterSave}) {
+export default function ContextPanel({contexts=[],entities=[],query='',api,afterSave}) {
  const [detail,setDetail]=useState(null);
  const [draft,setDraft]=useState(makeDraft());
  const [editing,setEditing]=useState(false);
@@ -40,10 +40,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const [historyLoaded,setHistoryLoaded]=useState(false);
  const [projectFilter,setProjectFilter]=useState('all');
  const [domainFilter,setDomainFilter]=useState('all');
- const map = useMemo(()=>new Map(projects.map(x=>[x.id,x.name])),[projects]);
+ const map = useMemo(()=>new Map(entities.map(x=>[x.id,x.label])),[entities]);
  const visibleContexts=useMemo(()=>contexts.filter(c=>!c.domains?.includes('structural-memory')),[contexts]);
  const domains=useMemo(()=>[...new Set(visibleContexts.flatMap(c=>c.domains||[]))].sort(),[visibleContexts]);
- const visible=visibleContexts.filter(c=>(projectFilter==='all'||c.projectIds?.includes(projectFilter))
+ const visible=visibleContexts.filter(c=>(projectFilter==='all'||c.scopeRefs?.includes(projectFilter))
   &&(domainFilter==='all'||c.domains?.includes(domainFilter))
   &&(!query||JSON.stringify(c).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const open = async c=>{
@@ -62,8 +62,8 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  };
  const save = async ()=>{
    const body=encode(draft);
-   if(!body.title.trim()||!(body.projectIds.length||body.domains.length)){
-     setError('タイトルと、ProjectまたはDomainの紐づけが必要です');return;
+   if(!body.title.trim()||!(body.scopeRefs?.length||body.domains.length||body.projectIds.length)){
+     setError('タイトルと、実体またはDomainの紐づけが必要です');return;
    }
    setSaving(true);setError('');
    try{
@@ -108,8 +108,6 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  };
  const refreshImprovement=async()=>{const fresh=await api('?resource=context&id='+encodeURIComponent(detail.id)+'&includeEvents=false');setDetail(fresh.context);setDraft(decode(fresh.context));setHistory([]);setHistoryLoaded(false);await afterSave();};
  const loadHistory=async()=>{if(!detail?.id)return;setSaving(true);setError('');try{const r=await api('?resource=context_history&id='+encodeURIComponent(detail.id));setHistory(r.items||[]);setHistoryLoaded(true);}catch(e){setError(e.message);}finally{setSaving(false);}};
- const toggleProject=id=>setDraft(d=>({...d,projectIds:d.projectIds.includes(id)?
-     d.projectIds.filter(x=>x!==id):[...d.projectIds,id]}));
  return <>
   <Stack direction={{xs:'column',sm:'row'}} justifyContent="space-between" alignItems={{sm:'center'}} spacing={1.25} sx={{mt:{xs:4,md:5},pt:1.6,mb:1.4,borderTop:theme=>`1px solid ${theme.palette.divider}`}}>
     <Box>
@@ -126,10 +124,10 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
   </Stack>
   <Paper variant="outlined" sx={{p:1.2,mb:1.4,borderRadius:2.3}}>
     <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
-      <TextField select SelectProps={{native:true}} size="small" label="Project" value={projectFilter}
+      <TextField select SelectProps={{native:true}} size="small" label="実体" value={projectFilter}
         onChange={e=>setProjectFilter(e.target.value)} fullWidth>
-        <option value="all">すべてのProject</option>
-        {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        <option value="all">すべての実体</option>
+        {entities.map(p=><option key={p.id} value={p.id}>{p.label} ({p.id})</option>)}
       </TextField>
       <TextField select SelectProps={{native:true}} size="small" label="Domain" value={domainFilter}
         onChange={e=>setDomainFilter(e.target.value)} fullWidth>
@@ -175,13 +173,9 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
              multiline={rows>1} minRows={rows>1?rows:undefined} size="small"
              disabled={detail?.improvement?.mode==='active'&&['currentState','nextActions'].includes(k)} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))} fullWidth/> )}
           {detail?.conditionSet&&draft.decisions!==detail.decisions&&<TextField label="既存条件の変更・撤回理由（該当時必須）" value={conditionChangeReason} onChange={e=>setConditionChangeReason(e.target.value)} fullWidth multiline/>}
-          <Typography variant="subtitle2">関連Project</Typography>
-          <Stack direction="row" flexWrap="wrap" useFlexGap gap={.6}>
-            {projects.map(p=><Chip key={p.id} clickable onClick={()=>toggleProject(p.id)}
-              color={draft.projectIds.includes(p.id)?'primary':'default'}
-              variant={draft.projectIds.includes(p.id)?'filled':'outlined'}
-              label={p.name}/>)}
-          </Stack>
+          <Typography variant="subtitle2">関連実体</Typography>
+          <TextField size="small" fullWidth label="実体ID（カンマ区切り）" value={(draft.scopeRefs||[]).join(',')} onChange={e=>setDraft(d=>({...d,scopeRefs:e.target.value.split(',')}))} helperText="構造記憶のIDを指定。旧Project参照は履歴として保持します。"/>
+
           <TextField label="Domains（カンマ区切り）" value={draft.domains||''} fullWidth
             onChange={e=>setDraft(d=>({...d,domains:e.target.value}))} />
           <TextField select SelectProps={{native:true}} label="状態" value={draft.status}
@@ -207,7 +201,7 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
           </Box>)}
           {parseResearchOutline(detail?.currentState)&&<Box component="details" sx={{border:'1px solid',borderColor:'divider',borderRadius:1,p:1.2}}><Typography component="summary" variant="subtitle2" sx={{cursor:'pointer'}}>{detail?.improvement?.mode==='active'?'旧Context原文（移行履歴）':'Context原文・次の行動（全体）'}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.currentState}</Typography><Typography variant="body2" sx={{whiteSpace:'pre-wrap',mt:1,overflowWrap:'anywhere'}}>{detail.nextActions}</Typography></Box>}
           <Stack direction="row" flexWrap="wrap" useFlexGap gap={.5}>
-            {(detail?.projectIds||[]).map(p=><Chip key={p} color="primary" size="small" label={map.get(p)||p}/>)}
+            {(detail?.scopeRefs||[]).map(p=><Chip key={p} color="primary" size="small" label={map.get(p)||p}/>)}
             {(detail?.domains||[]).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}
           </Stack>
         </>}

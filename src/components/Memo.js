@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { db } from '../firebase';
-import { collection, addDoc, serverTimestamp, updateDoc, doc, getDoc, deleteDoc, getDocs } from '../documentDbClient';
+import {fetchPortalWorld} from './WorldHome';
+import { collection, addDoc, serverTimestamp, updateDoc, doc, getDoc, deleteDoc } from '../documentDbClient';
 import {
   Box,
   TextField,
@@ -35,8 +36,8 @@ function Memo() {
   const [urgency, setUrgency] = useState('medium');
   const [importance, setImportance] = useState('medium');
   const [context, setContext] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [projects, setProjects] = useState([]);
+  const [scopeRefs,setScopeRefs]=useState([]);
+  const [entities,setEntities]=useState([]);
   
 
   const memoTextFieldRef = useRef(null);
@@ -54,7 +55,7 @@ function Memo() {
             setUrgency(memoData.urgency || 'medium');
             setImportance(memoData.importance || 'medium');
             setContext(memoData.context || '');
-            setProjectId(memoData.projectId || ''); // Use projectId
+            setScopeRefs(memoData.scopeRefs||[]);
           } else {
             console.log("No such document!");
             navigate('/'); // メモが存在しない場合はダッシュボードに戻る
@@ -72,19 +73,10 @@ function Memo() {
       }
     };
 
-    const fetchProjects = async () => {
-      try {
-        const projectsCollection = collection(db, 'projects');
-        const projectSnapshot = await getDocs(projectsCollection);
-        const projectsList = projectSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setProjects(projectsList);
-      } catch (error) {
-        console.error("Error fetching projects:", error);
-      }
-    };
+    const fetchEntities=async()=>{try{const v=await fetchPortalWorld('?resource=world_map&detail=structure');setEntities(v.entities||[]);}catch(e){console.error('Structural memory:',e);}};
 
     fetchMemo();
-    fetchProjects();
+    fetchEntities();
   }, [memoId, navigate, location.search]);
 
   const parseTags = (text) => {
@@ -105,7 +97,7 @@ function Memo() {
       urgency: urgency,
       importance: importance,
       context: context,
-      projectId: projectId,
+      scopeRefs,
     };
 
     try {
@@ -247,19 +239,9 @@ function Memo() {
           onChange={(e) => setContext(e.target.value)}
         />
         <FormControl fullWidth>
-          <InputLabel id="project-label">プロジェクト</InputLabel>
-          <Select
-            labelId="project-label"
-            value={projectId}
-            label="プロジェクト"
-            onChange={(e) => setProjectId(e.target.value)}
-          >
-            <MenuItem value="">なし</MenuItem>
-            {projects.map((project) => (
-              <MenuItem key={project.id} value={project.id}>
-                {project.name}
-              </MenuItem>
-            ))}
+          <InputLabel id="scope-label">関連実体</InputLabel>
+          <Select multiple labelId="scope-label" value={scopeRefs} label="関連実体" onChange={e=>setScopeRefs(e.target.value)}>
+            {entities.filter(e=>e.lifecycle!=='retired'||scopeRefs.includes(e.id)).map(e=><MenuItem key={e.id} value={e.id}>{e.label} ({e.id})</MenuItem>)}
           </Select>
         </FormControl>
       </Box>

@@ -256,20 +256,20 @@ function directoryView(result) {
 }
 // Workspace landing only consumes projects and packs. Dojos are loaded separately by the caller.
 async function getWorkspaceIndex() {
-  const [projects,packs]=await Promise.allSettled([listCollection('projects'),skillPacks.list()]);
+  const [projects,packs]=await Promise.allSettled([Promise.resolve([]),skillPacks.list()]);
   return {
     projects: projects.status==='fulfilled'?projects.value.map(summarizeProject).sort((a,b)=>a.name.localeCompare(b.name)):[],
     skillPacks: packs.status==='fulfilled'?(packs.value.items||[]):[],
     warnings:[...(projects.status==='rejected'?['projects: unavailable']:[]),...(packs.status==='rejected'?['skillPacks: unavailable']:[])],
   };
 }
-async function get() {
+async function get(options={}) {
   const results = await Promise.allSettled([
     ensureAgentGuide(),
-    listCollection('projects'), listCollection('spaces'), listCollection('methods'),
+    options.includeLegacy!==true?Promise.resolve([]):listCollection('projects'), listCollection('spaces'), listCollection('methods'),
     chatContext.listSkills(), contexts.list(),
     listCollection('explorationBases'),
-    listCollection('submarines'),
+    options.includeLegacy!==true?Promise.resolve([]):listCollection('submarines'),
     skillPacks.list(),
   ]);
   const names = ['directory', 'projects', 'spaces', 'methods', 'chatSkills', 'contexts', 'explorationBases', 'submarines', 'skillPacks'];
@@ -286,10 +286,10 @@ async function get() {
     methods: items(3).map(summarizeMethod).sort((a,b) => a.title.localeCompare(b.title)),
     explorationBases: items(6).map(summarizeExplorationBase).sort((a,b) => a.title.localeCompare(b.title)),
     submarines: items(7).filter((s) => s.status !== 'decommissioned').map(summarizeSubmarine).sort((a,b) => String(a.hull || a.name).localeCompare(String(b.hull || b.name))),
-    coverage: Object.fromEntries(names.slice(1).map((n, i) => [n, results[i+1].status === 'fulfilled' ? 'loaded' : 'unavailable'])),
+    coverage: Object.fromEntries(names.slice(1).map((n, i) => [n, options.includeLegacy!==true&&['projects','submarines'].includes(n)?'not_loaded':results[i+1].status === 'fulfilled' ? 'loaded' : 'unavailable'])),
     registrySemantics: {skills:'My Portal DB / chatSkills',methods:'Agent HQ Manager/Worker execution',contexts:'Independent project/domain context records and decision history',spaces:'Human Thinking Workspace only',explorationBases:'Improvement research records: each tests a DB skill or pack (trains.id) and releases the version execution uses (trains.releasedVersion); it holds the goal, hypotheses, sources, constraints and runs. Read with exploration_base_get before running that skill',persistentTasks:'Loop task index (ループタスク); use persistent_task_list/get, then the referenced native contract. Turn completion is not goal completion. Not a new scheduler or execution ledger.',submarines:'Compatibility registry for existing exploration task contracts and SS-05 production. Use exploration_center_list and exploration_center_task_*; existing source data, approved gear and feedback remain canonical.'}, 
     warnings,
-    help: '最初にWorld Homeで担当とProject/Domain別のContextsを確認する。ContextsはSpaceとは別DB。MethodはManager/Worker専用、Skillはチャット用。',
+    help: '最初にWorld Homeで担当と実体/Domain別のContextsを確認する。ContextsはSpaceとは別DB。MethodはManager/Worker専用、Skillはチャット用。',
   };
 }
 
@@ -447,4 +447,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getStructure: input=>require('./structuralMemory').resolve(input?.task), taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, ROUTE_ENTITY_REFS, routeEntityView, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getStructure: input=>input?.includeEntities===true?require('./structuralMemory').directory():require('./structuralMemory').resolve(input?.task), taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, ROUTE_ENTITY_REFS, routeEntityView, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };

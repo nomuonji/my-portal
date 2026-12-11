@@ -12,7 +12,7 @@ const visible=x=>x.sourceType!=='system_incident'&&!['archived','done','cancelle
 function contract(job){
  const c=job?.metadata?.queueRouting;
  if(c===undefined||c===null)return null;
- if(c.version!==1||c.mode!=='assigned'||!idOk(c.legacyAlias))fail('invalid queue routing contract');
+ if(c.version!==1||c.mode!=='assigned'||(c.legacyAlias!==null&&!idOk(c.legacyAlias)))fail('invalid queue routing contract');
  return {version:1,mode:'assigned',legacyAlias:c.legacyAlias};
 }
 function refs(item){
@@ -41,6 +41,13 @@ async function createMetadata(payload,db,tx,origin=null){
   selected=refs({metadata:md});
   if(selected.some(id=>!jobs.some(j=>j.id===id&&j.status==='active')))fail('unknown or inactive Manager assignment');
   if(origin&&contract(origin.job)&&!origin.legacyOverride&&selected.some(id=>id!==origin.job.id))fail('generated work outside assigned Manager');
+  if(origin?.legacyOverride&&!equal(selected,legacyAssignments(payload.projectId,jobs)))fail('legacy override conflicts with explicit manager assignment');
+  // During cutover, a legacy Manager still reads the old partition. Reject
+  // invisible work rather than accepting an explicit ID that it cannot see.
+  for(const id of selected){
+   const job=jobs.find(j=>j.id===id);
+   if(!contract(job)&&job.projectId&&job.projectId!==payload.projectId)fail('legacy Manager requires matching project partition until cutover');
+  }
  }else if(origin&&contract(origin.job)&&!origin.legacyOverride){
   selected=[origin.job.id];
  }else selected=legacyAssignments(payload.projectId,jobs);
