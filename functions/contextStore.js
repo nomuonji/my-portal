@@ -3152,7 +3152,7 @@ async function managerRunCreateWorkItem(input, actor = {}) {
         },
       },
     });
-    Object.assign(payload,await executionScopes.bindingFor({...payload,...executionScopes.generationScope(job,input)},db(),tx));
+    Object.assign(payload,await executionScopes.bindingFor({...payload,...executionScopes.generationScope(job,input,run)},db(),tx));
     if (payload.status === 'running') throw new Error('Manager-created Work Items cannot start as running; create ready or in_progress');
 
     if (['ready', 'in_progress'].includes(payload.status) && (job.organizationId || job.metadata?.readyRequiresCapabilityMatch === true)) {
