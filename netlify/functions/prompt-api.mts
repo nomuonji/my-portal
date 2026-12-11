@@ -6,6 +6,8 @@ import * as extensionAuthImport from "../../functions/extensionBearerAuth.js";
 const extensionAuth: any = (extensionAuthImport as any).default ?? extensionAuthImport;
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import * as documentDbImport from "../../functions/documentDb.js";
+import * as quickLinearImport from "../../functions/quickLinearList.js";
+const quickLinear: any = (quickLinearImport as any).default ?? quickLinearImport;
 import * as promptStoreImport from "../../functions/promptStore.js";
 
 const documentDb: any = (documentDbImport as any).default ?? documentDbImport;
@@ -68,6 +70,8 @@ export default async (request: Request) => {
     if (request.method === "POST") {
       const body = await request.json();
       const action = String(body.action || "");
+      // Explicit read-only action; no client-provided Linear tool, team or arguments.
+      if (action === "linear_quick_list") return json(request, await quickLinear.quickLinearList());
       if (!["prompt_list","prompt_get","prompt_create","prompt_update","prompt_version_create"].includes(action)) return json(request,{error:"Unknown action"},400);
       return json(request, await promptStore.dispatch(action, body.args || {}));
     }
