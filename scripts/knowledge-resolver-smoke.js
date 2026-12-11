@@ -946,6 +946,9 @@ test('market selectors remain bounded source pointers and preserve hypothesis st
  assert.match(indirect.attribution,/not proof/);
  assert.deepEqual(structural.recall(rows,'今日の天気').marketEvidenceReads,[]);
  assert.equal(structural.recall(rows,'asset:fictional').marketEvidenceReads.find(r=>r.args.business==='KDP').pathState,'seed');
- x.nodes[0].refs.push('market-reality:business:');
- assert.equal(structural.safeGraph([manifest,{...shard,currentState:JSON.stringify(x)}]).status,'invalid');
+ for(const bad of ['market-reality:business:','market-reality:business:'+'a'.repeat(121)]){
+  x.nodes[0].refs.push(bad);
+  assert.equal(structural.safeGraph([manifest,{...shard,currentState:JSON.stringify(x)}]).status,'invalid');
+  x.nodes[0].refs.pop();
+ }
 });
