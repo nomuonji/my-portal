@@ -460,7 +460,8 @@ export default async (request: Request) => {
       if (resource === "skill_pack") return json(await skillPackRegistry.get({id:url.searchParams.get("id")||"",resolve:url.searchParams.get("resolve")==="true",intent:url.searchParams.get("intent")||undefined,consumerModelId:url.searchParams.get("consumerModelId")||undefined,consumerModelVersion:url.searchParams.get("consumerModelVersion")||undefined}));
       if (resource === "world_map") {
         const detail=url.searchParams.get("detail");
-        return json(detail === "tree" ? await worldMap.getTree() : detail === "overview" ? await worldMap.getOverview({includeTree:true}) : await worldMap.get());
+        if(detail==='structure'){await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);return json(await worldMap.getStructure({includeEntities:true}));}
+        return json(detail === "tree" ? await worldMap.getTree() : detail === "overview" ? await worldMap.getOverview({includeTree:true}) : await worldMap.get({includeLegacy:false}));
       }
       if (resource === "spaces") {
         // Additive, idempotent bootstraps. Loading the Thinking Workspace is
@@ -770,6 +771,7 @@ export default async (request: Request) => {
         targetSystem:body.targetSystem,slots:body.slots,status:body.status,priority:body.priority,
         maxAccountsPerRun:body.maxAccountsPerRun,expectedRevision:body.expectedRevision,
       }));
+      if(action==='work_item_create')return json(await contextStore.workItemCreate({title:body.title,objective:body.objective,instructions:body.instructions,priority:body.priority,status:body.status,executionMode:body.executionMode,humanReason:body.humanReason,spaceId:body.spaceId,scopeRefs:body.scopeRefs,sourceType:body.sourceType,sourceId:body.sourceId,metadata:body.metadata||{}},{agent:'portal-ui',model:'my-portal-ui'}));
       if (action === "manager_job_create") {
         return json(await contextStore.managerJobCreate({
           id: body.id,
@@ -780,6 +782,7 @@ export default async (request: Request) => {
           priority: body.priority || "medium",
           spaceId: body.spaceId,
           projectId: body.projectId,
+          scopeRefs:body.scopeRefs,
           organizationId: body.organizationId,
           methodId: body.methodId,
           defaultWorkerMethodId: body.defaultWorkerMethodId,
