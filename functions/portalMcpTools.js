@@ -27,6 +27,8 @@ const collectionSchema = {
   description: 'My Portal の既存データコレクション。projectsはIdea置き場ではなく、GitHub repositories / MCP tools / Spaces / Work Itemsを束ねる実装ワークスペース。',
 };
 
+const writableCollectionSchema={...collectionSchema,enum:COLLECTION_ENUM.filter(x=>x!=='projects'),description:'My Portalの書込対象。旧projectsは履歴の読取専用。'};
+
 const objectSchema = {
   type: 'object',
   additionalProperties: true,
@@ -60,7 +62,7 @@ const TOOLS = [
   },
   {
     name: 'portal_search',
-    description: 'My Portal本体DBを検索します。projectsを読む場合は、repositories[] と mcpTools[] を含む実装ワークスペースとして解釈してください。短文メモ、アイデア、ストック、趣味、大喜利回答・創造性プロファイルも参照できます。',
+    description: 'My Portal本体DBを検索します。旧projectsは移行前の原本履歴。現行事業はworld_map_get detail=structureを利用。短文メモ、アイデア、ストック、趣味、大喜利回答・創造性プロファイルも参照できます。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -77,11 +79,11 @@ const TOOLS = [
   },
   {
     name: 'portal_create',
-    description: 'My Portal本体DBへ新規作成します。projectsを作る場合は projectType=implementation_workspace, schemaVersion=2, repositories[], mcpTools[], spaceIds[], tags[] を標準フィールドとして使ってください。通常のエージェント保存先には使わず、ユーザーがPortal本体への具体的な追加を明示的に依頼・承認した場合のみconfirm=trueで実行してください。',
+    description: 'My Portal本体DBへ新規作成します。旧projectsは履歴読取専用。通常のエージェント保存先には使わず、ユーザーがPortal本体への具体的な追加を明示的に依頼・承認した場合のみconfirm=trueで実行してください。',
     inputSchema: {
       type: 'object',
       properties: {
-        collection: collectionSchema,
+        collection: writableCollectionSchema,
         data: objectSchema,
         id: { type: 'string', maxLength: 500, description: '明示的なIDが必要な場合のみ指定。タグコレクション等で利用。' },
         overwrite: { type: 'boolean', default: false, description: '指定IDが既に存在するときに置換を許可するか。通常はfalse。' },
@@ -94,11 +96,11 @@ const TOOLS = [
   },
   {
     name: 'portal_update',
-    description: 'My Portal本体DBの既存データを部分更新します。projectsでは repositories[], mcpTools[], spaceIds[], tags[] を実装コンテキストとして維持してください。通常のエージェント作業では使用せず、ユーザーがこの変更を明示的に依頼・承認した場合のみconfirm=trueで実行してください。',
+    description: 'My Portal本体DBの既存データを部分更新します。旧projectsは履歴読取専用。通常のエージェント作業では使用せず、ユーザーがこの変更を明示的に依頼・承認した場合のみconfirm=trueで実行してください。',
     inputSchema: {
       type: 'object',
       properties: {
-        collection: collectionSchema,
+        collection: writableCollectionSchema,
         id: { type: 'string', minLength: 1, maxLength: 500 },
         patch: objectSchema,
         confirm: confirmSchema,
@@ -114,7 +116,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        collection: collectionSchema,
+        collection: writableCollectionSchema,
         id: { type: 'string', minLength: 1, maxLength: 500 },
         confirm: confirmSchema,
       },
