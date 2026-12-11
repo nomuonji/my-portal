@@ -843,3 +843,44 @@ test('exact loop-task and research-base provenance refines only the matching nat
  assert.equal(scopes.manyBinding(legacy,graph,'explorationBases').scopeBinding.status,'legacy_ambiguous');
  assert.deepEqual(scopes.manyBinding({...legacy,id:'test-research'},graph,'explorationBases').scopeRefs,['asset:fictional']);
 });
+
+const managerQueue=require('../functions/managerQueue');
+test('Manager cutover compares exact visible queue IDs and never infers ownership from business recognition',()=>{
+ const job={id:'manager-a',projectId:'old-a',status:'active'};
+ const items=[{id:'a',projectId:'old-a',status:'ready',metadata:{queueManagerIds:['manager-a']}},{id:'b',projectId:'old-b',status:'in_progress',scopeRefs:['system:same']},{id:'archived',projectId:'old-a',status:'archived'},{id:'incident',projectId:'old-a',status:'ready',sourceType:'system_incident'}];
+ assert.deepEqual(managerQueue.parity(job,items),{ok:true,legacyCount:1,assignedCount:1,missing:[],extra:[]});
+ assert.equal(managerQueue.parity(job,items.map(x=>x.id==='b'?{...x,metadata:{queueManagerIds:['manager-a']}}:x)).ok,false);
+ const active={...job,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}};
+ assert.equal(scopes.queueMatches(active,items[0]),true);
+ assert.equal(scopes.queueMatches(active,{...items[0],projectId:null}),true);
+ assert.equal(scopes.queueMatches(active,{...items[1],projectId:'old-a'}),false);
+ assert.equal(scopes.queueMatches(active,{...items[0],metadata:{queueManagerIds:['bad','bad']}}),false);
+ assert.throws(()=>managerQueue.assertRunContract(active,{queueRouting:null}),/changed/);
+ assert.deepEqual(managerQueue.legacyAssignments('old-a',[active,{...job,id:'other',status:'archived'}]),['manager-a']);
+});
+test('Manager queue activation refuses open runs and incomplete parity, and preserves contract on later metadata replacement',async()=>{
+ const manager={id:'manager-a',status:'active',projectId:'old-a',metadata:{}};
+ const routing={version:1,mode:'assigned',legacyAlias:'old-a'};
+ const patch={_expectedRevision:1,metadataPatch:{queueRouting:routing}};
+ const update={metadata:{queueRouting:routing}};
+ const collections={'memos/agent-control/managerRuns':[],'memos/agent-control/workItems':[{id:'work',status:'ready',projectId:'old-a',metadata:{queueManagerIds:['manager-a']}}]};
+ const db={collection:path=>({limit:n=>({path,n})})};
+ const tx={get:async q=>({docs:(collections[q.path]||[]).map(r=>({id:r.id,data:()=>r}))})};
+ await managerQueue.validateManagerUpdate(manager,update,patch,manager.id,db,tx);
+ assert.deepEqual(update.metadata.queueRouting,routing);
+ collections['memos/agent-control/workItems'][0].metadata={};
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(manager,update,patch,manager.id,db,tx),/parity failed/);
+ collections['memos/agent-control/managerRuns'].push({id:'run',managerJobId:manager.id,status:'running'});
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(manager,update,patch,manager.id,db,tx),/close existing/);
+ const change={metadata:{other:true}};await managerQueue.validateManagerUpdate({...manager,metadata:{queueRouting:routing}},change,{metadata:{other:true}},manager.id,db,tx);
+ assert.deepEqual(change.metadata.queueRouting,routing);
+});
+test('native assignment is persisted on new work and cannot be retargeted during a claim',async()=>{
+ const jobs=[{id:'manager-a',status:'active',projectId:'old-a',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}},{id:'manager-b',status:'active',projectId:'old-b'}];
+ const db={collection:path=>({limit:n=>({path,n})})},tx={get:async()=>({docs:jobs.map(r=>({id:r.id,data:()=>r}))})};
+ assert.deepEqual((await managerQueue.createMetadata({projectId:'old-a',metadata:{}},db,tx)).queueManagerIds,['manager-a']);
+ assert.deepEqual((await managerQueue.createMetadata({projectId:null,metadata:{}},db,tx,{job:jobs[0],legacyOverride:false})).queueManagerIds,['manager-a']);
+ await assert.rejects(()=>managerQueue.createMetadata({metadata:{queueManagerIds:['manager-b']}},db,tx,{job:jobs[0],legacyOverride:false}),/outside/);
+ await assert.rejects(()=>managerQueue.patchMetadata({status:'running',projectId:'old-a',metadata:{queueManagerIds:['manager-a']}},{metadata:{queueManagerIds:['manager-b']}},{metadataPatch:{queueManagerIds:['manager-b']}},db,tx),/running/);
+ const u={metadata:{note:'updated'}};await managerQueue.patchMetadata({status:'ready',metadata:{queueManagerIds:['manager-a']}},u,{metadata:{note:'updated'}},db,tx);assert.deepEqual(u.metadata.queueManagerIds,['manager-a']);
+});
