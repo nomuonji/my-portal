@@ -88,8 +88,12 @@ try {
     assert.ok(before.agentGuide.instructions.includes('chat_skill_get'));
     assert.ok(before.agentGuide.minimalCustomInstruction.includes('world_map_get'));
     assert.ok(before.agentGuide.minimalCustomInstruction.length<150);
-    assert.equal(before.coverage.projects, 'loaded');
-    assert.equal(before.projects[0].id, 'site-operations');
+    assert.equal(before.coverage.projects, 'not_loaded');
+    assert.deepEqual(before.projects, []);
+    assert.ok(!collectionReads.includes('projects'),'ordinary world directory must not read retired Projects');
+    const historical=await world.get({includeLegacy:true});
+    assert.equal(historical.coverage.projects,'loaded');
+    assert.equal(historical.projects[0].id,'site-operations');
     assert.ok(before.spaces.some(space=>space.id==='seo-space'));
     assert.ok(!before.spaces.some(space=>space.id==='ai-space'));
 
@@ -126,7 +130,7 @@ try {
     const workspace=await world.getWorkspaceIndex();
     assert.deepEqual(workspace.projects,before.projects);
     assert.deepEqual(workspace.skillPacks,before.skillPacks);
-    assert.ok(!collectionReads.some(name=>['spaces','contexts','methods','chatSkills','explorationBases','submarines'].includes(name)),'landing must not load unrelated registries');
+    assert.ok(!collectionReads.some(name=>['projects','spaces','contexts','methods','chatSkills','explorationBases','submarines'].includes(name)),'landing must not load unrelated registries');
     assert.ok(!documentReads.includes('portalContextAtlas/home'),'landing must not read the Guide');
     directoryUnavailable=true;
     const unavailable=await world.getBootstrap();
