@@ -432,7 +432,10 @@ function Dashboard() {
 
     try {
       setCreateError('');
-      await fetchPortalWorld('',{method:'POST',body:JSON.stringify({action:'work_item_create',title,objective:clean(source.objective),priority:source.priority||'medium',status:'ready',executionMode:source.executionMode||'agent',humanReason:clean(source.humanReason),spaceId:source.spaceId||null,sourceType:source.sourceType||'manual',sourceId:source.sourceId||null,...(source.scopeRef?{scopeRefs:[source.scopeRef]}:{}),metadata:{queueManagerIds:source.managerId?[source.managerId]:[]}})});
+      const manager = source.managerId ? managers.find(m => m.id === source.managerId) : null;
+      if (source.managerId && !manager) throw new Error('担当Managerが見つかりません');
+      const legacyProjectId = manager?.metadata?.queueRouting?.mode !== 'assigned' ? manager?.projectId : null;
+      await fetchPortalWorld('',{method:'POST',body:JSON.stringify({action:'work_item_create',...(legacyProjectId ? {projectId:legacyProjectId} : {}),title,objective:clean(source.objective),priority:source.priority||'medium',status:'ready',executionMode:source.executionMode||'agent',humanReason:clean(source.humanReason),spaceId:source.spaceId||null,sourceType:source.sourceType||'manual',sourceId:source.sourceId||null,...(source.scopeRef?{scopeRefs:[source.scopeRef]}:{}),metadata:{queueManagerIds:source.managerId?[source.managerId]:[]}})});
       setDraft({title:'',objective:'',priority:'medium',executionMode:'agent',spaceId:'',scopeRef:'',managerId:''});
       setCreateOpen(false);
     } catch (error) {
