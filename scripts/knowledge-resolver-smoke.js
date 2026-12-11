@@ -700,3 +700,30 @@ test('structural memory manifest write verifies all pinned data before publish; 
  rows.delete(shard.id);
  await assert.rejects(()=>structural.guardSave(tx,db,manifest.id,manifest,clean(manifest),manifest),/missing/);
 });
+
+test('structural recall: shared evidence store and generic channel cannot invent a cross-business affinity',()=>{
+ const {manifest,shard}=structuralFixture();const x=JSON.parse(shard.currentState);
+ x.nodes.push(
+  {id:'channel:kindle',type:'channel',label:'Kindle',aliases:['KDP'],refs:['context:publishing-source']},
+  {id:'system:evidence',type:'system',label:'Market records',aliases:[],refs:['context:market-data']},
+  {id:'brand:unrelated',type:'brand',label:'Unrelated product',aliases:[],refs:['context:other-business']});
+ x.edges.push(
+  {from:'brand:fictional',to:'channel:kindle',rel:'may_monetize_via',state:'hypothesis',ref:'context:publishing-source'},
+  {from:'system:evidence',to:'channel:kindle',rel:'observes',state:'documented',ref:'context:market-data'},
+  {from:'system:evidence',to:'brand:unrelated',rel:'observes',state:'documented',ref:'context:market-data'},
+  {from:'brand:unrelated',to:'channel:kindle',rel:'publishes_via',state:'documented',ref:'context:other-business'});
+ const m=JSON.parse(manifest.currentState);m.nodeCount=x.nodes.length;m.edgeCount=x.edges.length;
+ const rows=[{...manifest,currentState:JSON.stringify(m)},{...shard,currentState:JSON.stringify(x)}];
+ const both=structural.recall(rows,'筆記体のKindle新規企画');
+ assert.ok(both.entities.some(n=>n.id==='brand:fictional'));
+ assert.ok(both.entities.some(n=>n.id==='channel:kindle'));
+ assert.ok(!both.entities.some(n=>n.id==='brand:unrelated'));
+ // Isolate the actual production failure: Kindle -> shared measurements ->
+ // unrelated business. Evidence provenance remains accessible, not transitive.
+ x.edges.pop();m.edgeCount=x.edges.length;
+ const q=structural.recall([{...manifest,currentState:JSON.stringify(m)},{...shard,currentState:JSON.stringify(x)}],'Kindle販売戦略');
+ assert.ok(q.entities.some(n=>n.id==='system:evidence'));
+ assert.ok(q.entities.some(n=>n.id==='brand:fictional'));
+ assert.ok(!q.entities.some(n=>n.id==='brand:unrelated'));
+ assert.ok(q.entities.every(n=>n.observedOn==='2026-12-11'&&n.sourceShard===shard.id));
+});
