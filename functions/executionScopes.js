@@ -92,7 +92,12 @@ function queueMatches(job,item){
  if(item.sourceType==='manager_job'&&item.sourceId===job.id)return true;
  return item.scopeBinding?.status==='explicit'&&item.scopeRefs?.length>0&&item.scopeRefs.every(id=>job.scopeRefs.includes(id));
 }
-function generationScope(job,input){
+function generationScope(job,input,run){
+ if(run?.scopeBinding?.status==='explicit'&&(!same(run.scopeRefs,job.scopeRefs)||job.scopeBinding?.status!=='explicit'||(run.projectId||null)!==(job.projectId||null)))fail('Manager scope changed after run start; start a new run');
+ if(!job.projectId&&job.scopeBinding?.status==='explicit'&&job.scopeRefs?.length){
+  if(input.projectId)fail('scope-only Manager cannot assign a legacy Project');
+  if(own(input,'scopeRefs')&&input.scopeRefs!==undefined&&(!Array.isArray(input.scopeRefs)||!input.scopeRefs.length||!input.scopeRefs.every(id=>job.scopeRefs.includes(id))))fail('generated scope must stay within the Manager scope');
+ }
  if(own(input,'scopeRefs')&&input.scopeRefs!==undefined)return {scopeRefs:input.scopeRefs};
  if(own(input,'projectId')&&input.projectId!==undefined&&input.projectId!==job.projectId)return {};
  return job.scopeBinding?.status==='explicit'?{scopeRefs:job.scopeRefs}:{};
