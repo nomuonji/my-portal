@@ -89,6 +89,7 @@ async function patchBinding(current,patch,db=database(),tx=null){
 }
 function containsScope(row,ref){return Array.isArray(row.scopeRefs)&&row.scopeRefs.includes(ref);}
 function queueMatches(job,item){
+ if(job.scopeBinding?.status==='legacy_conflict'||(job.scopeBinding?.status==='explicit'&&job.scopeBinding.legacyProjectId!==(job.projectId||null)))return false;
  if(job.projectId)return item.projectId===job.projectId;
  if(job.scopeBinding?.status!=='explicit')return true;
  if(!job.scopeRefs?.length)return false;
@@ -96,6 +97,7 @@ function queueMatches(job,item){
  return item.scopeBinding?.status==='explicit'&&item.scopeRefs?.length>0&&item.scopeRefs.every(id=>job.scopeRefs.includes(id));
 }
 function generationScope(job,input,run){
+ if(job.scopeBinding?.status==='explicit'&&job.scopeBinding.legacyProjectId!==(job.projectId||null))fail('legacy scope conflict; review binding');
  if(run&&(run.scopeBinding?.status==='explicit'||job.scopeBinding?.status==='explicit')&&(!same(run.scopeRefs,job.scopeRefs)||run.scopeBinding?.status!==job.scopeBinding?.status||(run.projectId||null)!==(job.projectId||null)))fail('Manager scope changed after run start; start a new run');
  if(!job.projectId&&job.scopeBinding?.status==='explicit'&&job.scopeRefs?.length){
   if(input.projectId)fail('scope-only Manager cannot assign a legacy Project');
@@ -115,10 +117,10 @@ async function migrate(input={},db=database()){
  const graph=await loadGraph(db);
  if(graph.status!=='loaded')fail('graph not configured');
  const result={graphRevision:graph.revision,mode:apply?'apply':'preview',kinds:{},written:0,skippedConcurrent:0};
+ const scans=[];
+ for(const kind of kinds){const col=db.collection(COLLECTIONS[kind]),snap=await col.limit(1001).get();if(snap.docs.length>1000)fail('migration collection exceeds bounded scan: '+kind);scans.push({kind,col,snap});}
  let remaining=limit;
- for(const kind of kinds){
-  const col=db.collection(COLLECTIONS[kind]),snap=await col.limit(1001).get();
-  if(snap.docs.length>1000)fail('migration collection exceeds bounded scan: '+kind);
+ for(const {kind,col,snap} of scans){
   const stats={scanned:snap.docs.length,legacy:0,persisted:0,unscoped:0,pending:0,activeSkipped:0,resolved:0,ambiguous:0,unmapped:0,examples:[]};
   const busy=row=>(kind==='workItems'&&row.status==='running')||(kind==='managerRuns'&&['ready','running'].includes(row.status))||(kind==='organizations'&&row.status==='independent');
   for(const doc of snap.docs){
