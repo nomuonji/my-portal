@@ -10,6 +10,7 @@ const organizationRegistry = require('./organizationRegistry');
 const organizationLifecycle = require('./organizationLifecycle');
 const hqDispatcher = require('./hqDispatcher');
 const executionScopes = require('./executionScopes');
+const managerQueue=require('./managerQueue');
 const { staleManagerRunReason } = require('./managerRunRecovery');
 
 const DATABASE_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
@@ -2482,6 +2483,7 @@ function managerJobPayload(input) {
 }
 
 async function managerJobCreate(input, actor = {}) {
+  if(input.metadata?.queueRouting)throw Error('Use revision-checked existing Manager queue cutover');
   // Compatibility for older connected MCP manifests which do not yet expose
   // organization_create / organizationId. Explicitly opt-in to one-time
   // registration through existing manager_job_create metadata only.
@@ -2690,6 +2692,7 @@ async function managerJobUpdate(input) {
     if (patch.metadataPatch !== undefined) {
       update.metadata = { ...(current.metadata || {}), ...jsonSafe(patch.metadataPatch || {}) };
     }
+    await managerQueue.validateManagerUpdate(current,update,{...patch,_expectedRevision:input.expectedRevision},id,db(),tx);
     tx.update(ref, update);
   });
   return managerJobGet({ id });
@@ -2724,6 +2727,7 @@ async function managerJobHistory(input) {
 
 async function managerJobGetContext(input) {
   const job = await managerJobGet({ id: input.id });
+  const queueRouting=managerQueue.contract(job);
   const [methodContext, workerMethodContext, managerHistory, space, projectSnapshot, workSnapshot, jobWorkSnapshot, operatingModel] = await Promise.all([
     job.methodId
       ? methodGetContext({
@@ -2741,7 +2745,7 @@ async function managerJobGetContext(input) {
       : Promise.resolve(null),
     managerJobHistory({ id: job.id, limit: Math.min(Math.max(Number(input.historyLimit) || 10, 1), 100) }),
     job.spaceId ? spaceGet({ id: job.spaceId }).catch(() => null) : Promise.resolve(null),
-    job.projectId ? db().collection('projects').doc(job.projectId).get() : Promise.resolve(null),
+    !queueRouting&&job.projectId ? db().collection('projects').doc(job.projectId).get() : Promise.resolve(null),
     db().collection(COLLECTIONS.workItems).limit(1000).get(),
     db().collection(COLLECTIONS.workItems).where('sourceId', '==', job.id).limit(1000).get(),
     agentHqOperatingModel(),
@@ -2803,7 +2807,7 @@ async function managerJobGetContext(input) {
       objective: job.objective,
       instructions: job.instructions,
       projectId: job.projectId,
-      scopeRefs: job.scopeRefs || [], scopeBinding: job.scopeBinding || null,
+      scopeRefs: job.scopeRefs || [], scopeBinding: job.scopeBinding || null, queueRouting,
       priority: job.priority,
       concurrencyPolicy: job.concurrencyPolicy || 'skip_if_open',
       observationTargets: jobRotationTargets(job),
@@ -2831,6 +2835,7 @@ async function managerJobGetContext(input) {
     workerMethod: workerMethodContext,
     space,
     project: projectSnapshot && projectSnapshot.exists ? documentToObject(projectSnapshot) : null,
+    structuralScope:queueRouting?{scopeRefs:job.scopeRefs||[],read:{tool:'world_map_get',args:{detail:'structure'}},note:'Manager queue assignment is independent of structural recognition and organization authority.'}:null,
     currentQueue: queue,
     workerEscalations,
     systemIncidents: {
@@ -2931,6 +2936,7 @@ async function managerJobStart(input, actor = {}) {
     }
     tx.set(runRef, {
       ...scope,
+      queueRouting:managerQueue.contract(job),
       managerJobId: jobId,
       title: job.title,
       objective: job.objective || '',
@@ -3150,7 +3156,9 @@ async function managerRunCreateWorkItem(input, actor = {}) {
         },
       },
     });
+    managerQueue.assertRunContract(job,run);
     Object.assign(payload,await executionScopes.bindingFor({...payload,...executionScopes.generationScope(job,input,run)},db(),tx));
+    payload.metadata=await managerQueue.createMetadata(payload,db(),tx,{job:{...job,id:run.managerJobId},legacyOverride:input.projectId!==undefined&&input.projectId!==job.projectId});
     if (payload.status === 'running') throw new Error('Manager-created Work Items cannot start as running; create ready or in_progress');
 
     if (['ready', 'in_progress'].includes(payload.status) && (job.organizationId || job.metadata?.readyRequiresCapabilityMatch === true)) {
@@ -3330,13 +3338,15 @@ function workItemPayload(input) {
 
 async function workItemCreate(input, actor = {}) {
   const payload = workItemPayload(input);
-  Object.assign(payload,await executionScopes.bindingFor({...input,...payload},db()));
   if (payload.status === 'running') throw new Error('running is claim-only; create as ready or in_progress, then call work_item_claim');
   if (payload.spaceId) await spaceGet({ id: payload.spaceId });
   if (payload.workerMethodId) await methodGet({ id: payload.workerMethodId });
   const ref = db().collection(COLLECTIONS.workItems).doc();
   const now = FieldValue.serverTimestamp();
-  await ref.set({
+  await db().runTransaction(async tx=>{
+  Object.assign(payload,await executionScopes.bindingFor({...input,...payload},db(),tx));
+  payload.metadata=await managerQueue.createMetadata(payload,db(),tx);
+  tx.set(ref,{
     ...payload,
     claimedBy: null,
     claimedModel: null,
@@ -3349,6 +3359,7 @@ async function workItemCreate(input, actor = {}) {
     createdBy: createdBy(input.createdBy, actor),
     createdAt: now,
     updatedAt: now,
+  });
   });
   return documentToObject(await ref.get());
 }
@@ -3459,6 +3470,7 @@ async function workItemUpdate(input) {
     if (patch.nextActions !== undefined) update.nextActions = stringArray(patch.nextActions, 100, 3000);
     if (patch.metadata !== undefined) update.metadata = jsonSafe(patch.metadata || {});
     if (patch.metadataPatch !== undefined) update.metadata = { ...(current.metadata || {}), ...jsonSafe(patch.metadataPatch || {}) };
+    await managerQueue.patchMetadata(current,update,patch,db(),tx);
     tx.update(ref, update);
   });
   return workItemGet({ id });
