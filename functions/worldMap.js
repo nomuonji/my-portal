@@ -263,7 +263,7 @@ async function getWorkspaceIndex() {
     warnings:[...(projects.status==='rejected'?['projects: unavailable']:[]),...(packs.status==='rejected'?['skillPacks: unavailable']:[])],
   };
 }
-async function get(options={}) {
+async function get(options={includeLegacy:false}) {
   const results = await Promise.allSettled([
     ensureAgentGuide(),
     options.includeLegacy===false?Promise.resolve([]):listCollection('projects'), listCollection('spaces'), listCollection('methods'),
