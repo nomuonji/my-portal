@@ -785,3 +785,15 @@ test('bounded scope backfill is idempotent, preserves owner/status/revision, ski
  assert.equal((await scopes.migrate({kinds:['workItems'],apply:true,confirm:true},db)).written,0);
  await assert.rejects(()=>scopes.migrate({kinds:['workItems'],apply:true},db),/confirm/);
 });
+
+test('scope conflicts and empty explicit scopes cannot silently widen a Manager queue',async()=>{
+ const {g}=scopeFixture();
+ assert.throws(()=>scopes.explicit([],g),/nonempty/);
+ const job={id:'m',projectId:null,...scopes.explicit(['asset:fictional'],g)};
+ assert.throws(()=>scopes.generationScope(job,{}, {id:'old-run',projectId:null,scopeBinding:{status:'unscoped'},scopeRefs:[]}),/changed/);
+ assert.equal(scopes.queueMatches({...job,scopeRefs:[]},{...job}),false);
+ const row={...scopes.explicit(['asset:fictional'],g,'old-id'),projectId:'single'};
+ const actual=(await scopes.projectRows([row],{}))[0];
+ assert.equal(actual.scopeBinding.status,'legacy_conflict');
+ assert.deepEqual(actual.scopeRefs,[]);
+});
