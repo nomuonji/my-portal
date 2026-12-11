@@ -1239,7 +1239,7 @@ async function handleRpc(message: any, auth: any) {
         if(args.semanticQuery!==undefined){
           const kinds=(args.kinds||["skill","pack","context","problem","research","memory"]).filter((k:string)=>k!=="taste");
           if(kinds.includes("problem")||kinds.includes("memory"))kinds.push("attempt");
-          try{additions.semantic=kinds.length?await knowledgeVector.search(uid,{query:args.semanticQuery,kinds,limit:Math.min(args.limit??6,8)}):{mode:"not_requested",results:[]};}
+          try{additions.semantic=kinds.length?await knowledgeVector.search(uid,{query:args.semanticQuery,kinds,limit:Math.min(args.limit??6,8),includeStructural:kinds.includes('context')}):{mode:"not_requested",results:[]};}
           catch{additions.semantic={mode:"unavailable",reason:"INDEX_UNAVAILABLE",results:[]};}
         }
         if(decisionRank!==undefined){
