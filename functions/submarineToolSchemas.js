@@ -79,7 +79,7 @@ const tools = [
       properties: {
         id: submarineId, name: string('Submarine name.', 120), hull: string('Hull number, e.g. SS-01.', 20), summary: string('What this submarine is for.', 1500),
         mode: { type: 'string', enum: ['standing', 'one_shot'], description: 'standing: recurring mission contract, not proof of scheduling. one_shot: one request.' },
-        mission, loadout, haulCanonical, feedbackActions, projectIds: strings('World Home project IDs.', 20), routineJobIds: strings('Routine jobs that launch it.', 10),
+        mission, loadout, haulCanonical, feedbackActions, projectIds: strings('Legacy World Home Project IDs.', 20), scopeRefs: strings('Typed structural entity IDs.',30), routineJobIds: strings('Routine jobs that launch it.', 10),
         migrateFromDojo: string('道場 id to copy the goal and achievements from.', 80),
         userAuthorized, authorizationNote, actor,
       },
