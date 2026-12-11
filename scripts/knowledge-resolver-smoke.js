@@ -796,4 +796,6 @@ test('scope conflicts and empty explicit scopes cannot silently widen a Manager 
  const actual=(await scopes.projectRows([row],{}))[0];
  assert.equal(actual.scopeBinding.status,'legacy_conflict');
  assert.deepEqual(actual.scopeRefs,[]);
+ assert.equal(scopes.queueMatches({...actual,projectId:null},{projectId:'single'}),false);
+ assert.throws(()=>scopes.generationScope(row,{},row),/conflict/);
 });
