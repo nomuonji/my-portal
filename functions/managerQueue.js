@@ -84,6 +84,12 @@ async function validateManagerUpdate(current,update,patch,id,db,tx){
  const next=contract({metadata:md});
  if(old){
   if(!equal(old,next))fail('active queue contract cannot be changed by generic metadata update');
+  if(own(update,'projectId')&&(update.projectId||null)!==(current.projectId||null)){
+   if(!old.legacyAlias||current.projectId!==old.legacyAlias||update.projectId!==null)fail('assigned Manager legacy partition may only be cleared');
+   if(!Number.isInteger(patch._expectedRevision)||patch._expectedRevision<1)fail('revision-checked native cutover required');
+   if(!current.scopeRefs?.length||!equal(current.scopeRefs,update.scopeRefs)||update.scopeBinding?.status!=='explicit'||update.scopeBinding.legacyProjectId!==null)fail('native cutover must preserve the exact resolved scope');
+   if((await rows(db,tx,runs)).some(r=>r.managerJobId===id&&['ready','running'].includes(r.status)))fail('close existing Manager Runs before native cutover');
+  }
   if(own(update,'metadata'))update.metadata=md;
   return;
  }
