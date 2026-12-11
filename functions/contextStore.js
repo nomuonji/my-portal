@@ -2891,7 +2891,7 @@ async function managerJobStart(input, actor = {}) {
       return;
     }
     const currentMs = Date.now();
-    const scope = executionScopes.needsBinding(job) ? await executionScopes.bindingFor(job,db(),tx) : {scopeRefs:job.scopeRefs,scopeBinding:job.scopeBinding};
+    const scope = await executionScopes.runBinding(job,db(),tx);
     const stale = existingRuns.filter(run => staleManagerRunReason(run, currentMs));
     const open = (job.concurrencyPolicy || 'skip_if_open') === 'skip_if_open'
       && existingRuns.find(run => ['ready', 'running'].includes(run.status)
@@ -2940,7 +2940,7 @@ async function managerJobStart(input, actor = {}) {
       title: job.title,
       objective: job.objective || '',
       instructions: job.instructions || '',
-      projectId: job.projectId || null,
+      projectId: scope.projectId,
       organizationId: job.organizationId || null,
       organizationContext,
       spaceId: job.spaceId || null,
@@ -3119,6 +3119,9 @@ async function managerRunCreateWorkItem(input, actor = {}) {
       throw new Error('targetId must be one of the Manager Job observation targets');
     }
 
+    managerQueue.assertRunContract(job,run);
+    const generationJob=await executionScopes.resolveGenerationJob(job,db(),tx);
+    const generation=executionScopes.generationPlan(generationJob,input,run);
     const payload = workItemPayload({
       title: input.title,
       objective: input.objective,
@@ -3128,7 +3131,7 @@ async function managerRunCreateWorkItem(input, actor = {}) {
       executionMode: input.executionMode || 'agent',
       humanReason: input.humanReason,
       spaceId: input.spaceId !== undefined ? input.spaceId : (job.spaceId || null),
-      projectId: input.projectId !== undefined ? input.projectId : (job.projectId || null),
+      projectId: generation.projectId,
       sourceType: 'manager_job',
       sourceId: run.managerJobId,
       workerMethodId,
@@ -3155,9 +3158,8 @@ async function managerRunCreateWorkItem(input, actor = {}) {
         },
       },
     });
-    managerQueue.assertRunContract(job,run);
-    Object.assign(payload,await executionScopes.bindingFor({...payload,...executionScopes.generationScope(job,input,run)},db(),tx));
-    payload.metadata=await managerQueue.createMetadata(payload,db(),tx,{job:{...job,id:run.managerJobId},legacyOverride:input.projectId!==undefined&&input.projectId!==job.projectId});
+    Object.assign(payload,await executionScopes.bindingFor({...payload,...(generation.scopeRefs!==undefined?{scopeRefs:generation.scopeRefs}:{})},db(),tx));
+    payload.metadata=await managerQueue.createMetadata(payload,db(),tx,{job:{...job,id:run.managerJobId},legacyOverride:generation.legacyOverride});
     if (payload.status === 'running') throw new Error('Manager-created Work Items cannot start as running; create ready or in_progress');
 
     if (['ready', 'in_progress'].includes(payload.status) && (job.organizationId || job.metadata?.readyRequiresCapabilityMatch === true)) {
