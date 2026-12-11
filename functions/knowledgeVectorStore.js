@@ -5,6 +5,7 @@ const {getDocumentDb}=require('./documentDb');
 const helper=require('./selfModelEmbedding');
 const cloud=require('./selfModelCloudEmbedding');
 const resolver=require('./knowledgeResolver');
+const structural=require('./structuralMemory');
 const {MEMORY_POLICY}=require('./memoryEligibility');
 const VERSION=1, SHARD=48, MEMORY_CAP=1000, ATTEMPT_CAP=350, PER_CONTEXT=100, MAX_ROWS=2500;
 const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
@@ -16,10 +17,11 @@ const concat=(...v)=>v.filter(Boolean).join(' / ');
 const safeContext=c=>c?.status==='active'&&!['life-direction-model','private-agent-context','dot-chige-secretary'].includes(c.id);
 const ownerKey=uid=>digest(uid);
 const generationOk=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
-const kindSet=new Set(['skill','pack','context','problem','research','memory','attempt']);
+const kindSet=new Set(['skill','pack','context','problem','research','memory','attempt','entity']);
+const STRUCTURAL_LIMIT=4,STRUCTURAL_MIN_SCORE=0.60;
 function entry(kind,id,title,body,extra={}){
  const value=concat(text(title,88),text(body,268));
- if(!value||!kindSet.has(kind)||typeof id!=='string'||!id||id.length>350||id.includes('/'))return null;
+ if(!value||!kindSet.has(kind)||typeof id!=='string'||!id||id.length>350||(kind!=='entity'&&id.includes('/')))return null;
  const key=kind+':'+id;
  return {key,kind,id,...extra,sha256:digest(value),text:value};
 }
@@ -33,14 +35,38 @@ function attempt(x,contextId){
  if(!outcome||!result)return null;
  return entry('attempt',contextId+':'+x.id,x.action||x.operationKey,concat('結果: '+outcome,text(result,145),text(x.relevance,42),text(x.conditions,32)),{contextId,attemptId:x.id});
 }
-function catalogEntries(data){
- return resolver.project(data).filter(x=>kindSet.has(x.kind)&&x.kind!=='memory'&&(!x.contextId||data.contexts.some(c=>c.id===x.contextId&&safeContext(c)))&&(x.kind!=='context'||data.contexts.some(c=>c.id===x.id&&safeContext(c)))).map(x=>entry(x.kind,x.id,x.title,x.searchText,x.contextId?{contextId:x.contextId}:{})).filter(Boolean);
+// Index the canonical graph locally, not a duplicate business registry. Only
+// documented neighbor descriptions enter this projection. Hypothetical edges
+// and retired identities cannot become semantic evidence.
+function structuralEntries(graph){
+ if(graph?.status!=='loaded')return [];
+ const nodes=new Map(graph.nodes.filter(n=>n.lifecycle!=='retired').map(n=>[n.id,n]));
+ return [...nodes.values()].map(n=>{
+  const related=graph.edges.filter(e=>e.state==='documented'&&(e.from===n.id||e.to===n.id))
+   .map(e=>({e,other:nodes.get(e.from===n.id?e.to:e.from)})).filter(x=>x.other)
+   .sort((a,b)=>Number(Boolean(b.e.note))-Number(Boolean(a.e.note))||a.other.id.localeCompare(b.other.id)||a.e.rel.localeCompare(b.e.rel));
+  const body=concat(n.type,text(n.aliases.join(' / '),110),...related.slice(0,5).map(({e,other})=>concat(e.rel,other.label,text(e.note,100))));
+  return entry('entity',n.id,n.label,body,{entityTitle:n.label,entityType:n.type});
+ }).filter(Boolean);
 }
-async function catalog(){
+function catalogEntries(data){
+ return [...resolver.project(data).filter(x=>kindSet.has(x.kind)&&x.kind!=='memory'&&(!x.contextId||data.contexts.some(c=>c.id===x.contextId&&safeContext(c)))&&(x.kind!=='context'||data.contexts.some(c=>c.id===x.id&&safeContext(c)))).map(x=>entry(x.kind,x.id,x.title,x.searchText,x.contextId?{contextId:x.contextId}:{})).filter(Boolean),...structuralEntries(data.structuralGraph)];
+}
+async function catalog({includeStructural=true}={}){
  const [skills,packs,contexts,research]=await Promise.all([
  require('./chatContextRegistry').listSkills(),require('./skillPackRegistry').list(),require('./contextRegistry').list({}),require('./explorationBaseStore').list({})]);
  for(const r of [skills,packs,contexts,research])checked(Array.isArray(r.items),'KNOWLEDGE_VECTOR_SOURCE_UNAVAILABLE',503);
- return {skills:skills.items,packs:packs.items,contexts:contexts.items.filter(safeContext),research:research.items,coverage:{skills:skills.items.length,packs:packs.items.length,contexts:contexts.items.length,research:research.items.length,possiblyTruncated:skills.items.length>=250||packs.items.length>=100||contexts.items.length>=250||research.items.length>=200}};
+ let graph;
+ if(includeStructural){
+  graph=structural.safeGraph(contexts.items);
+  if(graph.status!=='loaded'){
+   const rows=await require('./contextRegistry').list({domain:structural.DOMAIN,currentOnly:true});
+   checked(Array.isArray(rows.items),'KNOWLEDGE_VECTOR_SOURCE_UNAVAILABLE',503);
+   graph=structural.safeGraph(rows.items);
+  }
+  checked(['loaded','not_configured'].includes(graph.status),'KNOWLEDGE_VECTOR_STRUCTURAL_UNAVAILABLE',503);
+ }
+ return {skills:skills.items,packs:packs.items,contexts:contexts.items.filter(safeContext),research:research.items,structuralGraph:graph,coverage:{skills:skills.items.length,packs:packs.items.length,contexts:contexts.items.length,research:research.items.length,possiblyTruncated:skills.items.length>=250||packs.items.length>=100||contexts.items.length>=250||research.items.length>=200,...(graph?{structuralMemory:{status:graph.status,revision:graph.revision??null,entities:structuralEntries(graph).length}}:{})}};
 }
 function sortEntries(rows){return rows.sort((a,b)=>a.key.localeCompare(b.key));}
 async function memoryWindow(database){
@@ -142,6 +168,7 @@ function pointer(x){
  case 'skill':return {tool:'chat_skill_get',args:{id:x.id}};
  case 'pack':return {tool:'skill_pack_get',args:{id:x.id,resolve:true,manifestOnly:true}};
  case 'context':return {tool:'context_get',args:{id:x.id,includeHistory:false}};
+ case 'entity':return {tool:'world_map_get',args:{detail:'structure',task:x.id}};
  case 'problem':return {tool:'improvement_get',args:{contextId:x.contextId}};
  case 'research':return {tool:'exploration_base_get',args:{id:x.id,view:'brief'}};
  default:fail();
@@ -165,7 +192,8 @@ async function hydrate(x,database,readCatalog){
  return e?.entry.sha256===x.sha256?{title:e.title,authority:e.authority}:null;
 }
 async function search(uid,args,deps={}){
- const q=args.query,limit=args.limit??6,kinds=args.kinds??[...kindSet];
+ const q=args.query,limit=args.limit??6,kinds=args.kinds??[...kindSet].filter(k=>k!=='entity');
+ const includeStructural=args.includeStructural===true;
  checked(typeof q==='string'&&q.trim()&&Array.from(q).length<=500&&Number.isInteger(limit)&&limit>=1&&limit<=10&&Array.isArray(kinds)&&kinds.every(x=>kindSet.has(x)));
  const database=deps.database||db(),r=refs(uid,database),h=manifest(await r.active.get());
  if(!modelOk(h))return {mode:'unavailable',reason:'INDEX_MISSING',results:[]};
@@ -177,15 +205,23 @@ async function search(uid,args,deps={}){
  for(let i=0;i<docs.length;i++){
   const s=manifest(docs[i]);if(s?.generation!==h.generation||s.ordinal!==i||!Array.isArray(s.rows))return {mode:'unavailable',reason:'INDEX_CHANGED',results:[]};
   count+=s.rows.length;
-  for(const x of s.rows)if(kinds.includes(x.kind))scores.push({...meta(x),vector:undefined,score:similarity(vector,x.vector)});
+  for(const x of s.rows)if(kinds.includes(x.kind)||(includeStructural&&x.kind==='entity'))scores.push({...meta(x),vector:undefined,score:similarity(vector,x.vector)});
  }
  if(count!==h.count)return {mode:'unavailable',reason:'INDEX_INCOMPLETE',results:[]};
  let currentCatalog;
- const readCatalog=()=>currentCatalog??=(async()=>{const data=await catalog(),projected=resolver.project(data),entries=catalogEntries(data),titles=new Map(projected.map(x=>[x.kind+':'+x.id,x]));return new Map(entries.map(e=>[e.key,{entry:e,title:titles.get(e.key)?.title,authority:titles.get(e.key)?.authority}]));})();
- const candidates=scores.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key)).slice(0,Math.min(16,limit*2));
- const verified=await Promise.all(candidates.map(async x=>{try{const live=await (deps.hydrate||hydrate)(x,database,readCatalog);return live?{kind:x.kind,id:x.id,...live,score:x.score,read:pointer(x)}:null;}catch{return null;}}));
+ const readCatalog=()=>currentCatalog??=(async()=>{const data=await catalog({includeStructural:includeStructural||kinds.includes('entity')}),projected=resolver.project(data),entries=catalogEntries(data),titles=new Map(projected.map(x=>[x.kind+':'+x.id,x]));return new Map(entries.map(e=>[e.key,{entry:e,title:e.kind==='entity'?e.entityTitle:titles.get(e.key)?.title,authority:e.kind==='entity'?'structural recognition candidate; verify live provenance and conditions':titles.get(e.key)?.authority}]));})();
+ const ordered=scores.sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
+ const candidates=ordered.filter(x=>kinds.includes(x.kind)).slice(0,Math.min(16,limit*2));
+ const verify=async xs=>Promise.all(xs.map(async x=>{try{const live=await (deps.hydrate||hydrate)(x,database,readCatalog);return live?{kind:x.kind,id:x.id,...live,score:x.score,read:pointer(x)}:null;}catch{return null;}}));
+ const verified=await verify(candidates);
  const results=verified.filter(Boolean).slice(0,limit);
- return {mode:'semantic',builtAt:h.builtAt,indexedCount:h.count,coverage:h.coverage,checkedCandidates:candidates.length,staleOrUnavailable:candidates.length-verified.filter(Boolean).length,results,note:'Discovery only. Snapshot is bounded and can omit new records; live projected content checked for each returned pointer. Similarity is not authority or approval. Read canonical records; retain ordinary lexical routing and condition gates.'};
+ // Structural discovery is independent of legacy lexical and semantic hits.
+ // The provisional similarity floor is not a relevance guarantee. Do not
+ // automatically expand candidates or assign execution scope.
+ const entityRows=includeStructural?ordered.filter(x=>x.kind==='entity'&&x.score>=STRUCTURAL_MIN_SCORE).slice(0,STRUCTURAL_LIMIT*2):[];
+ const entityVerified=includeStructural?(await verify(entityRows)).filter(Boolean):[];
+ const structuralCandidates=includeStructural?{status:h.coverage?.catalog?.structuralMemory?.status==='loaded'?'indexed':'not_indexed',indexedRevision:h.coverage?.catalog?.structuralMemory?.revision??null,checkedCandidates:entityRows.length,staleOrUnavailable:entityRows.length-entityVerified.length,minScore:STRUCTURAL_MIN_SCORE,results:entityVerified.slice(0,STRUCTURAL_LIMIT),note:'Advisory candidates only; threshold provisional. Resolve exact entity and inspect provenance. No automatic scope, authority, or attribution.'}:undefined;
+ return {mode:'semantic',builtAt:h.builtAt,indexedCount:h.count,coverage:h.coverage,checkedCandidates:candidates.length,staleOrUnavailable:candidates.length-verified.filter(Boolean).length,results,...(structuralCandidates?{structuralCandidates}:{}),note:'Discovery only. Snapshot is bounded and can omit new records; live projected content checked for each returned pointer. Similarity is not authority or approval. Read canonical records; retain ordinary lexical routing and condition gates.'};
 }
 // Internal read only: one snapshot for a bounded external candidate batch.
 // Never return vectors, source texts or stale pointers through the research MCP.
@@ -208,4 +244,4 @@ async function researchSnapshot(uid,database=db()){
  if(total!==h.count)return {status:'incomplete'};
  return {status:'ready',rows,canaries:h.canaries,builtAt:h.builtAt,indexedCount:rows.length,coverage:h.coverage};
 }
-module.exports={VERSION,SHARD,entry,memory,memoryWindow,attempt,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer,researchSnapshot};
+module.exports={VERSION,SHARD,entry,memory,memoryWindow,attempt,structuralEntries,catalogEntries,corpus,packed,similarity,status,prepare,prior,batch,finalize,search,pointer,researchSnapshot};
