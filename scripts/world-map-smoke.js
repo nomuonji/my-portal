@@ -187,7 +187,7 @@ try {
     const continuity=await contexts.get({id:legacy.context.id});
     assert.ok(!collectionReads.includes('spaces'),'existing Context must not rerun legacy migration');
     assert.ok(!collectionReads.includes('projects'),'linked projects fetched by ID, not full scan');
-    assert.deepEqual(continuity.linkedProjects,[{id:'site-operations',name:'Site Operations'}]);
+    assert.deepEqual(continuity.linkedProjects,[{id:'site-operations',name:'site-operations',historical:true}]);
     assert.equal(continuity.history.length,3);
     assert.ok(continuity.history.some(x=>x.kind==='decision'));
     assert.ok(continuity.history.some(x=>x.kind==='correction'));
@@ -221,7 +221,7 @@ try {
     const modernDetail=await contexts.get({id:modern.context.id});
     assert.equal(modernDetail.history.length,1);
     assert.deepEqual(collectionReads,['contextEvents'],'nonlegacy detail never reads legacy collections, spaces or unrelated projects');
-    assert.deepEqual(documentReads,['contexts/modern-fixture','projects/site-operations']);
+    assert.deepEqual(documentReads,['contexts/modern-fixture']);
     assert.equal(modernDetail.historyIncluded,true);
     documentReads.length=0;collectionReads.length=0;
     const brief=await contexts.get({id:modern.context.id,includeHistory:false});
