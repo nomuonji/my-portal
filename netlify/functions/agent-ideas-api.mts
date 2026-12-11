@@ -771,7 +771,7 @@ export default async (request: Request) => {
         targetSystem:body.targetSystem,slots:body.slots,status:body.status,priority:body.priority,
         maxAccountsPerRun:body.maxAccountsPerRun,expectedRevision:body.expectedRevision,
       }));
-      if(action==='work_item_create')return json(await contextStore.workItemCreate({title:body.title,objective:body.objective,instructions:body.instructions,priority:body.priority,status:body.status,executionMode:body.executionMode,humanReason:body.humanReason,spaceId:body.spaceId,scopeRefs:body.scopeRefs,sourceType:body.sourceType,sourceId:body.sourceId,metadata:body.metadata||{}},{agent:'portal-ui',model:'my-portal-ui'}));
+      if(action==='work_item_create')return json(await contextStore.workItemCreate({title:body.title,objective:body.objective,instructions:body.instructions,priority:body.priority,status:body.status,executionMode:body.executionMode,humanReason:body.humanReason,spaceId:body.spaceId,projectId:body.projectId,scopeRefs:body.scopeRefs,sourceType:body.sourceType,sourceId:body.sourceId,metadata:body.metadata||{}},{agent:'portal-ui',model:'my-portal-ui'}));
       if (action === "manager_job_create") {
         return json(await contextStore.managerJobCreate({
           id: body.id,
