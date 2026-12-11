@@ -899,3 +899,21 @@ test('native assigned Manager does not need a legacy Project alias',()=>{
  assert.equal(managerQueue.matches(job,{projectId:'old-id'}),false);
  assert.deepEqual(managerQueue.legacyAssignments('old-id',[{...job,status:'active'}]),[]);
 });
+
+
+test('explicit creation is visible both before and after verified Manager cutover',async()=>{
+ const legacy={id:'manager-a',status:'active',projectId:'old-a',metadata:{}};
+ const native={...legacy,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}};
+ let jobs=[legacy];
+ const db={collection:path=>({limit:n=>({path,n})})};
+ const tx={get:async()=>({docs:jobs.map(j=>({id:j.id,data:()=>j}))})};
+ const metadata={queueManagerIds:['manager-a']};
+ await assert.rejects(()=>managerQueue.createMetadata({projectId:null,metadata},db,tx),/matching project partition/);
+ await assert.rejects(()=>managerQueue.createMetadata({projectId:'old-b',metadata},db,tx),/matching project partition/);
+ const pre={projectId:'old-a',metadata:await managerQueue.createMetadata({projectId:'old-a',metadata},db,tx)};
+ assert.equal(scopes.queueMatches(legacy,pre),true);
+ jobs=[native];
+ const post={projectId:null,metadata:await managerQueue.createMetadata({projectId:null,metadata},db,tx)};
+ assert.equal(scopes.queueMatches(native,post),true);
+ assert.equal(scopes.queueMatches({...native,id:'manager-b'},post),false);
+});
