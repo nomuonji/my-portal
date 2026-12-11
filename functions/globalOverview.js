@@ -16,6 +16,7 @@ const date = v => typeof v === 'string' ? v : null;
 const {ROOTS,buildPurposeTree,treeText}=require('../src/components/purposeTree');
 const HIERARCHY_ID='global-purpose-hierarchy';
 function excludedContext(c){
+  if(require('./structuralMemory').tagged(c))return true;
   return c.id===HIERARCHY_ID||c.id==='dot-chige-secretary'||(c.domains||[]).some(d=>d==='private-agent-context'||d==='chige-secretary');
 }
 // Hierarchy configuration owns placement only, never progress, status or evaluation.
