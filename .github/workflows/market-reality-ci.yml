@@ -4,7 +4,7 @@ on:
     paths:
       - 'functions/marketReality*'
       - 'src/components/MarketReality.js'
-      - 'src/components/marketRealityListing.js'
+      - 'src/components/marketRealityListing.mjs'
       - 'netlify/functions/document-db-api.mts'
       - 'netlify/functions/mcp.mts'
       - 'scripts/market-reality-smoke.js'
