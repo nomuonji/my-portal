@@ -2483,7 +2483,7 @@ function managerJobPayload(input) {
 }
 
 async function managerJobCreate(input, actor = {}) {
-  if(input.metadata?.queueRouting)throw Error('Use revision-checked existing Manager queue cutover');
+  if(input.metadata?.queueRouting){const c=managerQueue.contract(input);if(c.legacyAlias!==null||input.projectId)throw Error('New Manager queue must be native; existing legacy partition requires verified cutover');}
   // Compatibility for older connected MCP manifests which do not yet expose
   // organization_create / organizationId. Explicitly opt-in to one-time
   // registration through existing manager_job_create metadata only.
