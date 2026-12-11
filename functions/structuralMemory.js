@@ -31,6 +31,7 @@ function parseRecord(row){
  for(const n of x.nodes){
   if(!n||!idOk(n.id)||!TYPES.has(n.type)||!str(n.label,220)||!array(n.aliases,30)||!n.aliases.every(a=>str(a,160))||!array(n.refs,30)||!n.refs.length||!n.refs.every(a=>str(a,500)))fail('invalid node');
   if(!n.id.startsWith(n.type==='repository'?'repo:':n.type==='reference'?'context:':n.type+':'))fail('node type/id mismatch '+n.id);
+  if(n.lifecycle!==undefined&&!['active','retired'].includes(n.lifecycle))fail('invalid entity lifecycle '+n.id);
  }
  for(const e of x.edges){
   if(!e||!idOk(e.from)||!idOk(e.to)||!RELS.has(e.rel)||!str(e.ref,500)||!['documented','hypothesis'].includes(e.state)||(e.note!==undefined&&!str(e.note,1000)))fail('invalid relation');
@@ -61,6 +62,18 @@ function collectGraph(rows){
  if(nodes.length!==manifest.nodeCount||edges.length!==manifest.edgeCount||legacyScopes.length!==manifest.legacyScopeCount)fail('manifest count mismatch');
  return {status:'loaded',revision:m.revision,manifest,nodes,edges,legacyScopes};
 }
+// IDs are durable referents across current and historical execution records,
+// not disposable rows. Retirement keeps a tombstone; only current recall and
+// new explicit bindings exclude it. This protects even external readers and
+// historical aliases that cannot be enumerated by a local reverse scan.
+function validateIdentityContinuity(previous,next){
+ if(previous?.status!=='loaded')return;
+ const ids=new Set(next.nodes.map(n=>n.id));
+ const missing=previous.nodes.filter(n=>!ids.has(n.id)).map(n=>n.id);
+ if(missing.length)fail('stable entity IDs cannot be removed; retire with provenance: '+missing.slice(0,8).join(', '));
+ const aliases=new Set(next.legacyScopes.map(x=>x.legacyProjectId));
+ if(previous.legacyScopes.some(x=>!aliases.has(x.legacyProjectId)))fail('historical legacy aliases cannot be removed');
+}
 function safeGraph(rows){
  try{return collectGraph(Array.isArray(rows)?rows:[])}catch(e){return {status:'invalid',reason:String(e.message||e).slice(0,300)}}
 }
@@ -78,7 +91,7 @@ function recall(rows,task){
  const q=norm(task);
  if(!q)return {...out,legacyScopes:g.legacyScopes};
  const byId=new Map(g.nodes.map(n=>[n.id,n]));
- const seeds=g.nodes.map(n=>{
+ const seeds=g.nodes.filter(n=>n.lifecycle!=='retired').map(n=>{
   const matched=[...new Set([n.label,...n.aliases].map(norm))].filter(a=>matches(q,a));
   return {id:n.id,matched,score:matched.reduce((s,a)=>s+Math.min(40,a.length),0)};
  }).filter(s=>s.matched.length).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id)).slice(0,5);
@@ -100,7 +113,7 @@ function recall(rows,task){
    let count=0;
    for(const e of neighbors){
     const other=e.from===f.id?e.to:e.from;
-    if(other===f.id||f.path.includes(other))continue;
+    if(other===f.id||f.path.includes(other)||byId.get(other).lifecycle==='retired')continue;
     if(depth===2&&hubs.has(byId.get(other).type))continue;
     if(!seen.has(other)&&seen.size>=24)continue;
     if(used.size>=32)break;
@@ -140,12 +153,15 @@ async function guardSave(tx,database,id,old,data,raw){
  const col=database.collection('contexts');
  if(id===MANIFEST){
   if(data.status!=='active')fail('manifest cannot be archived');
-  const snaps=await Promise.all(value.shards.map(s=>tx.get(col.doc(s))));
-  const rows=snaps.map((s,i)=>s.exists?{...s.data(),id:value.shards[i]}:null).filter(Boolean);
-  collectGraph([{...data,id,revision:(Number(old.revision)||0)+1},...rows]);
+  const previous=old.currentState?parseRecord({...old,id}):null;
+  const ids=[...new Set([...value.shards,...(previous?.shards||[])])];
+  const snaps=await Promise.all(ids.map(s=>tx.get(col.doc(s))));
+  const rows=snaps.map((s,i)=>s.exists?{...s.data(),id:ids[i]}:null).filter(Boolean);
+  const next=collectGraph([{...data,id,revision:(Number(old.revision)||0)+1},...rows]);
+  if(previous)validateIdentityContinuity(collectGraph([{...old,id},...rows]),next);
  }else{
   const m=await tx.get(col.doc(MANIFEST));
   if(m.exists&&parseRecord({...m.data(),id:MANIFEST}).shards.includes(id))fail('published shard is immutable; stage replacement and switch manifest');
  }
 }
-module.exports={DOMAIN,MANIFEST,tagged,parseRecord,collectGraph,safeGraph,recall,resolve,guardSave};
+module.exports={DOMAIN,MANIFEST,tagged,parseRecord,collectGraph,safeGraph,recall,resolve,guardSave,validateIdentityContinuity};
