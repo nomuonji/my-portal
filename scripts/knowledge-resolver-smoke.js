@@ -917,3 +917,35 @@ test('explicit creation is visible both before and after verified Manager cutove
  assert.equal(scopes.queueMatches(native,post),true);
  assert.equal(scopes.queueMatches({...native,id:'manager-b'},post),false);
 });
+
+
+test('identity continuity permits factual evolution but rejects ID reuse and historical alias rebinding',()=>{
+ const {g}=scopeFixture();
+ const original=g.nodes.find(n=>n.id==='asset:fictional');
+ const changed={...g,nodes:g.nodes.map(n=>n.id===original.id?{...n,label:'改訂版の練習帳',aliases:['改訂教材'],refs:['context:fictional-material@3','context:new-source'],lifecycle:'retired'}:n),edges:g.edges.slice(0,1)};
+ structural.validateIdentityContinuity(g,changed);
+ assert.throws(()=>structural.validateIdentityContinuity(g,{...changed,nodes:changed.nodes.map(n=>n.id===original.id?{...n,refs:['context:unrelated-business']}:n)}),/lost its provenance/);
+ const alias=g.legacyScopes.find(s=>s.legacyProjectId==='old-id');
+ assert.throws(()=>structural.validateIdentityContinuity(g,{...g,legacyScopes:g.legacyScopes.map(s=>s===alias?{...s,entityIds:['audience:fictional']}:s)}),/cannot be rebound/);
+ structural.validateIdentityContinuity(g,{...g,legacyScopes:g.legacyScopes.map(s=>s===alias?{...s,entityIds:[...s.entityIds].reverse(),legacyStatus:'retired'}:s)});
+});
+test('market selectors remain bounded source pointers and preserve hypothesis status',()=>{
+ const {manifest,shard}=structuralFixture();
+ const x=JSON.parse(shard.currentState);
+ x.nodes.find(n=>n.id==='asset:fictional').refs.push('market-reality:business:KDP');
+ x.nodes.find(n=>n.id==='brand:fictional').refs.push('market-reality:business:教材販売');
+ const rows=[manifest,{...shard,currentState:JSON.stringify(x)}];
+ const result=structural.recall(rows,'筆記体の新規企画');
+ const own=result.marketEvidenceReads.find(r=>r.args.business==='教材販売');
+ const indirect=result.marketEvidenceReads.find(r=>r.args.business==='KDP');
+ assert.equal(own.pathState,'seed');
+ assert.equal(indirect.pathState,'hypothesis');
+ assert.equal(indirect.entityId,'asset:fictional');
+ assert.deepEqual(indirect.args,{business:'KDP',limit:10});
+ assert.equal(indirect.tool,'market_reality_list');
+ assert.match(indirect.attribution,/not proof/);
+ assert.deepEqual(structural.recall(rows,'今日の天気').marketEvidenceReads,[]);
+ assert.equal(structural.recall(rows,'asset:fictional').marketEvidenceReads.find(r=>r.args.business==='KDP').pathState,'seed');
+ x.nodes[0].refs.push('market-reality:business:');
+ assert.equal(structural.safeGraph([manifest,{...shard,currentState:JSON.stringify(x)}]).status,'invalid');
+});
