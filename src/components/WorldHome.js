@@ -24,7 +24,7 @@ import {
   PsychologyAlt as ThinkingIcon,
   Dashboard as HqIcon,
 } from '@mui/icons-material';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import ContextPanel from './ContextPanel';
 import StructuralMemoryPanel from './StructuralMemoryPanel';
 import AgentMemoryPanel from './AgentMemoryPanel';
@@ -141,7 +141,15 @@ export default function WorldHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState(()=>new URLSearchParams(window.location.search).get('view')==='structure'?'structure':'all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('view');
+  const tab = SEARCH_TABS.some(t => t.id === view) ? view : 'all';
+  const setTab = (next) => setSearchParams(previous => {
+    const params = new URLSearchParams(previous);
+    if (next === 'all') params.delete('view');
+    else params.set('view', next);
+    return params;
+  });
   const [structure,setStructure]=useState(null);
   const [structureError,setStructureError]=useState('');
   const [expanded, setExpanded] = useState(null);
