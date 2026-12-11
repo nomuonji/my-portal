@@ -111,7 +111,7 @@ test('structural candidates stay separate, reject low similarity and stale proje
  ];
  const negative=Buffer.alloc(768);negative.writeInt8(127,1);
  await k.prepare(uid,{generation:g},db,async()=>({rows,coverage:{catalog:{structuralMemory:{status:'loaded',revision:4,entities:3}}}}));
- await k.batch(uid,{generation:g,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:r.id==='brand:irrelevant'?negative.toString('base64'):packed()}))});
+ await k.batch(uid,{generation:g,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:r.id==='brand:irrelevant'?negative.toString('base64'):packed()}))},db);
  await k.finalize(uid,{generation:g,canaries:canaries()},db);
  const deps={database:db,query:async()=>vector(),hydrate:async x=>x.id==='brand:stale'?null:{title:'live'}};
  const plain=await k.search(uid,{query:'public task',kinds:['context'],limit:2},deps);
