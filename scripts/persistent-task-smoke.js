@@ -61,3 +61,13 @@ test('shared loop prompt is not a standalone task; turn boundary does not imply 
  assert.equal(r.counts.tasks,4);
  assert.equal(r.items.find(t=>t.id==='legacy:treasure-kw').loop.state,'hold');
 });
+
+test('loop catalog exposes existing native entity references without adding tasks or changing adapters',()=>{
+ const a=buildCatalog({items:[{...e.items[0],scopeRefs:['asset:fictional']},{...e.items[1],scopeRefs:['tool:keyword-treasury']}],support:[{...e.support[0],scopeRefs:['system:my-portal']}]},refs.map(x=>({...x,scopeRefs:['system:my-portal']})));
+ assert.equal(a.counts.tasks,4);
+ assert.deepEqual(a.items.find(x=>x.id==='legacy:treasure-kw').scopeRefs,['tool:keyword-treasury']);
+ assert.equal(a.items.find(x=>x.id==='legacy:treasure-kw').status,'paused');
+ assert.equal(a.items.find(x=>x.id==='legacy:viral-post').title,'バズ投稿試作');
+ assert.equal(a.items.find(x=>x.id==='legacy:viral-post').loop.read.tool,'submarine_get');
+ assert.deepEqual(a.items.find(x=>x.id==='activity:my-world-character-creation').scopeRefs,['system:my-portal']);
+});
