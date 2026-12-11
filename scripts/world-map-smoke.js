@@ -91,9 +91,9 @@ try {
     assert.equal(before.coverage.projects, 'not_loaded');
     assert.deepEqual(before.projects, []);
     assert.ok(!collectionReads.includes('projects'),'ordinary world directory must not read retired Projects');
-    const historical=await world.get({includeLegacy:true});
-    assert.equal(historical.coverage.projects,'loaded');
-    assert.equal(historical.projects[0].id,'site-operations');
+    const legacyDirectory=await world.get({includeLegacy:true});
+    assert.equal(legacyDirectory.coverage.projects,'loaded');
+    assert.equal(legacyDirectory.projects[0].id,'site-operations');
     assert.ok(before.spaces.some(space=>space.id==='seo-space'));
     assert.ok(!before.spaces.some(space=>space.id==='ai-space'));
 
