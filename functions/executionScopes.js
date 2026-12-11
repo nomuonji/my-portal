@@ -25,6 +25,7 @@ function explicit(refs,graph,legacyProjectId){
   if(graph?.status!=='loaded')fail('current structural graph unavailable');
   const ids=new Set(graph.nodes.map(n=>n.id));
   if(refs.some(id=>!ids.has(id)))fail('unknown entity ID');
+  if(refs.some(id=>graph.nodes.find(n=>n.id===id)?.lifecycle==='retired'))fail('retired entity cannot receive a new explicit binding');
  }
  return {scopeRefs:[...refs],scopeBinding:{status:'explicit',legacyProjectId:legacyProjectId||null,graphRevision:graph?.revision??null,candidates:[]}};
 }
@@ -100,7 +101,13 @@ function manyBinding(row,graph,kind){
  if(graph?.status!=='loaded')return {scopeRefs:[],scopeBinding:{...base,status:'unavailable'}};
  // Only exact source Context references are direct evidence. No label/keyword
  // matching and no propagation through other graph relationships.
- const direct=kind==='contexts'&&row.id?graph.nodes.filter(n=>n.refs.some(r=>r==='context:'+row.id||r.startsWith('context:'+row.id+'@'))).map(n=>n.id):[];
+ const prefix=kind==='contexts'?'context:':kind==='explorationBases'?'exploration-base:':kind==='submarines'?'loop-task:legacy:':null;
+ const source=prefix&&row.id?prefix+row.id:null;
+ const direct=source?graph.nodes.filter(n=>n.lifecycle!=='retired'&&n.refs.some(r=>r===source||r.startsWith(source+'@'))).map(n=>n.id):[];
+ // Exact native-contract evidence is more specific than a former workspace.
+ // Do not treat an old submarine adapter as an independent activity or infer
+ // its target from unrelated Project entities.
+ if(kind!=='contexts'&&direct.length)return {scopeRefs:distinct(direct),scopeBinding:{...base,status:'legacy_source_reference'}};
  const refs=[...direct],ambiguous=[],unmapped=[];
  for(const id of ids){
   const group=graph.legacyScopes.find(x=>x.legacyProjectId===id);
@@ -172,7 +179,8 @@ async function migrate(input={},db=database()){
  let remaining=limit;
  for(const {kind,col,snap} of scans){
   const stats={scanned:snap.docs.length,legacy:0,persisted:0,unscoped:0,pending:0,activeSkipped:0,resolved:0,ambiguous:0,unmapped:0,examples:[]};
-  const multi=multiKinds.has(kind),needs=multi?needsMany:needsBinding,derive=row=>multi?manyBinding(row,graph,kind):projectBinding(row,graph),legacy=row=>multi?legacyIds(row):row.projectId||null;
+  const multi=multiKinds.has(kind),derive=row=>multi?manyBinding(row,graph,kind):projectBinding(row,graph),legacy=row=>multi?legacyIds(row):row.projectId||null;
+  const needs=row=>(multi?needsMany(row):needsBinding(row))||(['explorationBases','submarines'].includes(kind)&&row.scopeBinding?.status==='legacy_ambiguous'&&derive(row).scopeBinding.status==='legacy_source_reference');
   stats.protectedSkipped=0;
   const busy=row=>(kind==='workItems'&&row.status==='running')||(kind==='managerRuns'&&['ready','running'].includes(row.status))||(kind==='organizations'&&row.status==='independent')||(kind==='explorationBases'&&!!row.openRunId)||(kind==='submarines'&&!!row.openSortieId);
   for(const doc of snap.docs){
