@@ -1012,3 +1012,16 @@ test('assigned Manager with a missing stored binding recovers only exact legacy 
  const ambiguous={...job,projectId:'old-id',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-id'}}};
  await assert.rejects(()=>scopes.runBinding(ambiguous,db,tx),/resolved scopeRefs/);
 });
+
+test('duplicate portfolio reads defer to exact structural pointer without dropping uncovered fallback',()=>{
+ const {dedupePortfolio}=require('../functions/knowledgeResolver');
+ const targets=['english','commerce'].map(contextId=>({contextId,title:contextId,revision:2,matchedAliases:['term'],read:{tool:'context_get',args:{id:contextId,includeHistory:false}}}));
+ const p={status:'loaded',targets,note:'Recognition only'};
+ assert.equal(dedupePortfolio(p,{status:'invalid'}),p);
+ const graph={status:'loaded',sourceReads:[{tool:'context_get',args:{id:'english',includeHistory:false}},{tool:'context_get',args:{id:'commerce',includeHistory:true}}]};
+ const r=dedupePortfolio(p,graph);
+ assert.deepEqual(r.targets.map(t=>t.contextId),['commerce']);
+ assert.deepEqual(r.coveredByStructural.map(t=>t.contextId),['english']);
+ assert.equal(p.targets.length,2);
+ assert.equal(dedupePortfolio(p,{status:'loaded',sourceReads:[]}),p);
+});
