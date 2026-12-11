@@ -1,0 +1,141 @@
+'use strict';
+// Typed scope references are recognition/attribution, never permission.
+// Legacy queue partitions remain exact during transition.
+const structural=require('./structuralMemory');
+const {getDocumentDb}=require('./documentDb');
+const database=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
+const COLLECTIONS={workItems:'memos/agent-control/workItems',managerJobs:'memos/agent-control/managerJobs',managerRuns:'memos/agent-control/managerRuns',organizations:'memos/agent-control/organizations'};
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const distinct=x=>[...new Set(x)];
+const idOk=id=>typeof id==='string'&&id.length<=180&&/^[a-z][a-z0-9-]*:[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(id);
+const fail=s=>{throw Error('Execution scope: '+s)};
+async function loadGraph(db=database(),tx=null){
+ const col=db.collection('contexts'),get=ref=>tx?tx.get(ref):ref.get();
+ const m=await get(col.doc(structural.MANIFEST));
+ if(!m.exists)return {status:'not_configured'};
+ const manifest={...m.data(),id:structural.MANIFEST};
+ const value=structural.parseRecord(manifest);
+ const rows=await Promise.all(value.shards.map(id=>get(col.doc(id))));
+ return structural.collectGraph([manifest,...rows.filter(x=>x.exists).map(x=>({...x.data(),id:x.id}))]);
+}
+function explicit(refs,graph,legacyProjectId){
+ if(!Array.isArray(refs)||refs.length>30||!refs.every(idOk)||distinct(refs).length!==refs.length)fail('scopeRefs must be unique typed entity IDs (max 30)');
+ if(refs.length){
+  if(graph?.status!=='loaded')fail('current structural graph unavailable');
+  const ids=new Set(graph.nodes.map(n=>n.id));
+  if(refs.some(id=>!ids.has(id)))fail('unknown entity ID');
+ }
+ return {scopeRefs:[...refs],scopeBinding:{status:'explicit',legacyProjectId:legacyProjectId||null,graphRevision:graph?.revision??null,candidates:[]}};
+}
+function repoEvidence(row,graph){
+ const md=row.metadata||{};
+ const issue=typeof row.sourceId==='string'&&row.sourceId.match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#\d+$/);
+ const values=[md.repo,md.repository,md.execution?.repo,md.execution?.repository,issue?.[1]];
+ return distinct(values.filter(s=>typeof s==='string').map(s=>s.replace(/^https:\/\/github\.com\//,'').replace(/\.git$/,'')).map(s=>'repo:'+s)).filter(id=>graph.nodes.some(n=>n.id===id&&n.type==='repository'));
+}
+function projectBinding(row,graph){
+ const legacyProjectId=typeof row.projectId==='string'&&row.projectId.trim()?row.projectId:null;
+ const base={legacyProjectId,graphRevision:graph?.revision??null,candidates:[]};
+ if(!legacyProjectId)return {scopeRefs:[],scopeBinding:{...base,status:'unscoped'}};
+ if(graph?.status!=='loaded')return {scopeRefs:[],scopeBinding:{...base,status:'unavailable'}};
+ const mapped=graph.legacyScopes.find(s=>s.legacyProjectId===legacyProjectId);
+ if(!mapped)return {scopeRefs:[],scopeBinding:{...base,status:'unmapped'}};
+ const candidates=[...mapped.entityIds];
+ const owner=row.organizationId||row.metadata?.organizationId;
+ const org=owner?'organization:'+owner:null;
+ const repos=repoEvidence(row,graph);
+ const relatedRepos=repos.filter(id=>graph.edges.some(e=>e.to===id&&e.rel==='references_repository'&&e.state==='documented'&&candidates.includes(e.from)));
+ const repoOwners=distinct(graph.edges.filter(e=>relatedRepos.includes(e.to)&&e.rel==='references_repository'&&e.state==='documented'&&candidates.includes(e.from)).map(e=>e.from));
+ const selected=org&&candidates.includes(org)?[org]:candidates.length===1?candidates:repoOwners.length===1?repoOwners:[];
+ return {scopeRefs:distinct([...selected,...relatedRepos]),scopeBinding:{...base,status:selected.length?(org===selected[0]?'legacy_organization':candidates.length===1?'legacy_single':'legacy_repository'):'legacy_ambiguous',candidates:selected.length?[]:candidates}};
+}
+function needsBinding(row){
+ if(!row||row.scopeBinding?.status==='explicit')return false;
+ return !row.scopeBinding||['unavailable','unmapped'].includes(row.scopeBinding.status)||row.scopeBinding.legacyProjectId!==(row.projectId||null);
+}
+function projectRow(row,graph){
+ if(!row||!needsBinding(row))return row;
+ return {...row,...projectBinding(row,graph),scopeProjection:'derived_not_persisted'};
+}
+async function loadAvailable(db=database(),tx=null){
+ try{return await loadGraph(db,tx)}catch{return {status:'unavailable'}}
+}
+async function projectRows(rows,db=database()){
+ const graph=rows.some(r=>r?.projectId&&needsBinding(r))?await loadAvailable(db):null;
+ return rows.map(r=>projectRow(r,graph));
+}
+async function projectOne(row,db=database()){return (await projectRows([row],db))[0]}
+async function bindingFor(input,db=database(),tx=null){
+ if(own(input,'scopeRefs')&&input.scopeRefs!==undefined)return explicit(input.scopeRefs,input.scopeRefs?.length?await loadGraph(db,tx):null,input.projectId);
+ if(!input.projectId)return projectBinding(input,null);
+ return projectBinding(input,await loadAvailable(db,tx));
+}
+async function patchBinding(current,patch,db=database(),tx=null){
+ if(!own(patch,'projectId')&&!own(patch,'scopeRefs'))return {};
+ const legacy=own(patch,'projectId')?(patch.projectId||null):(current.projectId||null);
+ if(own(patch,'scopeRefs')){
+  if(current.status==='running'&&(!same(current.scopeRefs||[],patch.scopeRefs)||legacy!==(current.projectId||null)))fail('cannot retarget an active claim');
+  return bindingFor({...current,projectId:legacy,scopeRefs:patch.scopeRefs},db,tx);
+ }
+ if(current.scopeBinding?.status==='explicit'){
+  if(legacy!==(current.projectId||null))fail('explicit scope cannot be changed by legacy Project alone');
+  return {};
+ }
+ if(current.status==='running'&&legacy!==(current.projectId||null))fail('cannot retarget an active claim');
+ return projectBinding({...current,...patch,projectId:legacy},legacy?await loadAvailable(db,tx):null);
+}
+function containsScope(row,ref){return Array.isArray(row.scopeRefs)&&row.scopeRefs.includes(ref);}
+function queueMatches(job,item){
+ if(job.projectId)return item.projectId===job.projectId;
+ if(job.scopeBinding?.status!=='explicit'||!job.scopeRefs?.length)return true;
+ if(item.sourceType==='manager_job'&&item.sourceId===job.id)return true;
+ return item.scopeBinding?.status==='explicit'&&item.scopeRefs?.length>0&&item.scopeRefs.every(id=>job.scopeRefs.includes(id));
+}
+function generationScope(job,input){
+ if(own(input,'scopeRefs')&&input.scopeRefs!==undefined)return {scopeRefs:input.scopeRefs};
+ if(own(input,'projectId')&&input.projectId!==undefined&&input.projectId!==job.projectId)return {};
+ return job.scopeBinding?.status==='explicit'?{scopeRefs:job.scopeRefs}:{};
+}
+async function migrate(input={},db=database()){
+ const kinds=input.kinds??Object.keys(COLLECTIONS);
+ if(!Array.isArray(kinds)||!kinds.length||distinct(kinds).length!==kinds.length||kinds.some(k=>!own(COLLECTIONS,k)))fail('invalid migration kinds');
+ const limit=input.limit??40;
+ if(!Number.isInteger(limit)||limit<1||limit>100)fail('limit 1..100 required');
+ const apply=input.apply===true;
+ if(apply&&input.confirm!==true)fail('confirm=true required for migration');
+ const graph=await loadGraph(db);
+ if(graph.status!=='loaded')fail('graph not configured');
+ const result={graphRevision:graph.revision,mode:apply?'apply':'preview',kinds:{},written:0,skippedConcurrent:0};
+ let remaining=limit;
+ for(const kind of kinds){
+  const col=db.collection(COLLECTIONS[kind]),snap=await col.limit(1001).get();
+  if(snap.docs.length>1000)fail('migration collection exceeds bounded scan: '+kind);
+  const stats={scanned:snap.docs.length,legacy:0,persisted:0,unscoped:0,pending:0,activeSkipped:0,resolved:0,ambiguous:0,unmapped:0,examples:[]};
+  const busy=row=>(kind==='workItems'&&row.status==='running')||(kind==='managerRuns'&&['ready','running'].includes(row.status))||(kind==='organizations'&&row.status==='independent');
+  for(const doc of snap.docs){
+   const row=doc.data();
+   if(!row.projectId){stats.unscoped++;continue}
+   stats.legacy++;
+   if(!needsBinding(row)){stats.persisted++;continue}
+   const next=projectBinding(row,graph);stats.pending++;
+   if(next.scopeBinding.status==='legacy_ambiguous')stats.ambiguous++;else if(next.scopeBinding.status==='unmapped')stats.unmapped++;else stats.resolved++;
+   if(stats.examples.length<6)stats.examples.push({id:doc.id,...next});
+   if(busy(row)){stats.activeSkipped++;continue}
+   if(!apply||remaining===0||next.scopeBinding.status==='unmapped')continue;
+   const ref=col.doc(doc.id);
+   const wrote=await db.runTransaction(async tx=>{
+    const live=await tx.get(ref);if(!live.exists)return false;
+    const current=live.data();
+    if(current.projectId!==row.projectId||!needsBinding(current)||Number(current.revision||0)!==Number(row.revision||0)||busy(current))return false;
+    const manifest=await tx.get(db.collection('contexts').doc(structural.MANIFEST));
+    if(!manifest.exists||Number(manifest.data().revision)!==graph.revision)fail('graph changed; retry migration');
+    tx.update(ref,projectBinding(current,graph));return true;
+   });
+   if(wrote){remaining--;result.written++;stats.persisted++;stats.pending--;}else result.skippedConcurrent++;
+  }
+  result.kinds[kind]=stats;
+ }
+ return {...result,legacyFieldsRetained:true,note:'Only scopeRefs/scopeBinding added. Legacy queue boundaries, permission and lifecycle unchanged. Ambiguous candidates are not selected scopes. Repeat preview to measure pending.'};
+}
+module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,migrate};
