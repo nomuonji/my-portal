@@ -62,7 +62,7 @@ test('release proof is domain-separated, short lived, rejects tampering and miss
 });
 
 test('search coverage and cursor are tied to the applied filter, not editor text',async()=>{
- const {initialListing,beginListing,completeListing,failListing,emptyListingMessage}=require('../src/components/marketRealityListing');
+ const {initialListing,beginListing,completeListing,failListing,emptyListingMessage}=await import('../src/components/marketRealityListing.mjs');
  const owner='fixture-owner';
  const {createHash}=require('node:crypto');
  const prefix='marketReality/'+createHash('sha256').update(owner).digest('hex')+'/reports';
