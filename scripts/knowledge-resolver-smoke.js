@@ -654,3 +654,49 @@ test('portfolio bootstrap: selective indexed lookup, dynamic new domains, no ord
  assert.equal(e.taskRouting.portfolioResolution.targets.length,3);
  assert.equal(e.taskRouting.portfolioResolution.truncated,true);
 });
+
+const structural=require('../functions/structuralMemory');
+function structuralFixture(){
+ const a={id:'brand:fictional',type:'brand',label:'架空語学ブランド',aliases:['筆記体'],refs:['context:fictional-source@1']};
+ const b={id:'audience:fictional',type:'audience',label:'架空学習者',aliases:['学習者'],refs:['context:fictional-source@1']};
+ const c={id:'asset:fictional',type:'asset',label:'練習帳',aliases:['練習帳'],refs:['context:fictional-material@2']};
+ const shard=ctx('structural-memory-shard-fixture','構造区画','',{domains:['structural-memory','structural-memory-shard'],currentState:JSON.stringify({kind:'structural-memory-v1',observedOn:'2026-12-11',nodes:[a,b,c],edges:[{from:a.id,rel:'serves',to:b.id,ref:'context:fictional-source@1',state:'documented'},{from:b.id,rel:'may_reuse',to:c.id,ref:'context:fictional-material@2',state:'hypothesis'}],legacyScopes:[{legacyProjectId:'old-id',entityIds:[a.id,c.id],ref:'project:old-id',legacyTitle:'Old workspace',legacyStatus:'active'}]})});
+ const manifest=ctx('structural-memory-pool','構造記憶','',{domains:['structural-memory','structural-memory-manifest'],currentState:JSON.stringify({kind:'structural-memory-manifest-v1',observedOn:'2026-12-11',shards:[shard.id],shardRevisions:{[shard.id]:shard.revision},nodeCount:3,edgeCount:2,legacyScopeCount:1,legacyDirectoryCount:1})});
+ return {manifest,shard};
+}
+test('structural memory recalls typed two-hop paths, provenance and hypothesis without condition authority',async()=>{
+ const {manifest,shard}=structuralFixture();
+ const r=structural.recall([manifest,shard],'筆記体の新規企画');
+ assert.equal(r.status,'loaded');
+ assert.deepEqual(r.seeds.map(s=>s.id),['brand:fictional']);
+ assert.deepEqual(r.paths.find(p=>p.id==='asset:fictional'),{id:'asset:fictional',path:['brand:fictional','audience:fictional','asset:fictional'],state:'hypothesis'});
+ assert.ok(r.sourceReads.some(x=>x.args.id==='fictional-material'));
+ assert.equal(structural.recall([manifest,shard],'今日の天気').entities.length,0);
+ const lookup=createResolver(sources({contexts:async()=>({items:[manifest,shard]})}));
+ const x=await lookup({query:'筆記体の新規企画',kinds:['context'],memoryPages:0});
+ assert.equal(x.structuralMemory.status,'loaded');assert.equal(x.results.length,0);assert.ok(!x.contextResolution);
+ const {bootstrapTaskRouting}=require('../functions/worldMap');
+ const y=await bootstrapTaskRouting([],'筆記体の新規企画','ideation',lookup,async()=>({status:'loaded',targets:[],structuralMemory:r}));
+ assert.equal(y.taskRouting.structuralMemory.status,'loaded');assert.ok(!y.taskRouting.conditionResolution);
+});
+test('structural memory rejects missing/revised shards, dangling endpoints, duplicate IDs and incorrect manifest counts',()=>{
+ const {manifest,shard}=structuralFixture();
+ assert.equal(structural.safeGraph([manifest]).status,'invalid');
+ assert.equal(structural.safeGraph([manifest,{...shard,revision:8}]).status,'invalid');
+ for(const change of [x=>x.edges[0].to='asset:absent',x=>x.nodes[1].id=x.nodes[0].id,x=>x.nodes.push({...x.nodes[0],id:'asset:extra'}),x=>x.legacyScopes[0].entityIds=['asset:absent']]){
+  const value=JSON.parse(shard.currentState);change(value);
+  assert.equal(structural.safeGraph([manifest,{...shard,currentState:JSON.stringify(value)}]).status,'invalid');
+ }
+ assert.equal(structural.safeGraph([]).status,'not_configured');
+});
+test('structural memory manifest write verifies all pinned data before publish; current shard is immutable',async()=>{
+ const {manifest,shard}=structuralFixture();const rows=new Map([[manifest.id,manifest],[shard.id,shard]]);
+ const db={collection:()=>({doc:id=>id})};const tx={get:async id=>({exists:rows.has(id),data:()=>rows.get(id)})};
+ const clean=x=>({...x,projectIds:[]});
+ await structural.guardSave(tx,db,manifest.id,manifest,clean(manifest),manifest);
+ await assert.rejects(()=>structural.guardSave(tx,db,shard.id,shard,clean(shard),shard),/immutable/);
+ const wrong={...manifest,currentState:manifest.currentState.replace('"nodeCount":3','"nodeCount":4')};
+ await assert.rejects(()=>structural.guardSave(tx,db,manifest.id,manifest,clean(wrong),wrong),/count mismatch/);
+ rows.delete(shard.id);
+ await assert.rejects(()=>structural.guardSave(tx,db,manifest.id,manifest,clean(manifest),manifest),/missing/);
+});

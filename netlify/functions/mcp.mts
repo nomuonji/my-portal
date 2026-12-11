@@ -608,6 +608,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
   if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args));
+  if (name === "world_map_get" && args?.detail === "structure") return structured(await worldMap.getStructure(args));
   if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
   if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (name === "improvement_attempt_start") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));

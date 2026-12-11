@@ -291,7 +291,8 @@ async function get() {
 // Placement rule for the agent-side registries. One question per layer; nothing is written in two layers.
 const LAYERS = [
   { layer:'Self Model', question:'本人がどのように生きたいか、何が未解明か', holds:'多次元軸・明示観測・変遷・葛藤・ロールモデル・探索。認可済みの本人向け用途のみ', tools:'self_model_get / self_model_observe / self_model_revise / self_model_exploration_plan' },
-  { layer: 'World Home', question: 'どこの仕事で、正本はどこか', holds: 'routes・projects・Agent Guide', tools: 'world_map_get' },
+  { layer: 'World Home', question: 'どこの仕事で、正本はどこか', holds: 'routes・Agent Guide・旧Project互換索引', tools: 'world_map_get' },
+  { layer: '構造記憶プール', question: '現実の活動・事業・資産はどう繋がるか', holds: '型付き実体・根拠付き関係・旧ID移行対応。実行権限や実績正本ではない', tools: 'world_map_get(detail=structure) / knowledge_resolve' },
   { layer: 'Operator / Repo', question: '数値・実データは何か', holds: '測定値・在庫・公開状態などの正本', tools: '各Operator' },
   { layer: 'Context', question: 'このプロジェクトで何が決まっていて、今どこか', holds: '目的・決定・訂正・現在地・次の行動', tools: 'context_list / context_get' },
   { layer: 'ループタスク', question: '何を反復し、どの実成果と改善へ接続するか', holds: '探索・制作・研究・改善・監視・収集の横断索引。定期起動とは別概念。専門の成果・評価・実行は正本に保持する。探索は既存候補・評価DBと実行アダプターを使用し、SS-05は制作として区別。', tools: 'persistent_task_list / persistent_task_get / exploration_center_list / exploration_center_task_get / exploration_center_task_start / exploration_center_task_finish' },
@@ -323,7 +324,7 @@ function taskRouting(routes,task,phase){
 }
 // Only task-aware continuation/condition decisions or substantive portfolio
 // planning need the existing Context lookup. Ordinary startup stays lightweight.
-async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve,resolveRecall=require('./knowledgeResolver').resolvePortfolioRecall){
+async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve,resolveRecall=require('./knowledgeResolver').resolveRecognition){
  const base=taskRouting(routes,task,phase);
  const q=String(task||'').trim();
  // Canonical self-development aliases already have direct authority pointers.
@@ -334,8 +335,9 @@ async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./kno
  if(!q||(!continuation&&!recall))return base;
  if(!continuation){
   try{
-   const portfolio=await resolveRecall(q,phase);
-   return {taskRouting:{...base.taskRouting,...(portfolio?{portfolioResolution:portfolio}:{})}};
+   const result=await resolveRecall(q,phase);
+   const {structuralMemory,...portfolio}=result||{};
+   return {taskRouting:{...base.taskRouting,...(result?{portfolioResolution:portfolio}:{}),...(structuralMemory?{structuralMemory}:{})}};
   }catch{
    return {taskRouting:{...base.taskRouting,portfolioResolution:{status:'unavailable',targets:[],note:'Related Context lookup unavailable; do not infer absence.'}}};
   }
@@ -343,7 +345,7 @@ async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./kno
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
   const c=r.conditionResolution;
-  const portfolio=r.portfolioResolution?{portfolioResolution:r.portfolioResolution}:{};
+  const portfolio={...(r.portfolioResolution?{portfolioResolution:r.portfolioResolution}:{}),...(r.structuralMemory?{structuralMemory:r.structuralMemory}:{})};
   if(r.contextResolution||c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
    return {taskRouting:{...base.taskRouting,...portfolio,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
   }
@@ -439,4 +441,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getStructure: input=>require('./structuralMemory').resolve(input?.task), taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
