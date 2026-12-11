@@ -14,7 +14,7 @@ FILES = {"observations.jsonl", "vectors.parquet", "receipt.json"}
 def discover(paths):
     groups = {}
     for path in paths:
-        if path.startswith(("goldmine/", "market-signals/")):
+        if path.startswith(("goldmine/", "market-signals/", "research-assets/")):
             prefix, _, name = path.rpartition("/")
             if name in FILES:
                 groups.setdefault(prefix, set()).add(name)
@@ -52,8 +52,21 @@ def read_batch(prefix, read):
         if prefix.startswith("goldmine/"):
             if row.get("eligibility") != "research_only":
                 raise ValueError("unexpected comparable eligibility: " + prefix)
-        elif row.get("classification") != "market_signal_only" or row.get("approved_goldmine") is not False:
-            raise ValueError("unexpected market signal eligibility: " + prefix)
+        elif prefix.startswith("market-signals/"):
+            if row.get("classification") != "market_signal_only" or row.get("approved_goldmine") is not False:
+                raise ValueError("unexpected market signal eligibility: " + prefix)
+        else:
+            domains = row.get("domains")
+            if (row.get("classification") != "external_research_asset"
+                or row.get("approved_goldmine") is not False
+                or not isinstance(domains, list) or not domains
+                or any(not isinstance(d, str) or not d.strip() for d in domains)
+                or any(not isinstance(row.get(k), str) or not row[k].strip()
+                       for k in ("title", "source_url", "source_revision", "license", "embedding_text"))
+                or row.get("access") not in {"reference_only", "licensed_extract", "licensed_full"}):
+                raise ValueError("invalid research asset provenance or eligibility: " + prefix)
+            if row["access"] == "reference_only" and row.get("embedded_content") != "metadata_only":
+                raise ValueError("reference-only asset must embed metadata only: " + prefix)
     return ordered, v, receipt
 
 def read_pool(paths, read):
@@ -70,13 +83,13 @@ def read_pool(paths, read):
         batches.append({"batch": prefix, "rows": len(rows), "receipt": receipt})
     return records, np.concatenate(matrices, axis=0), batches
 
-def rank(records, v, q, k, batch=None):
+def rank(records, v, q, k, batch=None, domain=None):
     import numpy as np
     q = np.asarray(q, dtype=np.float32)
     if not 1 <= k <= 100 or q.shape != (DIM,) or not np.isfinite(q).all() or not np.isclose(np.linalg.norm(q), 1, atol=1e-4, rtol=0):
         raise ValueError("invalid query vector or k")
     scores = v @ q
-    indices = [i for i, (prefix, _) in enumerate(records) if batch is None or prefix == batch]
+    indices = [i for i, (prefix, _) in enumerate(records) if (batch is None or prefix == batch) and (domain is None or domain in records[i][1].get("domains", []))]
     if not indices:
         raise ValueError("unknown or empty batch")
     selected = sorted(indices, key=lambda i: (-float(scores[i]), records[i][1]["id"]))[:k]
@@ -147,6 +160,25 @@ def self_test():
         rejects(load, "across batches")
         put(b, [{**br[0], "approved_goldmine": True}], ["c"], unit[:1], model_key="model")
         rejects(load, "eligibility")
+        put(b, br, ["c"], unit[:1], model_key="model")
+        asset_prefix = "research-assets/synthetic-v1"
+        asset = {"id": "r", "classification": "external_research_asset", "approved_goldmine": False,
+                 "domains": ["learning", "humor"], "title": "Synthetic reference",
+                 "source_url": "https://example.invalid/source", "source_revision": "v1",
+                 "license": "unverified", "embedding_text": "Source description",
+                 "access": "reference_only", "embedded_content": "metadata_only"}
+        put(asset_prefix, [asset], ["r"], unit[:1])
+        paths = [str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()]
+        records, matrix, batches = load()
+        assert len(records) == 4
+        assert rank(records, matrix, unit[0], 3, domain="learning")[0]["observation"]["id"] == "r"
+        rejects(lambda: rank(records, matrix, unit[0], 3, domain="unknown"), "unknown")
+        put(asset_prefix, [{**asset, "embedded_content": "raw"}], ["r"], unit[:1])
+        rejects(load, "metadata only")
+        put(asset_prefix, [{**asset, "license": ""}], ["r"], unit[:1])
+        rejects(load, "provenance")
+        put(asset_prefix, [{**asset, "approved_goldmine": True}], ["r"], unit[:1])
+        rejects(load, "eligibility")
     print("private-pool synthetic Parquet checks PASS")
 
 def main():
@@ -157,6 +189,7 @@ def main():
     modes.add_argument("--query")
     p.add_argument("--revision")
     p.add_argument("--batch")
+    p.add_argument("--domain", help="Filter research assets by exact declared domain")
     p.add_argument("-k", type=int, default=8)
     args = p.parse_args()
     if args.self_test:
@@ -174,7 +207,8 @@ def main():
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(MODEL, revision=MODEL_REV, device="cpu")
     q = model.encode("query: " + args.query, normalize_embeddings=True)
-    result = {**summary, "query": args.query, "notice": "Cosine is descriptive; differing document templates and corpus sizes affect ranks. Not payment, profit, demand or approval evidence.", "top": rank(records, v, q, args.k, args.batch), "per_batch": {b["batch"]: rank(records, v, q, args.k, b["batch"]) for b in batches if args.batch is None or args.batch == b["batch"]}}
+    matching_batches = {prefix for prefix, row in records if (args.batch is None or prefix == args.batch) and (args.domain is None or args.domain in row.get("domains", []))}
+    result = {**summary, "query": args.query, "domain": args.domain, "notice": "Cosine is descriptive; source-level and observation-level ranks are not directly comparable. Not payment, profit, demand, source rights clearance or approval evidence.", "top": rank(records, v, q, args.k, args.batch, args.domain), "per_batch": {b["batch"]: rank(records, v, q, args.k, b["batch"], args.domain) for b in batches if b["batch"] in matching_batches}}
     print(json.dumps(result, ensure_ascii=False))
 
 if __name__ == "__main__":
