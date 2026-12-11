@@ -17,7 +17,7 @@ const STATUSES = [
 ];
 const emptyCharacter = () => ({
   name: '', summary: '', personality: '', voice: '', worldview: '', role: '',
-  status: 'draft', tags: [], projectIds: [], externalRefs: [], assets: [],
+  status: 'draft', tags: [], scopeRefs: [], externalRefs: [], assets: [],
 });
 const rows = (value) => Array.isArray(value) ? value.join(', ') : '';
 const splitCSV = (value) => [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))];
@@ -41,7 +41,7 @@ export default function CharacterLibrary() {
   const [activeAssetId, setActiveAssetId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [tagText, setTagText] = useState('');
-  const [projectText, setProjectText] = useState('');
+  const [scopeText, setScopeText] = useState('');
   const [refsText, setRefsText] = useState('');
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -66,7 +66,7 @@ export default function CharacterLibrary() {
       .filter((item) => statusFilter === 'all' || (item.status || 'draft') === statusFilter)
       .filter((item) => !needle || [
         item.name, item.summary, item.personality, item.voice, item.worldview, item.role,
-        ...(item.tags || []), ...(item.projectIds || []),
+        ...(item.tags || []), ...(item.scopeRefs || []),
       ].filter(Boolean).join(' ').toLowerCase().includes(needle))
       .sort((a, b) => dateValue(b) - dateValue(a));
   }, [characters, searchText, statusFilter]);
@@ -76,7 +76,7 @@ export default function CharacterLibrary() {
     const next = item ? { ...emptyCharacter(), ...item, voice: item.voice || item.speechStyle || '' } : emptyCharacter();
     setDraft(next);
     setTagText(rows(next.tags));
-    setProjectText(rows(next.projectIds));
+    setScopeText(rows(next.scopeRefs));
     setRefsText(rows(next.externalRefs));
     setError('');
     setNotice('');
@@ -102,7 +102,7 @@ export default function CharacterLibrary() {
       role: draft.role.trim(),
       status: draft.status,
       tags: splitCSV(tagText),
-      projectIds: splitCSV(projectText),
+      scopeRefs: splitCSV(scopeText),
       externalRefs: splitCSV(refsText),
       updatedAt: serverTimestamp(),
     };
@@ -115,7 +115,7 @@ export default function CharacterLibrary() {
         });
         setSelectedId(ref.id);
       }
-      setDraft((current) => ({ ...current, ...data, tags: data.tags, projectIds: data.projectIds, externalRefs: data.externalRefs }));
+      setDraft((current) => ({ ...current, ...data, tags: data.tags, scopeRefs: data.scopeRefs, externalRefs: data.externalRefs }));
       setNotice('保存しました。');
     } catch (cause) {
       setError('保存に失敗しました: ' + cause.message);
@@ -580,7 +580,7 @@ export default function CharacterLibrary() {
                 <TextField multiline minRows={2} label="話し方・文体" value={draft.voice} onChange={(event) => edit('voice', event.target.value)} />
                 <TextField multiline minRows={2} label="世界観・バックストーリー" value={draft.worldview} onChange={(event) => edit('worldview', event.target.value)} />
                 <TextField label="タグ（カンマ区切り）" value={tagText} onChange={(event) => setTagText(event.target.value)} />
-                <TextField label="関連Project ID（カンマ区切り）" value={projectText} onChange={(event) => setProjectText(event.target.value)} />
+                <TextField label="関連実体ID（カンマ区切り）" value={scopeText} onChange={(event) => setScopeText(event.target.value)} />
                 <TextField label="外部参照（SNS IDやURL、カンマ区切り）" value={refsText} onChange={(event) => setRefsText(event.target.value)} />
                 <Divider />
                 <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
