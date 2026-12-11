@@ -166,6 +166,36 @@ function generationScope(job,input,run){
  if(own(input,'projectId')&&input.projectId!==undefined&&input.projectId!==job.projectId)return {};
  return job.scopeBinding?.status==='explicit'?{scopeRefs:job.scopeRefs}:{};
 }
+// A migrated Manager's historical alias is not an execution scope. Native
+// generation preserves its queue and the legacy explicit-override behavior,
+// while the ordinary path carries only the persisted typed scope.
+function generationPlan(job,input,run){
+ const routing=require('./managerQueue').contract(job);
+ if(!routing||!routing.legacyAlias){
+  return {projectId:input.projectId!==undefined?input.projectId:(job.projectId||null),legacyOverride:input.projectId!==undefined&&input.projectId!==job.projectId,...generationScope(job,input,run)};
+ }
+ const alias=routing.legacyAlias;
+ if(job.projectId&&job.projectId!==alias)fail('assigned Manager legacy alias conflict');
+ if(job.scopeBinding?.status==='legacy_conflict'||(job.scopeBinding?.status==='explicit'&&job.scopeBinding.legacyProjectId!==(job.projectId||null)))fail('legacy scope conflict; review binding');
+ if(!Array.isArray(job.scopeRefs)||!job.scopeRefs.length||job.scopeBinding?.candidates?.length)fail('assigned Manager requires resolved scopeRefs');
+ if(run&&(!same(run.scopeRefs,job.scopeRefs)||(run.projectId&&run.projectId!==alias)))fail('Manager scope changed after run start; start a new run');
+ const override=input.projectId!==undefined&&input.projectId!==alias;
+ if(override){
+  // Explicit old-client override: preserve the old partition and its queue
+  // translation until its consumer migrates. It is not the native default.
+  return {projectId:input.projectId||null,legacyOverride:true,...(input.scopeRefs!==undefined?{scopeRefs:input.scopeRefs}:{})};
+ }
+ return {projectId:null,legacyOverride:false,scopeRefs:input.scopeRefs!==undefined?input.scopeRefs:job.scopeRefs};
+}
+async function runBinding(job,db=database(),tx=null){
+ const routing=require('./managerQueue').contract(job);
+ if(routing?.legacyAlias){
+  const plan=generationPlan(job,{},null);
+  return {...await bindingFor({projectId:null,scopeRefs:plan.scopeRefs},db,tx),projectId:null};
+ }
+ const scope=needsBinding(job)?await bindingFor(job,db,tx):{scopeRefs:job.scopeRefs,scopeBinding:job.scopeBinding};
+ return {...scope,projectId:job.projectId||null};
+}
 async function migrate(input={},db=database()){
  const kinds=input.kinds??Object.keys(COLLECTIONS);
  if(!Array.isArray(kinds)||!kinds.length||distinct(kinds).length!==kinds.length||kinds.some(k=>!own(COLLECTIONS,k)))fail('invalid migration kinds');
@@ -211,4 +241,4 @@ async function migrate(input={},db=database()){
  }
  return {...result,legacyFieldsRetained:true,note:'Only scopeRefs/scopeBinding added. Legacy queue boundaries, permission and lifecycle unchanged. Ambiguous candidates are not selected scopes. Repeat preview to measure pending.'};
 }
-module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};
+module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,generationPlan,runBinding,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};
