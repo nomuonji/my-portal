@@ -140,10 +140,20 @@ async function resolvePortfolioRecall(task,phase,load=input=>require('./contextR
   return portfolioRecall([],task,phase,{status:"unavailable"});
  }
 }
+// Keep legacy Context bodies and their evidence. Suppress only a redundant
+// read when the exact current Context pointer is already in structural recall.
+// A missing/invalid graph or uncovered alias retains the previous fallback.
+function dedupePortfolio(portfolio,graph){
+ if(!portfolio||graph?.status!=='loaded')return portfolio;
+ const exact=new Set((graph.sourceReads||[]).filter(r=>r.tool==='context_get'&&r.args?.includeHistory===false).map(r=>r.args.id));
+ const covered=portfolio.targets.filter(t=>exact.has(t.contextId));
+ if(!covered.length)return portfolio;
+ return {...portfolio,targets:portfolio.targets.filter(t=>!exact.has(t.contextId)),coveredByStructural:covered.map(t=>({contextId:t.contextId,title:t.title,revision:t.revision,matchedAliases:t.matchedAliases})),note:portfolio.note+' Exact duplicate read pointers are available in structuralMemory.sourceReads; uncovered legacy aliases remain fallback.'};
+}
 async function resolveRecognition(task,phase){
  if(!portfolioRecallTask(task,phase))return null;
  const [portfolio,graph]=await Promise.all([resolvePortfolioRecall(task,phase),structuralMemory.resolve(task)]);
- return {...portfolio,structuralMemory:graph};
+ return {...dedupePortfolio(portfolio,graph),structuralMemory:graph};
 }
 function createResolver(sources){
  return async function resolve(input={}){
@@ -210,9 +220,9 @@ function createResolver(sources){
   const decision=decisionProjection(input.query,input.phase);
   const portfolio=portfolioRecall(data.contexts,input.query,input.phase,coverage.contexts);
   if(portfolio){
-   decision.portfolioResolution=portfolio;
    const graph=structuralMemory.recall(data.contexts,input.query);
    if(graph.status!=='not_configured'||sources.structuralMemory)decision.structuralMemory=graph.status==='loaded'?graph:sources.structuralMemory?await sources.structuralMemory(input.query):graph;
+   decision.portfolioResolution=dedupePortfolio(portfolio,decision.structuralMemory);
   }
   const named=namedContexts(data.contexts||[],input.query);
   const contextTargets=named.map(c=>({contextId:c.id,title:c.title,revision:c.revision,conditionStatus:projectConditions(c)?.status||'legacy_decisions',read:{tool:'context_get',args:{id:c.id,includeHistory:false}},...(c.improvement?.mode==='active'?{continuation:{tool:'improvement_plan',args:{contextId:c.id}}}:{})}));
@@ -436,4 +446,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,resolveRecognition,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,resolveRecognition,dedupePortfolio,DECISION_PHASES};
