@@ -3120,7 +3120,8 @@ async function managerRunCreateWorkItem(input, actor = {}) {
     }
 
     managerQueue.assertRunContract(job,run);
-    const generation=executionScopes.generationPlan(job,input,run);
+    const generationJob=await executionScopes.resolveGenerationJob(job,db(),tx);
+    const generation=executionScopes.generationPlan(generationJob,input,run);
     const payload = workItemPayload({
       title: input.title,
       objective: input.objective,
