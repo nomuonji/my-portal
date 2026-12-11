@@ -107,11 +107,16 @@ test('structural candidates stay separate, reject low similarity and stale proje
   k.entry('context','normal','Normal context','regular knowledge'),
   k.entry('entity','brand:reading','Reading','annotation'),
   k.entry('entity','brand:stale','Stale','outdated'),
-  k.entry('entity','brand:irrelevant','Irrelevant','garden')
+  k.entry('entity','brand:irrelevant','Irrelevant','garden'),
+  k.entry('entity','repo:owner/reading','Reading repo','technical pointer',{entityType:'repository'}),
+  k.entry('entity','space:opaque','Opaque space','provenance',{entityType:'space'}),
+  k.entry('entity','brand:near','Unrelated near neighbor','telescope',{entityType:'brand'})
  ];
  const negative=Buffer.alloc(768);negative.writeInt8(127,1);
- await k.prepare(uid,{generation:g},db,async()=>({rows,coverage:{catalog:{structuralMemory:{status:'loaded',revision:4,entities:3}}}}));
- await k.batch(uid,{generation:g,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:r.id==='brand:irrelevant'?negative.toString('base64'):packed()}))},db);
+ const near=Buffer.alloc(768);near.writeInt8(103,0);near.writeInt8(127,1); // cosine .630, above previous floor
+ assert.ok(k.similarity(vector(),near.toString('base64'))>0.60&&k.similarity(vector(),near.toString('base64'))<0.65);
+ await k.prepare(uid,{generation:g},db,async()=>({rows,coverage:{catalog:{structuralMemory:{status:'loaded',revision:4,entities:6}}}}));
+ await k.batch(uid,{generation:g,ordinal:0,rows:rows.map(r=>({key:r.key,sha256:r.sha256,vector:r.id==='brand:irrelevant'?negative.toString('base64'):r.id==='brand:near'?near.toString('base64'):packed()}))},db);
  await k.finalize(uid,{generation:g,canaries:canaries()},db);
  const deps={database:db,query:async()=>vector(),hydrate:async x=>x.id==='brand:stale'?null:{title:'live'}};
  const plain=await k.search(uid,{query:'public task',kinds:['context'],limit:2},deps);
