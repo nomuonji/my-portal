@@ -995,3 +995,20 @@ test('assigned Manager legacy field can be cleared only under revision and uncha
  active=[{id:'run',managerJobId:current.id,status:'running'}];
  await assert.rejects(()=>managerQueue.validateManagerUpdate(current,update,{_expectedRevision:1},current.id,db,tx),/close existing/);
 });
+
+
+test('assigned Manager with a missing stored binding recovers only exact legacy evidence',async()=>{
+ const {rows}=scopeFixture(),records=new Map(rows.map(x=>[x.id,x]));
+ const db={collection:()=>({doc:id=>id})};
+ const tx={get:async id=>({exists:records.has(id),id,data:()=>records.get(id)})};
+ const job={id:'manager-a',projectId:'single',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}};
+ const recovered=await scopes.resolveGenerationJob(job,db,tx);
+ assert.deepEqual(recovered.scopeRefs,['asset:fictional']);
+ const run=await scopes.runBinding(job,db,tx);
+ assert.equal(run.projectId,null);
+ assert.equal(run.scopeBinding.status,'explicit');
+ assert.deepEqual(run.scopeRefs,['asset:fictional']);
+ assert.deepEqual(scopes.generationPlan(recovered,{},run),{projectId:null,legacyOverride:false,scopeRefs:['asset:fictional']});
+ const ambiguous={...job,projectId:'old-id',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-id'}}};
+ await assert.rejects(()=>scopes.runBinding(ambiguous,db,tx),/resolved scopeRefs/);
+});
