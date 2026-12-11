@@ -952,3 +952,46 @@ test('market selectors remain bounded source pointers and preserve hypothesis st
   x.nodes[0].refs.pop();
  }
 });
+
+
+test('migrated Manager creates native work without changing legacy explicit override semantics',async()=>{
+ const job={id:'manager-a',status:'active',projectId:'old-a',scopeRefs:['asset:fictional'],scopeBinding:{status:'legacy_single',legacyProjectId:'old-a',candidates:[]},metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}};
+ const oldRun={projectId:'old-a',scopeRefs:job.scopeRefs};
+ const newRun={projectId:null,scopeRefs:job.scopeRefs,scopeBinding:{status:'explicit',legacyProjectId:null}};
+ for(const run of [oldRun,newRun]){
+  assert.deepEqual(scopes.generationPlan(job,{},run),{projectId:null,legacyOverride:false,scopeRefs:job.scopeRefs});
+  assert.deepEqual(scopes.generationPlan(job,{projectId:'old-a'},run),{projectId:null,legacyOverride:false,scopeRefs:job.scopeRefs});
+  assert.deepEqual(scopes.generationPlan(job,{projectId:'old-b'},run),{projectId:'old-b',legacyOverride:true});
+  assert.deepEqual(scopes.generationPlan(job,{projectId:null},run),{projectId:null,legacyOverride:true});
+  assert.deepEqual(scopes.generationPlan(job,{scopeRefs:['brand:fictional']},run),{projectId:null,legacyOverride:false,scopeRefs:['brand:fictional']});
+ }
+ const cleared={...job,projectId:null,scopeBinding:{status:'explicit',legacyProjectId:null}};
+ assert.deepEqual(scopes.generationPlan(cleared,{},newRun),scopes.generationPlan(job,{},newRun));
+ assert.deepEqual(scopes.generationPlan(cleared,{projectId:null},newRun),{projectId:null,legacyOverride:true});
+ assert.throws(()=>scopes.generationPlan({...job,scopeRefs:['brand:fictional']},{},newRun),/scope changed/);
+ assert.throws(()=>scopes.generationPlan({...job,scopeRefs:[]},{},newRun),/resolved scopeRefs/);
+ assert.throws(()=>scopes.generationPlan({...job,projectId:'wrong'},{},newRun),/alias conflict/);
+ const native={...cleared,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:null}}};
+ assert.throws(()=>scopes.generationPlan(native,{scopeRefs:['brand:fictional']},newRun),/within/);
+ assert.throws(()=>scopes.generationPlan(native,{projectId:'old-a'},newRun),/cannot assign/);
+ const jobs=[job,{id:'manager-b',status:'active',projectId:'old-b'}];
+ const db={collection:path=>({limit:n=>({path,n})})},tx={get:async()=>({docs:jobs.map(j=>({id:j.id,data:()=>j}))})};
+ const plan=scopes.generationPlan(job,{},newRun);
+ const metadata=await managerQueue.createMetadata({projectId:plan.projectId,metadata:{}},db,tx,{job,legacyOverride:plan.legacyOverride});
+ assert.deepEqual(metadata.queueManagerIds,['manager-a']);
+ assert.equal(scopes.queueMatches(job,{projectId:null,metadata}),true);
+ const other=scopes.generationPlan(job,{projectId:'old-b'},newRun);
+ assert.deepEqual((await managerQueue.createMetadata({projectId:other.projectId,metadata:{}},db,tx,{job,legacyOverride:other.legacyOverride})).queueManagerIds,['manager-b']);
+});
+test('assigned Manager legacy field can be cleared only under revision and unchanged scope with no open run',async()=>{
+ const current={id:'manager-a',status:'active',projectId:'old-a',scopeRefs:['asset:fictional'],metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'old-a'}}};
+ const update={projectId:null,scopeRefs:current.scopeRefs,scopeBinding:{status:'explicit',legacyProjectId:null}};
+ const db={collection:path=>({limit:n=>({path,n})})};let active=[];
+ const tx={get:async()=>({docs:active.map(r=>({id:r.id,data:()=>r}))})};
+ await managerQueue.validateManagerUpdate(current,update,{_expectedRevision:1},current.id,db,tx);
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(current,update,{},current.id,db,tx),/revision-checked/);
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(current,{...update,scopeRefs:['brand:fictional']},{_expectedRevision:1},current.id,db,tx),/exact resolved scope/);
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(current,{...update,projectId:'other'},{_expectedRevision:1},current.id,db,tx),/may only be cleared/);
+ active=[{id:'run',managerJobId:current.id,status:'running'}];
+ await assert.rejects(()=>managerQueue.validateManagerUpdate(current,update,{_expectedRevision:1},current.id,db,tx),/close existing/);
+});
