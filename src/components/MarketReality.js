@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Alert,Box,Button,Card,CardContent,Chip,CircularProgress,Divider,Stack,Table,TableBody,TableCell,TableContainer,TableHead,TableRow,TextField,Typography} from '@mui/material';
 import {auth} from '../firebase';
-import {initialListing,beginListing,completeListing,failListing,emptyListingMessage} from './marketRealityListing';
+import {initialListing,beginListing,completeListing,failListing,emptyListingMessage} from './marketRealityListing.mjs';
 const template={business:'',source:'',series:'',sourceType:'csv',sourceRef:'',observedOn:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'}),periodLabel:'',aggregation:'none',columns:[['クリック数','count','sum']]};
 async function api(action,args={}){
  const user=auth.currentUser;if(!user)throw Error('ログインが必要です');
