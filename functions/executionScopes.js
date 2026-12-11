@@ -20,7 +20,7 @@ async function loadGraph(db=database(),tx=null){
  return structural.collectGraph([manifest,...rows.filter(x=>x.exists).map(x=>({...x.data(),id:x.id}))]);
 }
 function explicit(refs,graph,legacyProjectId){
- if(!Array.isArray(refs)||refs.length>30||!refs.every(idOk)||distinct(refs).length!==refs.length)fail('scopeRefs must be unique typed entity IDs (max 30)');
+ if(!Array.isArray(refs)||!refs.length||refs.length>30||!refs.every(idOk)||distinct(refs).length!==refs.length)fail('scopeRefs must be nonempty unique typed entity IDs (max 30)');
  if(refs.length){
   if(graph?.status!=='loaded')fail('current structural graph unavailable');
   const ids=new Set(graph.nodes.map(n=>n.id));
@@ -55,7 +55,9 @@ function needsBinding(row){
  return !row.scopeBinding||['unavailable','unmapped'].includes(row.scopeBinding.status)||row.scopeBinding.legacyProjectId!==(row.projectId||null);
 }
 function projectRow(row,graph){
- if(!row||!needsBinding(row))return row;
+ if(!row)return row;
+ if(row.scopeBinding?.status==='explicit'&&row.scopeBinding.legacyProjectId!==(row.projectId||null))return {...row,scopeRefs:[],scopeBinding:{...row.scopeBinding,status:'legacy_conflict',candidates:row.scopeRefs||[]},scopeProjection:'conflict_requires_review'};
+ if(!needsBinding(row))return row;
  return {...row,...projectBinding(row,graph),scopeProjection:'derived_not_persisted'};
 }
 async function loadAvailable(db=database(),tx=null){
@@ -88,12 +90,13 @@ async function patchBinding(current,patch,db=database(),tx=null){
 function containsScope(row,ref){return Array.isArray(row.scopeRefs)&&row.scopeRefs.includes(ref);}
 function queueMatches(job,item){
  if(job.projectId)return item.projectId===job.projectId;
- if(job.scopeBinding?.status!=='explicit'||!job.scopeRefs?.length)return true;
+ if(job.scopeBinding?.status!=='explicit')return true;
+ if(!job.scopeRefs?.length)return false;
  if(item.sourceType==='manager_job'&&item.sourceId===job.id)return true;
  return item.scopeBinding?.status==='explicit'&&item.scopeRefs?.length>0&&item.scopeRefs.every(id=>job.scopeRefs.includes(id));
 }
 function generationScope(job,input,run){
- if(run?.scopeBinding?.status==='explicit'&&(!same(run.scopeRefs,job.scopeRefs)||job.scopeBinding?.status!=='explicit'||(run.projectId||null)!==(job.projectId||null)))fail('Manager scope changed after run start; start a new run');
+ if(run&&(run.scopeBinding?.status==='explicit'||job.scopeBinding?.status==='explicit')&&(!same(run.scopeRefs,job.scopeRefs)||run.scopeBinding?.status!==job.scopeBinding?.status||(run.projectId||null)!==(job.projectId||null)))fail('Manager scope changed after run start; start a new run');
  if(!job.projectId&&job.scopeBinding?.status==='explicit'&&job.scopeRefs?.length){
   if(input.projectId)fail('scope-only Manager cannot assign a legacy Project');
   if(own(input,'scopeRefs')&&input.scopeRefs!==undefined&&(!Array.isArray(input.scopeRefs)||!input.scopeRefs.length||!input.scopeRefs.every(id=>job.scopeRefs.includes(id))))fail('generated scope must stay within the Manager scope');
