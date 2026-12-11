@@ -160,6 +160,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Market observations are accessible only through owner-authorized server endpoints.
+    match /marketReality/{document=**} {
+      allow read, write: if false;
+    }
+
     // Long-running Context Store / Thinking Workspace.
     // Existing short-form boards stay independent; these are additive collections.
     match /spaces/{document=**} {

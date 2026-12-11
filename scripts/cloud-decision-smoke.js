@@ -112,7 +112,8 @@ test('cached-catalog compatibility calls the identical native editorial scorer a
  const generic=await rankMcp(input('compat-regression'),{configProvider,fetcher:async()=>response(good(.8,.2))});
  assert.equal(generic.results[0].id,'internal-id-a');assert.equal(generic.check,undefined);
  const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
- assert.match(src,/const SERVER_VERSION = "1\.26\.0-netlify"/);
+ const version=src.match(/const SERVER_VERSION = "(\d+)\.(\d+)\.(\d+)-netlify"/);
+ assert.ok(version&&(+version[1]>1||(+version[1]===1&&+version[2]>=26)),'legacy editorial scorer requires MCP >= 1.26');
  assert.match(src,/cloudDecision\.rankMcp\(message\.params\?\.arguments\)/);
  assert.match(src,/additions\.decision=await cloudDecision\.rank\(decisionRank\)/);
 });

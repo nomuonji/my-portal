@@ -1,6 +1,12 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as documentDbImport from "../../functions/documentDb.js";
+import * as marketRealityImport from "../../functions/marketRealityStore.js";
+import * as marketRealityReleaseImport from "../../functions/marketRealityRelease.js";
+const marketRealityRelease:any=(marketRealityReleaseImport as any).default??marketRealityReleaseImport;
+import * as selfModelImport from "../../functions/selfModelStore.js";
+const marketReality:any=(marketRealityImport as any).default??marketRealityImport;
+const selfModel:any=(selfModelImport as any).default??selfModelImport;
 
 import * as promptStoreImport from "../../functions/promptStore.js";
 const promptStore: any = (promptStoreImport as any).default ?? promptStoreImport;
@@ -59,11 +65,11 @@ async function requireFirebaseUser(request: Request) {
 function collectionPath(value: unknown) {
   const path = String(value || "").replace(/^\/+|\/+$/g, "");
   const parts = path.split("/").filter(Boolean);
-  if (!path || parts.length % 2 !== 1 || parts.some((part) => part.length > 500)) {
+  if (!path || parts.join("/") !== path || parts.length % 2 !== 1 || parts.some((part) => part.length > 500)) {
     throw new Error("Invalid collection path");
   }
   if (["prompts", "prompt_versions", chromeCredential.COLLECTION].includes(parts[0])) throw new Error("Use the dedicated prompt API");
-  if (["contexts", "contextEvents", "selfModels", "selfModelRecords", "selfModelEvents", "selfModelGrants", "selfModelEmbeddingShards", "selfModelEmbeddingStaging", "knowledgeVectorIndex"].includes(parts[0])) throw Object.assign(new Error("Use the dedicated authorized API"), {status:403});
+  if (["contexts", "contextEvents", "selfModels", "selfModelRecords", "selfModelEvents", "selfModelGrants", "selfModelEmbeddingShards", "selfModelEmbeddingStaging", "knowledgeVectorIndex", "marketReality"].includes(parts[0])) throw Object.assign(new Error("Use the dedicated authorized API"), {status:403});
   return path;
 }
 
@@ -137,13 +143,29 @@ export default async (request: Request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    const user = await requireFirebaseUser(request);
     const body: any = await parseBody(request);
     const action = String(body.action || "");
+    // Fixed, release-only initialization. Never returns report IDs or report values.
+    if(action==="market_reality_release_initialize"){
+      if(!marketRealityRelease.verifyProof(body.proof,env))return json({error:"MARKET_REALITY_RELEASE_FORBIDDEN"},403);
+      try{
+        const uid=await selfModel.owner(getAuth(ensureFirebaseAdmin()));
+        const r=await marketReality.initialize(uid,{confirm:true});
+        return json({verified:r.verified,created:r.created,reused:r.reused,rows:r.rows,contextRevision:r.contextRevision});
+      }catch{
+        return json({error:"MARKET_REALITY_RELEASE_UNVERIFIED"},500);
+      }
+    }
+    const user = await requireFirebaseUser(request);
     if (action === "chrome_extension_issue" || action === "chrome_extension_revoke") {
       if (!chromeCredential.isOwner(user, env)) return json({error:"Chrome extension credentials are restricted to the verified owner"},403);
       if (body.confirm !== true) return json({error:"Explicit confirmation required"},400);
       return json(await (action === "chrome_extension_issue" ? chromeCredential.issue() : chromeCredential.revoke()));
+    }
+    if (["market_reality_list","market_reality_get","market_reality_import","market_reality_initialize"].includes(action)) {
+      const uid=await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+      const actions:Record<string,string>={market_reality_list:"list",market_reality_get:"get",market_reality_import:"importReports",market_reality_initialize:"initialize"};
+      return json(await marketReality[actions[action]](uid,body.args||{}));
     }
     if (Object.prototype.hasOwnProperty.call(promptStore.actions, action)) return json(await promptStore.dispatch(action, body.args || {}));
     const database = documentDb.getDocumentDb("(default)");
@@ -218,7 +240,8 @@ export default async (request: Request) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message === "UNAUTHORIZED") return json({ error: "Unauthorized" }, 401);
-    return json({ error: message }, Number((error as any)?.status) === 403 ? 403 : 500);
+    const status = Number((error as any)?.status);
+    return json({ error: message }, [400,403,404,409].includes(status) ? status : 500);
   }
 };
 
