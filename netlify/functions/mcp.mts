@@ -4,6 +4,8 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
+import * as marketRealityImport from "../../functions/marketRealityStore.js";
+import * as marketRealityToolsImport from "../../functions/marketRealityToolSchemas.js";
 import * as selfModelCloudImport from "../../functions/selfModelCloudEmbedding.js";
 import * as selfModelContextImport from "../../functions/selfModelContext.js";
 import * as researchVectorDiscoveryImport from "../../functions/researchVectorDiscovery.js";
@@ -12,6 +14,8 @@ const selfModelContext:any = (selfModelContextImport as any).default ?? selfMode
 const selfModelCloud:any = (selfModelCloudImport as any).default ?? selfModelCloudImport;
 import * as selfModelToolsImport from "../../functions/selfModelToolSchemas.js";
 const selfModel:any = (selfModelImport as any).default ?? selfModelImport;
+const marketReality:any = (marketRealityImport as any).default ?? marketRealityImport;
+const marketRealityTools:any = (marketRealityToolsImport as any).default ?? marketRealityToolsImport;
 const selfModelTools:any = (selfModelToolsImport as any).default ?? selfModelToolsImport;
 import * as xResearchImport from "../../functions/xResearchMcp.js";
 import * as xSavedMcpImport from "../../functions/xSavedMcp.js";
@@ -148,10 +152,10 @@ const consumerModelTools: any = (consumerModelToolsImport as any).default ?? con
 const xResearch: any = (xResearchImport as any).default ?? xResearchImport;
 const xSavedMcp: any = (xSavedMcpImport as any).default ?? xSavedMcpImport;
 const xSavedPostStore: any = (xSavedPostStoreImport as any).default ?? xSavedPostStoreImport;
-const TOOLS: any[] = [...explorationCandidate.TOOLS, ...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
+const TOOLS: any[] = [...marketRealityTools.TOOLS, ...explorationCandidate.TOOLS, ...cloudDecision.TOOLS, ...selfModelTools.TOOLS, ...xResearch.TOOLS, ...xSavedMcp.TOOLS, ...consumerModelTools.TOOLS, ...agentToolsModule.TOOLS, ...contextToolsModule.TOOLS, ...worldMapTools.TOOLS, ...chatContextTools.TOOLS, ...contextRegistryTools.TOOLS, ...improvementTools.TOOLS, ...portalToolsModule.TOOLS, ...jobOpportunityToolsModule.TOOLS, ...metaTools.TOOLS, ...personalFeedTools.TOOLS, ...discoverReaderTools.TOOLS, ...personalTasteTools.TOOLS, ...routineTools.TOOLS, ...characterImageToolsModule.TOOLS, ...publicCmsToolsModule.TOOLS, ...socialToolsModule.TOOLS, ...outputToolsModule.TOOLS, ...promptTools.TOOLS, ...intelligenceToolsModule.TOOLS, ...agentIntelligenceTools.TOOLS, ...skillPackTools.TOOLS, ...explorationBaseTools.TOOLS, ...submarineTools.TOOLS, ...submarineExecutionTools.TOOLS, ...workspaceApp.TOOLS];
 
 const SERVER_NAME = "my-portal";
-const SERVER_VERSION = "1.26.0-netlify";
+const SERVER_VERSION = "1.27.0-netlify";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL = SUPPORTED_PROTOCOLS[0];
 const ALLOWED_SCOPES = new Set(["agent-ideas", "offline_access"]);
@@ -1192,6 +1196,14 @@ async function handleRpc(message: any, auth: any) {
           const code=e instanceof Error&&/^SELF_MODEL_[A-Z_]+$/.test(e.message)?e.message:"SELF_MODEL_UNAVAILABLE";
           return {jsonrpc:"2.0",id,result:{isError:true,content:[{type:"text",text:code}]}};
         }
+      }
+      if (["market_reality_list","market_reality_get","market_reality_import","market_reality_initialize"].includes(name)) {
+        ensureFirebaseAdmin();
+        xResearch.requireSecureAccess(auth,env("AGENT_IDEAS_MCP_SIGNING_KEY"),accessKeyHash());
+        const uid=await selfModel.mcpOwner(getAuth(),auth);
+        const args=message.params?.arguments||{};
+        const action: any={"market_reality_list":"list","market_reality_get":"get","market_reality_import":"importReports","market_reality_initialize":"initialize"};
+        return {jsonrpc:"2.0",id,result:structured(await marketReality[action[name]](uid,args))};
       }
       // No automatic projection of stored knowledge to Cloudflare. Only the caller's explicit sanitized payload.
       if(Object.hasOwn(explorationCandidate.handlers,name)){

@@ -92,6 +92,7 @@ import GlobalFlashcardManagement from './components/GlobalFlashcardManagement';
 import PublicCms from './components/PublicCms';
 import CharacterLibrary from './components/CharacterLibrary';
 import ConsumerModels from './components/ConsumerModels';
+import MarketReality from './components/MarketReality';
 import ExplorationCenter from './components/ExplorationCenter';
 import PersistentTaskCenter from './components/PersistentTaskCenter';
 import PageErrorBoundary from './components/PageErrorBoundary';
@@ -187,6 +188,7 @@ function App() {
     if (path.startsWith('/social-archive')) return 'X投稿アーカイブ';
     if (path.startsWith('/public-cms')) return 'Public CMS';
     if (path.startsWith('/characters')) return 'キャラクターDB';
+    if (path.startsWith('/market-reality')) return '市場実績';
     if (path.startsWith('/consumer-models')) return 'Consumer Models';
     if (path.startsWith('/loop-tasks') || path.startsWith('/persistent-tasks')) return 'ループタスク';
     if (path.startsWith('/exploration-center')) return '探索タスク';
@@ -403,6 +405,7 @@ function App() {
         { to: '/dashboard', label: 'Agent HQ', hint: '実行キュー / Agents / 再開地点', icon: <DashboardIcon /> },
         { to: '/self-improvement', label: '改善システム', hint: '課題 / 仮説 / 施策 / 評価 / 研究成果', icon: <PsychologyAltIcon /> },
         { to: '/meta', label: 'プロジェクト提案', hint: '戦略・次の一手', icon: <MetaIcon /> },
+        { to: '/market-reality', label: '市場実績', hint: '市場観測・取引・支払い / 実測データ', icon: <ExplorationIcon /> },
         { to: '/consumer-models', label: 'Consumer Models', hint: '消費者の考え方・人物像・市場観測・版履歴', icon: <ExplorationIcon /> },
         { to: '/agent-ideas', label: 'Agent Ideas', hint: 'Portalと同じ構造でAIが補充', icon: <SmartToyIcon /> },
         { to: '/cleanup', label: '削除センター', hint: 'アーカイブ・停止済みレコードの完全削除', icon: <CleanupIcon /> },
@@ -655,6 +658,7 @@ function App() {
                 <Route path="/persistent-tasks" element={<Navigate replace to={'/loop-tasks'+location.search+location.hash} />} />
                 <Route path="/exploration-center" element={<ExplorationCenter />} />
                 <Route path="/submarines" element={<Navigate replace to={'/exploration-center?'+new URLSearchParams({...Object.fromEntries(new URLSearchParams(location.search)),legacy:'1'}).toString()+location.hash} />} />
+                <Route path="/market-reality" element={<MarketReality />} />
                 <Route path="/consumer-models" element={<ConsumerModels />} />
                 <Route path="/imakoko" element={<GlobalOverview />} />
                 <Route path="/exploration" element={<Navigate replace to={'/self-improvement'+location.search+location.hash} />} />
