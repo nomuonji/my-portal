@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - scripts/information-pool-private-search.py
+      - scripts/information-pool-research-source.py
       - .github/workflows/information-pool-edge-probe.yml
   push:
     branches: [main]
@@ -29,6 +30,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install numpy pyarrow
       - run: python scripts/information-pool-private-search.py --self-test
+      - run: python scripts/information-pool-research-source.py --self-test
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode == 'gumroad-probe')
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.mode == 'gumroad-probe')
