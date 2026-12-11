@@ -191,6 +191,7 @@ async function save(input={},options={}) {
    const snap=await tx.get(ref);
    const old=snap.exists?snap.data():{};
    if((Number(old.revision)||0)!==expected)throw new Error('Context revision conflict');
+   await require('./structuralMemory').guardSave(tx,db(),ref.id,old,data,input.context);
    if(data.status==='archived'&&old.status!=='archived'&&old.improvement?.mode==='active'){const graph=await require('./improvementCrossGraph').load(tx,ref.id);if(graph.docs.has(ref.id))throw Error('Remove cross-context relations before archiving');}
    if(old.improvement?.mode==='active'){
      for(const k of ['currentState','nextActions']){
