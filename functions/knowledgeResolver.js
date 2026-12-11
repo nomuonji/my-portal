@@ -1,6 +1,7 @@
 'use strict';
 // Read federation; no new persistence, embeddings, or release authority.
 const {projectConditions}=require('./contextConditions');
+const structuralMemory=require('./structuralMemory');
 const DEFAULT_KINDS=["skill","pack","context","problem","research","memory"];
 const KINDS=[...DEFAULT_KINDS,"taste"];
 const normalized=v=>String(v??"").normalize("NFKC").toLowerCase().trim();
@@ -44,7 +45,7 @@ function project(data){
  for(const x of data.skills||[])if(x.status==="available")add("skill",x,[x.summary,x.triggers],{tool:"chat_skill_get",args:{id:x.id}},{authority:"execution version resolved by reader"});
  for(const x of data.packs||[])if(x.status==="active")add("pack",x,[x.summary,x.entrySkillId,x.skills?.map(s=>[s.skillId,s.role,s.stage])],{tool:"skill_pack_get",args:{id:x.id,resolve:true,manifestOnly:true}},{authority:"registry candidate metadata; execution topology checked separately",registryVersion:x.currentVersionNumber??null,registryEntrySkillId:x.entrySkillId??null,candidateRead:{tool:"skill_pack_get",args:{id:x.id}}});
  for(const c of data.contexts||[]){
-  if(c.status!=="active"||c.id==="life-direction-model"||c.id==="private-agent-context")continue;
+  if(c.status!=="active"||c.id==="life-direction-model"||c.id==="private-agent-context"||structuralMemory.tagged(c))continue;
   const active=c.improvement?.mode==="active";
   add("context",c,[c.summary,c.purpose,c.domains,c.projectIds,...(active?[]:[c.decisions,c.currentState,c.nextActions])],{tool:"context_get",args:{id:c.id,includeHistory:false}},{authority:active?"current structured position; legacy prose historical":"current context; verify freshness",decisionText:active?"":String(c.decisions||"")});
   if(active)for(const p of c.improvement.problems||[]){
@@ -97,7 +98,7 @@ function namedContexts(contexts,query){
   }
   return q.includes(n);
  };
- return contexts.filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
+ return contexts.filter(c=>c.status==="active"&&!structuralMemory.tagged(c)&&!["private-agent-context","life-direction-model"].includes(c.id)&&
   (hasName(c.id)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
 }
 // Cross-project recognition is an advisory view of live Contexts, not a
@@ -138,6 +139,11 @@ async function resolvePortfolioRecall(task,phase,load=input=>require('./contextR
  }catch{
   return portfolioRecall([],task,phase,{status:"unavailable"});
  }
+}
+async function resolveRecognition(task,phase){
+ if(!portfolioRecallTask(task,phase))return null;
+ const [portfolio,graph]=await Promise.all([resolvePortfolioRecall(task,phase),structuralMemory.resolve(task)]);
+ return {...portfolio,structuralMemory:graph};
 }
 function createResolver(sources){
  return async function resolve(input={}){
@@ -203,7 +209,11 @@ function createResolver(sources){
   }));
   const decision=decisionProjection(input.query,input.phase);
   const portfolio=portfolioRecall(data.contexts,input.query,input.phase,coverage.contexts);
-  if(portfolio)decision.portfolioResolution=portfolio;
+  if(portfolio){
+   decision.portfolioResolution=portfolio;
+   const graph=structuralMemory.recall(data.contexts,input.query);
+   if(graph.status!=='not_configured'||sources.structuralMemory)decision.structuralMemory=graph.status==='loaded'?graph:sources.structuralMemory?await sources.structuralMemory(input.query):graph;
+  }
   const named=namedContexts(data.contexts||[],input.query);
   const contextTargets=named.map(c=>({contextId:c.id,title:c.title,revision:c.revision,conditionStatus:projectConditions(c)?.status||'legacy_decisions',read:{tool:'context_get',args:{id:c.id,includeHistory:false}},...(c.improvement?.mode==='active'?{continuation:{tool:'improvement_plan',args:{contextId:c.id}}}:{})}));
   if(contextTargets.length)decision.contextResolution={status:contextTargets.length===1?'explicit_target':'ambiguous',targets:contextTargets,note:'Use the current Context decisions even when no structured condition list exists. Active structured improvement uses its canonical plan. Ambiguity is not approval; do not merge unrelated constraints.'};
@@ -223,7 +233,7 @@ function createResolver(sources){
  };
 }
 
-const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),research:()=>require('./explorationBaseStore').list({}),memory:(args,discovery)=>require('./agentMemoryStore').list(args,discovery),taste:()=>readTaste()});
+const resolve=createResolver({skills:()=>require('./chatContextRegistry').listSkills(),packs:()=>require('./skillPackRegistry').list(),packManifest:args=>require('./skillPackRegistry').get(args),contexts:()=>require('./contextRegistry').list({}),structuralMemory:task=>structuralMemory.resolve(task),research:()=>require('./explorationBaseStore').list({}),memory:(args,discovery)=>require('./agentMemoryStore').list(args,discovery),taste:()=>readTaste()});
 // Reuse at existing execution reads. No verdict inference, automatic state
 // transition, new persistence, or requirement to load every Skill.
 const CREATIVE_RE=/企画|創作|集客コンテンツ|投稿作成|商品発掘|動画制作|コンテンツ制作|記事制作|creative|content creation/i;
@@ -426,4 +436,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,resolveRecognition,DECISION_PHASES};
