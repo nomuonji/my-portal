@@ -50,7 +50,7 @@ function collectGraph(rows){
   const row=byId.get(id);
   if(!row||row.status!=='active'||row.revision!==manifest.shardRevisions[id])fail('missing, inactive or changed shard '+id);
   const s=parseRecord(row);
-  nodes.push(...s.nodes);edges.push(...s.edges);legacyScopes.push(...s.legacyScopes);
+  nodes.push(...s.nodes.map(n=>({...n,observedOn:s.observedOn,sourceShard:id})));edges.push(...s.edges.map(e=>({...e,observedOn:s.observedOn,sourceShard:id})));legacyScopes.push(...s.legacyScopes);
  }
  const ids=new Set(nodes.map(n=>n.id));
  if(ids.size!==nodes.length)fail('duplicate entity ID');
@@ -86,11 +86,16 @@ function recall(rows,task){
  // Do not expand broad repository/tool/marketplace hubs a second time.
  const hubs=new Set(['repository','tool','operator','channel','space','reference']);
  const edgePriority=e=>(e.state==='documented'?0:3)+(['references_repository','references_tool','references_space','references_site'].includes(e.rel)?5:0);
- let frontier=seeds.map(s=>({id:s.id,path:[s.id],state:'documented'}));
+ // If a specific business/activity/audience is named alongside a generic
+ // platform, the platform remains recognized but cannot fan out into unrelated
+ // businesses. A standalone channel query still explores direct connections.
+ const specificSeed=seeds.some(s=>!hubs.has(byId.get(s.id).type));
+ const viaTerminal=new Set(['observes','uses_evidence','references_tool','references_repository','references_space','references_site']);
+ let frontier=seeds.filter(s=>!specificSeed||!hubs.has(byId.get(s.id).type)).map(s=>({id:s.id,path:[s.id],state:'documented'}));
  for(let depth=1;depth<=2;depth++){
   const next=[];
   for(const f of frontier){
-   if(depth===2&&hubs.has(byId.get(f.id).type))continue;
+   if(depth===2&&(hubs.has(byId.get(f.id).type)||viaTerminal.has(f.viaRel)))continue;
    const neighbors=g.edges.filter(e=>e.from===f.id||e.to===f.id).sort((a,b)=>edgePriority(a)-edgePriority(b)||a.to.localeCompare(b.to));
    let count=0;
    for(const e of neighbors){
@@ -103,7 +108,7 @@ function recall(rows,task){
     if(!used.has(key))used.set(key,e);
     if(!seen.has(other)){
      seen.add(other);const state=f.state==='hypothesis'||e.state==='hypothesis'?'hypothesis':'documented';
-     const p={id:other,path:[...f.path,other],state};paths.push(p);next.push(p);
+     const p={id:other,path:[...f.path,other],state};paths.push(p);next.push({...p,viaRel:e.rel});
     }
     if(++count>=6)break;
    }
