@@ -323,7 +323,7 @@ function taskRouting(routes,task,phase){
 }
 // Only task-aware continuation/condition decisions or substantive portfolio
 // planning need the existing Context lookup. Ordinary startup stays lightweight.
-async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve){
+async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve,resolveRecall=require('./knowledgeResolver').resolvePortfolioRecall){
  const base=taskRouting(routes,task,phase);
  const q=String(task||'').trim();
  // Canonical self-development aliases already have direct authority pointers.
@@ -332,13 +332,18 @@ async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./kno
  const continuation=/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/i.test(q);
  const recall=require('./knowledgeResolver').portfolioRecallTask(q,phase);
  if(!q||(!continuation&&!recall))return base;
+ if(!continuation){
+  try{
+   const portfolio=await resolveRecall(q,phase);
+   return {taskRouting:{...base.taskRouting,...(portfolio?{portfolioResolution:portfolio}:{})}};
+  }catch{
+   return {taskRouting:{...base.taskRouting,portfolioResolution:{status:'unavailable',targets:[],note:'Related Context lookup unavailable; do not infer absence.'}}};
+  }
+ }
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
   const c=r.conditionResolution;
   const portfolio=r.portfolioResolution?{portfolioResolution:r.portfolioResolution}:{};
-  // Related recognition is separate from execution authority. A strategy
-  // lookup must not promote incidental condition hits into hard gates.
-  if(!continuation)return {taskRouting:{...base.taskRouting,...portfolio}};
   if(r.contextResolution||c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
    return {taskRouting:{...base.taskRouting,...portfolio,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
   }
