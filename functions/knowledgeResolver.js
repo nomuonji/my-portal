@@ -47,7 +47,7 @@ function project(data){
  for(const c of data.contexts||[]){
   if(c.status!=="active"||c.id==="life-direction-model"||c.id==="private-agent-context"||structuralMemory.tagged(c))continue;
   const active=c.improvement?.mode==="active";
-  add("context",c,[c.summary,c.purpose,c.domains,c.projectIds,...(active?[]:[c.decisions,c.currentState,c.nextActions])],{tool:"context_get",args:{id:c.id,includeHistory:false}},{authority:active?"current structured position; legacy prose historical":"current context; verify freshness",decisionText:active?"":String(c.decisions||"")});
+  add("context",c,[c.summary,c.purpose,c.domains,c.scopeRefs,c.projectIds,...(active?[]:[c.decisions,c.currentState,c.nextActions])],{tool:"context_get",args:{id:c.id,includeHistory:false}},{authority:active?"current structured position; legacy prose historical":"current context; verify freshness",decisionText:active?"":String(c.decisions||"")});
   if(active)for(const p of c.improvement.problems||[]){
    if(p.status==="resolved"||p.status==="parked")continue;
    add("problem",{id:c.id+":"+p.id,title:p.title,summary:p.goal,revision:c.revision,status:p.status},[p.origin,p.goal,p.criteria?.map(k=>k.text),p.nextAction],{tool:"improvement_get",args:{contextId:c.id}},{contextId:c.id,problemId:p.id,authority:"canonical active problem; not a solution"});
