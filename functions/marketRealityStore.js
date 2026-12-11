@@ -45,14 +45,19 @@ function normalizeReport(input){
   for(let i=0;i<out.rows.length;i++)for(let j=i+1;j<out.rows.length;j++){
    const a=out.rows[i],b=out.rows[j];
    if(a.subject===b.subject){
-    check(a.from&&a.to&&b.from&&b.to&&(a.to<b.from||b.to<a.from));
+    check((a.to&&b.from&&a.to<b.from)||(b.to&&a.from&&b.to<a.from));
    }
   }
  }
  check(Buffer.byteLength(JSON.stringify(out),'utf8')<=200000);
  return out;
 }
-function idFor(report){return report.observedOn+'-'+hash(JSON.stringify(report));}
+function canonical(v){
+ if(Array.isArray(v))return v.map(canonical);
+ if(plain(v))return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
+ return v;
+}
+function idFor(report){return report.observedOn+'-'+hash(JSON.stringify(canonical(report)));}
 function totals(report){
  if(report.aggregation!=='disjoint')return null;
  return report.columns.map((c,i)=>{

@@ -38,3 +38,25 @@ test('immutable idempotent transactions, owner scope, pagination and migration r
  assert.equal((await store.list('owner',{business:'not present'})).items.length,0);
  assert.equal((await store.initialize('owner',{confirm:true})).reused,1);
 });
+
+test('report identity is independent of Firestore map ordering and disjoint partial final period is safe',()=>{
+ const n=normalizeReport(sample);
+ const shuffled=JSON.parse(JSON.stringify(n),(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).reverse()):v);
+ assert.equal(idFor(n),idFor(shuffled));
+ const partial={...sample,rows:[row('A','2026-11-01','2026-11-30',[3,0,0]),row('A','2026-12-01',null,[7,2,0])]};
+ assert.deepEqual(totals(normalizeReport(partial)),[10,2,null]);
+ assert.throws(()=>normalizeReport({...partial,rows:[partial.rows[1],row('A','2026-12-05',null,[1,0,0])]}));
+});
+test('release proof is domain-separated, short lived, rejects tampering and missing configured key',()=>{
+ const {makeProof,verifyProof}=require('../functions/marketRealityRelease');
+ const other=require('../functions/selfModelRelease');
+ const env=n=>n==='AGENT_IDEAS_MCP_SIGNING_KEY'?'synthetic-signing-key-for-test-only-123456789':undefined;
+ const now=1760000000000,proof=makeProof(env,now);
+ assert.equal(verifyProof(proof,env,now),true);
+ assert.equal(verifyProof({},env,now),false);
+ assert.equal(verifyProof({...proof,owner:'other'},env,now),false);
+ assert.equal(verifyProof({...proof,timestamp:String(now+1)},env,now),false);
+ assert.equal(verifyProof(proof,env,now+120001),false);
+ assert.equal(verifyProof(other.makeProof(env,now),env,now),false);
+ assert.equal(verifyProof(proof,()=>undefined,now),false);
+});
