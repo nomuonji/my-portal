@@ -321,28 +321,39 @@ function taskRouting(routes,task,phase){
  const hints=require('./knowledgeResolver').decisionProjection(q,phase);
  return {taskRouting:{routeCandidates:compactRoutes(matched.map(x=>x.route)),...hints,note:"Candidates for the current decision only. Follow canonical Guide and applicable tool pointers; skip sources already read. No action or approval implied."}};
 }
-// Only task-aware continuation/condition decisions need registry fallback.
- // Default bootstrap stays lightweight; no private model, memory or Skill scans.
-async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve){
+// Only task-aware continuation/condition decisions or substantive portfolio
+// planning need the existing Context lookup. Ordinary startup stays lightweight.
+async function bootstrapTaskRouting(routes,task,phase,resolveTask=require('./knowledgeResolver').resolve,resolveRecall=require('./knowledgeResolver').resolvePortfolioRecall){
  const base=taskRouting(routes,task,phase);
  const q=String(task||'').trim();
  // Canonical self-development aliases already have direct authority pointers.
  // Avoid a redundant registry scan and incidental continuation candidates.
  if(require('./knowledgeResolver').selfDevelopmentTask(q))return base;
- if(!q||!/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/i.test(q))return base;
+ const continuation=/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/i.test(q);
+ const recall=require('./knowledgeResolver').portfolioRecallTask(q,phase);
+ if(!q||(!continuation&&!recall))return base;
+ if(!continuation){
+  try{
+   const portfolio=await resolveRecall(q,phase);
+   return {taskRouting:{...base.taskRouting,...(portfolio?{portfolioResolution:portfolio}:{})}};
+  }catch{
+   return {taskRouting:{...base.taskRouting,portfolioResolution:{status:'unavailable',targets:[],note:'Related Context lookup unavailable; do not infer absence.'}}};
+  }
+ }
  try{
   const r=await resolveTask({query:q,...(phase?{phase}:{}),kinds:['context'],memoryPages:0,limit:8});
   const c=r.conditionResolution;
+  const portfolio=r.portfolioResolution?{portfolioResolution:r.portfolioResolution}:{};
   if(r.contextResolution||c?.scopeSource==='explicit_context_identity'||c?.scopeAmbiguous?.length){
-   return {taskRouting:{...base.taskRouting,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
+   return {taskRouting:{...base.taskRouting,...portfolio,decisionReads:r.decisionReads||base.taskRouting.decisionReads||[],...(c?{conditionResolution:c}:{}),...(r.contextResolution?{contextResolution:r.contextResolution}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
   }
   // A project shorthand may refer to several Contexts. Expose existing
   // ranked title/ID hits as candidates, never silently select or authorize one.
   const subject=q.normalize("NFKC").toLowerCase().replace(/続き|続行|再開|引[き]?継[ぎぐ]|採用基準|収録基準|収集条件|採用条件|本人条件|条件を|条件の/g,"").trim();
   const contextCandidates=subject.length>=3?(r.results||[]).filter(x=>x.kind==='context'&&(x.matchedTerms||[]).some(t=>t.length>=3&&subject.includes(t)&&[x.title,x.id].some(v=>String(v||'').normalize("NFKC").toLowerCase().includes(t)))).slice(0,3).map(x=>({contextId:x.id,title:x.title,revision:x.revision,read:x.read})):[];
-  return {taskRouting:{...base.taskRouting,...(c?{conditionResolution:c}:{}),...(contextCandidates.length?{contextCandidates,contextCandidateNote:'Possible existing targets, not selected. Restore only the relevant Context before acting.'}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
+  return {taskRouting:{...base.taskRouting,...portfolio,...(c?{conditionResolution:c}:{}),...(contextCandidates.length?{contextCandidates,contextCandidateNote:'Possible existing targets, not selected. Restore only the relevant Context before acting.'}:{}),contextLookup:r.coverage?.contexts?.status||'unknown'}};
  }catch{
-  return {taskRouting:{...base.taskRouting,contextLookup:'unavailable'}};
+  return {taskRouting:{...base.taskRouting,...(continuation?{contextLookup:'unavailable'}:{}),...(recall?{portfolioResolution:{status:'unavailable',targets:[],note:'Related Context lookup unavailable; do not infer absence.'}}:{})}};
  }
 }
 async function getBootstrap(input={}) {

@@ -100,6 +100,45 @@ function namedContexts(contexts,query){
  return contexts.filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
   (hasName(c.id)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
 }
+// Cross-project recognition is an advisory view of live Contexts, not a
+// second registry or a condition authority. Explicit aliases are curated by
+// Dreaming; do not infer affinity merely from overlapping project IDs.
+function portfolioRecallTask(task,phase){
+ const q=normalized(task);
+ if(!q||["evaluation","publication"].includes(phase)||selfDevelopmentTask(q))return false;
+ if(/(?:\bapi\b|認証|デプロイ|ビルド|エラー|ci\/cd|コード修正|削除|権限|字幕.{0,15}(?:だけ|のみ)|音声.{0,15}(?:だけ|のみ))/i.test(q))return false;
+ return /(?:企画|戦略|新規|新しい|市場|需要|収益化|マネタイズ|集客|商品化|販売|転用|活用|組み合わせ|横断|展開|伸ば|改善策|教材.{0,10}(?:作る|作成|制作|作って)|事業.{0,10}(?:考え|始め|作|改善)|(?:動画|ショート).{0,12}(?:作る|作成|制作|作って)|\b(?:strategy|plan|launch|monetiz\w*|reuse|audience)\b)/i.test(q);
+}
+function portfolioRecall(contexts,task,phase,coverage){
+ if(!portfolioRecallTask(task,phase)||!coverage)return null;
+ const q=normalized(task);
+ const targets=(contexts||[]).filter(c=>c.status==="active"&&!["private-agent-context","life-direction-model"].includes(c.id)&&
+  Array.isArray(c.domains)&&!c.domains.includes("private-agent-context")&&!c.domains.includes("private")&&c.domains.includes("portfolio-routing"))
+ .map(c=>{
+  const aliases=[...new Set(c.domains.filter(x=>typeof x==="string"&&x.startsWith("recall:")).map(x=>normalized(x.slice(7))))].filter(x=>x.length>=2);
+  const matches=aliases.filter(a=>{
+   if(!/^[a-z0-9 _-]+$/.test(a))return q.includes(a);
+   for(let i=q.indexOf(a);i!==-1;i=q.indexOf(a,i+1)){
+    if(!/[a-z0-9_-]/.test(q[i-1]||"")&&!/[a-z0-9_-]/.test(q[i+a.length]||""))return true;
+   }
+   return false;
+  });
+  return {c,matches,score:matches.reduce((n,a)=>n+Math.min(a.length,24),0)};
+ }).filter(x=>x.matches.length).sort((a,b)=>b.score-a.score||a.c.id.localeCompare(b.c.id));
+ return {status:coverage.status,targets:targets.slice(0,3).map(({c,matches})=>({contextId:c.id,title:c.title,revision:c.revision,matchedAliases:matches,read:{tool:"context_get",args:{id:c.id,includeHistory:false}}})),...(targets.length>3?{truncated:true}:{}),note:"Related cross-project recognition only. Read relevant current Contexts, then their canonical sources. This does not set condition scope, authorize execution, or establish that an asset is available."};
+}
+// Bootstrap uses the existing indexed domain lookup instead of enumerating
+// all Contexts. General knowledge_resolve reuses its already loaded rows.
+async function resolvePortfolioRecall(task,phase,load=input=>require('./contextRegistry').list(input)){
+ if(!portfolioRecallTask(task,phase))return null;
+ try{
+  const result=await load({domain:"portfolio-routing",currentOnly:true});
+  if(!Array.isArray(result?.items))throw Error("invalid portfolio source");
+  return portfolioRecall(result.items,task,phase,{status:result.items.length>=250?"possibly_truncated":"loaded"});
+ }catch{
+  return portfolioRecall([],task,phase,{status:"unavailable"});
+ }
+}
 function createResolver(sources){
  return async function resolve(input={}){
   const terms=searchTerms(input);
@@ -163,6 +202,8 @@ function createResolver(sources){
     }
   }));
   const decision=decisionProjection(input.query,input.phase);
+  const portfolio=portfolioRecall(data.contexts,input.query,input.phase,coverage.contexts);
+  if(portfolio)decision.portfolioResolution=portfolio;
   const named=namedContexts(data.contexts||[],input.query);
   const contextTargets=named.map(c=>({contextId:c.id,title:c.title,revision:c.revision,conditionStatus:projectConditions(c)?.status||'legacy_decisions',read:{tool:'context_get',args:{id:c.id,includeHistory:false}},...(c.improvement?.mode==='active'?{continuation:{tool:'improvement_plan',args:{contextId:c.id}}}:{})}));
   if(contextTargets.length)decision.contextResolution={status:contextTargets.length===1?'explicit_target':'ambiguous',targets:contextTargets,note:'Use the current Context decisions even when no structured condition list exists. Active structured improvement uses its canonical plan. Ambiguity is not approval; do not merge unrelated constraints.'};
@@ -385,4 +426,4 @@ async function withExecutionAdvice(result,loadTaste){
  const advice=await executionAdvice(result,loadTaste);
  return advice?{executionKnowledge:advice,...result}:result;
 }
-module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,DECISION_PHASES};
+module.exports={resolve,createResolver,project,isKnowledgeMemory,rank,searchTerms,executionScope,matchExecutionTaste,executionAdvice,withExecutionAdvice,withClaimAdvice,decisionReads,decisionProjection,selfDevelopmentTask,portfolioRecallTask,resolvePortfolioRecall,DECISION_PHASES};
