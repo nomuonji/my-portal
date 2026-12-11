@@ -10,6 +10,7 @@ const ROUTE = {
     keywords: { type: 'array', items: { type: 'string' }, maxItems: 25 },
     primary: { type: 'string', maxLength: 150 },
     projectId: { type: ['string', 'null'], maxLength: 160 },
+    scopeRefs: {type:'array',minItems:1,maxItems:30,uniqueItems:true,items:{type:'string',maxLength:180}},
     tools: { type: 'array', items: { type: 'string' }, maxItems: 20 },
     spaceIds: { type: 'array', items: { type: 'string' }, maxItems: 20 },
     boundary: { type: 'string', maxLength: 1000 },

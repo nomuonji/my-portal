@@ -7,6 +7,7 @@
 // haul is mirrored to those 道場 as their achievement, so the user decides once, on the submarine.
 
 const { getDocumentDb } = require('./documentDb');
+const entityScopes=require('./executionScopes');
 
 const DEFAULT_DATABASE_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
 const COLLECTIONS = Object.freeze({ subs: 'submarines', sorties: 'submarineSorties', haul: 'submarineHaul' });
@@ -267,6 +268,7 @@ function createStore(options) {
         progress: { confirmedCount: 0, candidateCount: 0 },
         counters: { S: 0, C: 0, F: 0 }, revision: 0, createdAt: at,
       };
+      Object.assign(sub,await entityScopes.manyForSave({}, {...sub,...(input.scopeRefs!==undefined?{scopeRefs:input.scopeRefs}:{})},'submarines',db(),tx));
       imported.forEach((a) => {
         sub.counters.C += 1;
         put(tx, haulRef(id, seqId('C', sub.counters.C)), {
@@ -287,10 +289,12 @@ function createStore(options) {
   async function listSubs(input) {
     const status = text(input?.status, 20, 'status', false);
     const [snap, index] = await Promise.all([db().collection(COLLECTIONS.subs).limit(200).get(), dojoIndex().catch(() => new Map())]);
-    const items = snap.docs.map((doc) => doc.data())
+    const rows=await entityScopes.projectManyRows(snap.docs.map(doc=>doc.data()),'submarines',db());
+    const items = rows
       .filter((sub) => !status || sub.status === status)
       .map((sub) => ({
         id: sub.id, hull: sub.hull || '', name: sub.name, summary: sub.summary, status: sub.status, mode: sub.mode,
+        projectIds:sub.projectIds||[], scopeRefs:sub.scopeRefs||[], scopeBinding:sub.scopeBinding||null, scopeProjection:sub.scopeProjection||null,
         mission: sub.mission ? { statement: sub.mission.statement, unit: sub.mission.unit, target: sub.mission.target, deadline: sub.mission.deadline } : null,
         confirmedCount: sub.progress?.confirmedCount || 0, candidateCount: sub.progress?.candidateCount || 0,
         loadout: (sub.loadout || []).map((g) => { const b = bind(g, index); return { kind: g.kind, id: g.id, role: g.role, version: b.version || null, dojoId: b.dojoId || null, error: b.error || null }; }),
@@ -359,10 +363,11 @@ function createStore(options) {
     if ((sub.stalledSorties || 0) >= STALL_WARNING_AT) warnings.push(sub.stalledSorties + ' sorties in a row brought nothing back. Stop and re-examine the mission, the loadout and the waters before sailing again.');
     if (awaiting.length) warnings.push(awaiting.length + ' haul item(s) wait for the user.');
     if (synced.error) warnings.push('Could not read the canonical store ' + where + ': ' + synced.error);
+    const [scopeView]=await entityScopes.projectManyRows([sub],'submarines',db());
     const result = {
       submarine: {
         id: sub.id, hull: sub.hull || '', name: sub.name, summary: sub.summary, status: sub.status, mode: sub.mode,
-        revision: sub.revision, projectIds: sub.projectIds || [], routineJobIds: sub.routineJobIds || [],
+        revision: sub.revision, projectIds: sub.projectIds || [], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, routineJobIds: sub.routineJobIds || [],
         haulCanonical: sub.haulCanonical || { where: 'here', note: '' }, updatedAt: sub.updatedAt,
       },
       mission: { ...sub.mission, confirmedCount: confirmed.length, reached: confirmed.length >= (target.min || 1) },

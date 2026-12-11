@@ -41,8 +41,9 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
  const [projectFilter,setProjectFilter]=useState('all');
  const [domainFilter,setDomainFilter]=useState('all');
  const map = useMemo(()=>new Map(projects.map(x=>[x.id,x.name])),[projects]);
- const domains=useMemo(()=>[...new Set(contexts.flatMap(c=>c.domains||[]))].sort(),[contexts]);
- const visible=contexts.filter(c=>(projectFilter==='all'||c.projectIds?.includes(projectFilter))
+ const visibleContexts=useMemo(()=>contexts.filter(c=>!c.domains?.includes('structural-memory')),[contexts]);
+ const domains=useMemo(()=>[...new Set(visibleContexts.flatMap(c=>c.domains||[]))].sort(),[visibleContexts]);
+ const visible=visibleContexts.filter(c=>(projectFilter==='all'||c.projectIds?.includes(projectFilter))
   &&(domainFilter==='all'||c.domains?.includes(domainFilter))
   &&(!query||JSON.stringify(c).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const open = async c=>{
@@ -145,7 +146,8 @@ export default function ContextPanel({contexts=[],projects=[],query='',api,after
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{mt:.5,lineHeight:1.65}}>{c.summary||c.purpose||'概要未登録'}</Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={.6} sx={{mt:1.1}}>
-        {(c.projectIds||[]).map(id=><Chip key={id} size="small" label={map.get(id)||id} color="primary" variant="outlined"/> )}
+        {(c.scopeRefs||[]).map(id=><Chip key={id} size="small" label={id} color="primary" variant="outlined"/>)}
+        {!(c.scopeRefs||[]).length&&(c.projectIds||[]).map(id=><Chip key={id} size="small" label={map.get(id)||id} variant="outlined"/> )}
         {(c.domains||[]).slice(0,5).map(d=><Chip key={d} size="small" label={d} variant="outlined"/>)}
       </Stack>
       <Stack direction="row" gap={.6} sx={{mt:1.25}}>

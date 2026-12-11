@@ -4,7 +4,7 @@
 const structural=require('./structuralMemory');
 const {getDocumentDb}=require('./documentDb');
 const database=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
-const COLLECTIONS={workItems:'memos/agent-control/workItems',managerJobs:'memos/agent-control/managerJobs',managerRuns:'memos/agent-control/managerRuns',organizations:'memos/agent-control/organizations'};
+const COLLECTIONS={workItems:'memos/agent-control/workItems',managerJobs:'memos/agent-control/managerJobs',managerRuns:'memos/agent-control/managerRuns',organizations:'memos/agent-control/organizations',contexts:'contexts',explorationBases:'explorationBases',submarines:'submarines'};
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const distinct=x=>[...new Set(x)];
@@ -87,6 +87,56 @@ async function patchBinding(current,patch,db=database(),tx=null){
  if(current.status==='running'&&legacy!==(current.projectId||null))fail('cannot retarget an active claim');
  return projectBinding({...current,...patch,projectId:legacy},legacy?await loadAvailable(db,tx):null);
 }
+const multiKinds=new Set(['contexts','explorationBases','submarines']);
+const protectedContext=row=>structural.tagged(row)||['life-direction-model','private-agent-context'].includes(row?.id);
+const legacyIds=row=>distinct((Array.isArray(row.projectIds)?row.projectIds:[]).filter(x=>typeof x==='string'&&x.trim())).sort();
+function needsMany(row){
+ if(!row||protectedContext(row)||row.scopeBinding?.status==='explicit')return false;
+ return !row.scopeBinding||!same(row.scopeBinding.legacyProjectIds,legacyIds(row))||['unavailable','unmapped'].includes(row.scopeBinding.status);
+}
+function manyBinding(row,graph,kind){
+ const ids=legacyIds(row),base={legacyProjectIds:ids,graphRevision:graph?.revision??null,candidates:[],unmappedProjectIds:[]};
+ if(!ids.length)return {scopeRefs:[],scopeBinding:{...base,status:'unscoped'}};
+ if(graph?.status!=='loaded')return {scopeRefs:[],scopeBinding:{...base,status:'unavailable'}};
+ // Only exact source Context references are direct evidence. No label/keyword
+ // matching and no propagation through other graph relationships.
+ const direct=kind==='contexts'&&row.id?graph.nodes.filter(n=>n.refs.some(r=>r==='context:'+row.id||r.startsWith('context:'+row.id+'@'))).map(n=>n.id):[];
+ const refs=[...direct],ambiguous=[],unmapped=[];
+ for(const id of ids){
+  const group=graph.legacyScopes.find(x=>x.legacyProjectId===id);
+  if(!group){unmapped.push(id);continue}
+  const matched=group.entityIds.filter(x=>direct.includes(x));
+  if(group.entityIds.length===1)refs.push(group.entityIds[0]);
+  else if(matched.length)refs.push(...matched);
+  else ambiguous.push(...group.entityIds);
+ }
+ return {scopeRefs:distinct(refs),scopeBinding:{...base,candidates:distinct(ambiguous),unmappedProjectIds:unmapped,status:unmapped.length?'unmapped':ambiguous.length?'legacy_ambiguous':direct.length?'legacy_context_reference':'legacy_mapped'}};
+}
+function projectManyRow(row,graph,kind){
+ if(!row||protectedContext(row))return row;
+ if(row.scopeBinding?.status==='explicit'&&!same(row.scopeBinding.legacyProjectIds,legacyIds(row)))return {...row,scopeRefs:[],scopeBinding:{...row.scopeBinding,status:'legacy_conflict',candidates:row.scopeRefs||[]},scopeProjection:'conflict_requires_review'};
+ return needsMany(row)?{...row,...manyBinding(row,graph,kind),scopeProjection:'derived_not_persisted'}:row;
+}
+async function projectManyRows(rows,kind,db=database()){
+ const graph=rows.some(r=>!protectedContext(r)&&legacyIds(r).length&&needsMany(r))?await loadAvailable(db):null;
+ return rows.map(r=>projectManyRow(r,graph,kind));
+}
+async function manyForSave(current,input,kind,db=database(),tx=null){
+ if(protectedContext(input)||protectedContext(current))return {};
+ const ids=legacyIds(input);
+ if(own(input,'scopeRefs')&&input.scopeRefs!==undefined){
+  const x=explicit(input.scopeRefs,await loadGraph(db,tx),null);
+  const {legacyProjectId,...binding}=x.scopeBinding;
+  return {scopeRefs:x.scopeRefs,scopeBinding:{...binding,legacyProjectIds:ids,unmappedProjectIds:[]}};
+ }
+ if(current?.scopeBinding?.status==='explicit'){
+  if(!same(current.scopeBinding.legacyProjectIds,ids))fail('explicit Context scope cannot be changed by legacy Projects alone');
+  return {scopeRefs:current.scopeRefs,scopeBinding:current.scopeBinding};
+ }
+ if(current?.scopeBinding&&!needsMany({...current,projectIds:ids}))return {scopeRefs:current.scopeRefs,scopeBinding:current.scopeBinding};
+ if(!ids.length)return manyBinding(input,null,kind);
+ return manyBinding(input,await loadAvailable(db,tx),kind);
+}
 function containsScope(row,ref){return Array.isArray(row.scopeRefs)&&row.scopeRefs.includes(ref);}
 function queueMatches(job,item){
  if(job.scopeBinding?.status==='legacy_conflict'||(job.scopeBinding?.status==='explicit'&&job.scopeBinding.legacyProjectId!==(job.projectId||null)))return false;
@@ -122,13 +172,16 @@ async function migrate(input={},db=database()){
  let remaining=limit;
  for(const {kind,col,snap} of scans){
   const stats={scanned:snap.docs.length,legacy:0,persisted:0,unscoped:0,pending:0,activeSkipped:0,resolved:0,ambiguous:0,unmapped:0,examples:[]};
-  const busy=row=>(kind==='workItems'&&row.status==='running')||(kind==='managerRuns'&&['ready','running'].includes(row.status))||(kind==='organizations'&&row.status==='independent');
+  const multi=multiKinds.has(kind),needs=multi?needsMany:needsBinding,derive=row=>multi?manyBinding(row,graph,kind):projectBinding(row,graph),legacy=row=>multi?legacyIds(row):row.projectId||null;
+  stats.protectedSkipped=0;
+  const busy=row=>(kind==='workItems'&&row.status==='running')||(kind==='managerRuns'&&['ready','running'].includes(row.status))||(kind==='organizations'&&row.status==='independent')||(kind==='explorationBases'&&!!row.openRunId)||(kind==='submarines'&&!!row.openSortieId);
   for(const doc of snap.docs){
-   const row=doc.data();
-   if(!row.projectId){stats.unscoped++;continue}
+   const row={...doc.data(),id:doc.id};
+   if(kind==='contexts'&&protectedContext(row)){stats.protectedSkipped++;continue}
+   if(multi?!legacy(row).length:!legacy(row)){stats.unscoped++;continue}
    stats.legacy++;
-   if(!needsBinding(row)){stats.persisted++;continue}
-   const next=projectBinding(row,graph);stats.pending++;
+   if(!needs(row)){stats.persisted++;continue}
+   const next=derive(row);stats.pending++;
    if(next.scopeBinding.status==='legacy_ambiguous')stats.ambiguous++;else if(next.scopeBinding.status==='unmapped')stats.unmapped++;else stats.resolved++;
    if(stats.examples.length<6)stats.examples.push({id:doc.id,...next});
    if(busy(row)){stats.activeSkipped++;continue}
@@ -136,11 +189,11 @@ async function migrate(input={},db=database()){
    const ref=col.doc(doc.id);
    const wrote=await db.runTransaction(async tx=>{
     const live=await tx.get(ref);if(!live.exists)return false;
-    const current=live.data();
-    if(current.projectId!==row.projectId||!needsBinding(current)||Number(current.revision||0)!==Number(row.revision||0)||busy(current))return false;
+    const current={...live.data(),id:doc.id};
+    if(!same(legacy(current),legacy(row))||!needs(current)||Number(current.revision||0)!==Number(row.revision||0)||busy(current))return false;
     const manifest=await tx.get(db.collection('contexts').doc(structural.MANIFEST));
     if(!manifest.exists||Number(manifest.data().revision)!==graph.revision)fail('graph changed; retry migration');
-    tx.update(ref,projectBinding(current,graph));return true;
+    tx.update(ref,derive(current));return true;
    });
    if(wrote){remaining--;result.written++;stats.persisted++;stats.pending--;}else result.skippedConcurrent++;
   }
@@ -148,4 +201,4 @@ async function migrate(input={},db=database()){
  }
  return {...result,legacyFieldsRetained:true,note:'Only scopeRefs/scopeBinding added. Legacy queue boundaries, permission and lifecycle unchanged. Ambiguous candidates are not selected scopes. Repeat preview to measure pending.'};
 }
-module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,migrate};
+module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};

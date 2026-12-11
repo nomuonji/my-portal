@@ -127,6 +127,10 @@ const ROUTES = Object.freeze([
 const safeText = (value, max = 2000) => String(value ?? '').trim().slice(0, max);
 const safeArray = (items, max = 30) => Array.isArray(items) ? items.slice(0, max).map(x => safeText(x, 200)).filter(Boolean) : [];
 const db = () => getDocumentDb(DB_ID);
+// Route identities locate canonical systems, not human Project folders.
+// Built-in/preserved known routes have explicit entity pointers; unknown custom routes require an explicit mapping.
+const ROUTE_ENTITY_REFS=Object.freeze({"self-model":["system:my-portal"],"prompt-library":["system:my-portal"],"meta-strategy":["system:my-portal"],"site-seo":["operator:sites"],"keywords":["operator:keywords"],"seo-research":["operator:keywords"],"website-editorial":["operator:sites"],"creative":["tool:my-portal-creative-intelligence"],"skills":["system:my-portal"],"sns":["operator:tweets"],"affiliate":["operator:affiliate"],"learning":["system:learning-os"],"culture":["organization:culture-institute"],"publishing":["system:my-portal"],"video":["channel:youtube","capability:animation-factory","system:animated-english","brand:annotated-world","system:kirinuki-generator"],"agent-hq":["system:my-portal"],"english-notes":["brand:english-notes"],"alchemy":["activity:alchemy"]});
+function routeEntityView(route){return {...route,scopeRefs:route.scopeRefs||ROUTE_ENTITY_REFS[route.id]||[],scopeSource:route.scopeRefs?'explicit':ROUTE_ENTITY_REFS[route.id]?'known_route':'unmapped'};}
 function cleanRoute(route) {
   if (!route || typeof route !== 'object' || Array.isArray(route)) throw new Error('route must be an object');
   const id = safeText(route.id, 100);
@@ -138,6 +142,7 @@ function cleanRoute(route) {
     keywords: safeArray(route.keywords, 25),
     primary: safeText(route.primary, 150),
     projectId: safeText(route.projectId, 160) || null,
+    ...(route.scopeRefs!==undefined?{scopeRefs:safeArray(route.scopeRefs,30)}:{}),
     tools: safeArray(route.tools, 20),
     spaceIds: safeArray(route.spaceIds, 20),
     boundary: safeText(route.boundary, 1000),
@@ -245,7 +250,7 @@ function directoryView(result) {
     agentGuide:settings.agentGuide?.instructions ? settings.agentGuide : {...DEFAULT_GUIDE},
     agentGuideUpdatedAt:dateValue(settings.agentGuideUpdatedAt),
     agentGuideStorage:result.status==='fulfilled'&&Boolean(settings.agentGuide?.instructions)?'persisted':'fallback-unavailable',
-    routes: [...merged.values()].filter(r => !deleted.has(r.id)),
+    routes: [...merged.values()].filter(r => !deleted.has(r.id)).map(routeEntityView),
     boundaries: safeArray(settings.boundaries, 40),
   };
 }
@@ -270,7 +275,7 @@ async function get() {
   const names = ['directory', 'projects', 'spaces', 'methods', 'chatSkills', 'contexts', 'explorationBases', 'submarines', 'skillPacks'];
   const warnings = results.flatMap((r, i) => r.status === 'rejected' ? [`${names[i]}: unavailable (${safeText(r.reason?.message || r.reason, 160)})`] : []);
   const items = n => (results[n].status === 'fulfilled' ? results[n].value : []);
-  const contextRows = results[5].status === 'fulfilled' ? results[5].value.items : [];
+  const contextRows = results[5].status === 'fulfilled' ? results[5].value.items.filter(c=>!require('./structuralMemory').tagged(c)) : [];
   return {
     ...directoryView(results[0]),
     projects: items(1).map(summarizeProject).sort((a,b) => a.name.localeCompare(b.name)),
@@ -306,7 +311,7 @@ const LAYERS = [
 const cut = (value, max) => { const t = safeText(value, 4000); return t.length > max ? t.slice(0, max - 1) + '…' : t; };
 function compactRoutes(routes) {
   return routes.map(r => ({
-    id: r.id, title: r.title, description: r.description, primary: r.primary, projectId: r.projectId || undefined,
+    id: r.id, title: r.title, description: r.description, primary: r.primary, projectId: r.projectId || undefined, scopeRefs:r.scopeRefs||[], scopeSource:r.scopeSource||'unmapped',
     tools: (r.tools || []).join(', '), boundary: r.boundary || undefined, url: r.url || undefined,
   }));
 }
@@ -392,7 +397,7 @@ function compact(full) {
     explorationBases: full.explorationBases,
     submarines: full.submarines,
     contexts: full.contexts.filter(c => c.status !== 'archived').map(c => ({
-      id: c.id, title: c.title, summary: cut(c.summary, 140), projectIds: (c.projectIds || []).join(', '), domains: (c.domains || []).slice(0, 4).join(', '),
+      id: c.id, title: c.title, summary: cut(c.summary, 140), scopeRefs:c.scopeRefs||[], scopeBinding:c.scopeBinding||null, projectIds: (c.projectIds || []).join(', '), domains: (c.domains || []).slice(0, 4).join(', '),
       updatedAt: String(c.updatedAt || '').slice(0, 10),
     })),
     skillPacks: (full.skillPacks || []).map(p => ({ id:p.id,title:p.title,entrySkillId:p.entrySkillId,dojoBaseId:p.dojoBaseId,intelligenceIds:p.intelligenceIds,memberCount:p.memberCount })),
@@ -429,6 +434,7 @@ async function update(input = {}) {
       guide = validateGuide({ title: stored.title, minimalCustomInstruction: stored.minimalCustomInstruction,
         instructions: applyTextEdits(stored.instructions, guideEdits, 'agentGuideEdits') });
     }
+    if(routes?.some(r=>r.scopeRefs!==undefined)){const scopes=require('./executionScopes');const graph=await scopes.loadGraph(db(),tx);for(const r of routes)if(r.scopeRefs!==undefined)scopes.explicit(r.scopeRefs,graph,r.projectId);}
     tx.set(ref, {
       ...(data || {}),
       ...(routes !== null ? { routes } : {}),
@@ -441,4 +447,4 @@ async function update(input = {}) {
   });
   return get();
 }
-module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getStructure: input=>require('./structuralMemory').resolve(input?.task), taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };
+module.exports = { getTree: (...args) => require('./globalOverview').getTree(...args), getOverview: (...args) => require('./globalOverview').getOverview(...args), get, getWorkspaceIndex, getBootstrap, getStructure: input=>require('./structuralMemory').resolve(input?.task), taskRouting, bootstrapTaskRouting, getCompact, compact, LAYERS, update, ROUTES, ROUTE_ENTITY_REFS, routeEntityView, cleanRoute, summarizeProject, summarizeMethod, summarizeSpace, ensureAgentGuide };

@@ -799,3 +799,31 @@ test('scope conflicts and empty explicit scopes cannot silently widen a Manager 
  assert.equal(scopes.queueMatches({...actual,projectId:null},{projectId:'single'}),false);
  assert.throws(()=>scopes.generationScope(row,{},row),/conflict/);
 });
+
+test('plural Context scopes bind only exact provenance and do not promote ambiguous workspace candidates',async()=>{
+ const {g}=scopeFixture();
+ const x=scopes.manyBinding({id:'fictional-source',projectIds:['old-id','single']},g,'contexts');
+ assert.equal(x.scopeBinding.status,'legacy_context_reference');
+ assert.deepEqual(new Set(x.scopeRefs),new Set(['brand:fictional','audience:fictional','asset:fictional']));
+ const ambiguous=scopes.manyBinding({id:'unrelated',projectIds:['old-id','single']},g,'contexts');
+ assert.deepEqual(ambiguous.scopeRefs,['asset:fictional']);
+ assert.equal(ambiguous.scopeBinding.status,'legacy_ambiguous');
+ assert.deepEqual(ambiguous.scopeBinding.legacyProjectIds,['old-id','single']);
+ const unrelated=scopes.manyBinding({id:'fictional-source',projectIds:['old-id']},g,'explorationBases');
+ assert.equal(unrelated.scopeBinding.status,'legacy_ambiguous');
+ assert.deepEqual(unrelated.scopeRefs,[]);
+ const explicit={scopeRefs:['asset:fictional'],scopeBinding:{status:'explicit',legacyProjectIds:[]}};
+ const kept=await scopes.manyForSave(explicit,{id:'modern',projectIds:[],domains:['test']},'contexts',{});
+ assert.deepEqual(kept,explicit);
+ await assert.rejects(()=>scopes.manyForSave(explicit,{id:'modern',projectIds:['single']},'contexts',{}),/explicit/);
+ const internal={id:'structural-memory-pool',domains:['structural-memory'],projectIds:[]};
+ assert.deepEqual(await scopes.manyForSave({},internal,'contexts',{}),{});
+});
+test('known routes point to typed entities without a Project directory or graph scan',()=>{
+ const {routeEntityView,ROUTE_ENTITY_REFS}=require('../functions/worldMap');
+ assert.deepEqual(routeEntityView({id:'affiliate'}).scopeRefs,['operator:affiliate']);
+ assert.deepEqual(routeEntityView({id:'alchemy'}).scopeRefs,['activity:alchemy']);
+ assert.deepEqual(routeEntityView({id:'custom',projectId:'video'}).scopeRefs,[]);
+ assert.equal(routeEntityView({id:'custom',scopeRefs:['brand:fictional']}).scopeSource,'explicit');
+ assert.ok(Object.keys(ROUTE_ENTITY_REFS).length>=18);
+});
