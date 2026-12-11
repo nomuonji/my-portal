@@ -251,7 +251,7 @@ const tools = [
       type: 'object',
       properties: {
         id: baseId, title: string('Base title.', 220), summary: string('What is being explored and for what.', 1500),
-        projectIds: strings('World Home project IDs.', 20), domains: strings('Domains.', 20),
+        projectIds: strings('Legacy World Home Project IDs.', 20), scopeRefs: strings('Typed structural entity IDs.',30), domains: strings('Domains.', 20),
         canonicalData: strings('Where the measured data lives (operator collection, repo path).', 12),
         packRefs: {
           type: 'array', maxItems: 12, description: 'Intelligence Packs to load for this exploration.',
