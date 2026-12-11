@@ -1,3 +1,7 @@
+import * as managerQueueImport from '../../functions/managerQueue.js';
+import * as contextStoreImport from '../../functions/contextStore.js';
+const managerQueue:any=(managerQueueImport as any).default??managerQueueImport;
+const contextStore:any=(contextStoreImport as any).default??contextStoreImport;
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as documentDbImport from "../../functions/documentDb.js";
@@ -73,6 +77,8 @@ function collectionPath(value: unknown) {
   return path;
 }
 
+function writableCollection(value:unknown){const path=collectionPath(value);if(path==='projects'||path.startsWith('projects/'))throw Object.assign(Error('Legacy Projects are read-only'),{status:403});return path;}
+const WORK_ITEMS='memos/agent-control/workItems';
 function documentId(value: unknown) {
   const id = String(value || "").trim();
   if (!id || id.length > 500 || id.includes("/")) throw new Error("Invalid document id");
@@ -199,25 +205,39 @@ export default async (request: Request) => {
     }
 
     if (action === "add") {
-      const ref = database.collection(collectionPath(body.collection)).doc();
+      const path=writableCollection(body.collection);
+      if(path===WORK_ITEMS){const item=await contextStore.workItemCreate(decodeValue(body.data||{}),{agent:'portal-ui',model:'my-portal-ui'});return json({id:item.id});}
+      const ref = database.collection(path).doc();
       await ref.set(decodeValue(body.data || {}));
       return json({ id: ref.id });
     }
 
     if (action === "set") {
-      const ref = database.collection(collectionPath(body.collection)).doc(documentId(body.id));
+      const path=writableCollection(body.collection);
+      if(path===WORK_ITEMS)throw Object.assign(Error('Use canonical Work Item create/update API'),{status:403});
+      const ref = database.collection(path).doc(documentId(body.id));
       await ref.set(decodeValue(body.data || {}), { merge: body.merge === true });
       return json({ id: ref.id });
     }
 
     if (action === "update") {
-      const ref = database.collection(collectionPath(body.collection)).doc(documentId(body.id));
-      await ref.update(decodeValue(body.data || {}));
+      const path=writableCollection(body.collection),ref=database.collection(path).doc(documentId(body.id));
+      const patch=decodeValue(body.data||{});
+      if(path===WORK_ITEMS){
+        if(Object.keys(patch).some(k=>/^(projectId|scopeRefs|scopeBinding|metadata)(\.|$)/.test(k)))throw Object.assign(Error('Use canonical Work Item update for assignment and scope'),{status:403});
+        await database.runTransaction(async(tx:any)=>{
+          const snap=await tx.get(ref);if(!snap.exists)throw Object.assign(Error('Work Item not found'),{status:404});
+          const current=snap.data();
+          if(patch.revision!==undefined&&Number(patch.revision)!==Number(current.revision||1)+1)throw Object.assign(Error('Work Item revision conflict'),{status:409});
+          if(patch.status&&!['archived','done','cancelled'].includes(patch.status)&&!Array.isArray(current.metadata?.queueManagerIds))patch.metadata=await managerQueue.createMetadata(current,database,tx);
+          tx.update(ref,patch);
+        });
+      }else await ref.update(patch);
       return json({ id: ref.id });
     }
 
     if (action === "delete") {
-      const ref = database.collection(collectionPath(body.collection)).doc(documentId(body.id));
+      const ref = database.collection(writableCollection(body.collection)).doc(documentId(body.id));
       await ref.delete();
       return json({ id: ref.id, deleted: true });
     }
@@ -226,7 +246,9 @@ export default async (request: Request) => {
       const writes = Array.isArray(body.writes) ? body.writes.slice(0, 500) : [];
       const batch = database.batch();
       for (const write of writes) {
-        const ref = database.collection(collectionPath(write.collection)).doc(documentId(write.id));
+        const path=writableCollection(write.collection);
+        if(path===WORK_ITEMS)throw Object.assign(Error('Use canonical Work Item operations instead of batch writes'),{status:403});
+        const ref = database.collection(path).doc(documentId(write.id));
         if (write.type === "set") batch.set(ref, decodeValue(write.data || {}), { merge: write.merge === true });
         else if (write.type === "update") batch.update(ref, decodeValue(write.data || {}));
         else if (write.type === "delete") batch.delete(ref);
