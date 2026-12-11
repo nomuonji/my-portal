@@ -9,6 +9,7 @@ const { validateSeoManagerWorkItem } = require('./managerWorkItemPolicy');
 const organizationRegistry = require('./organizationRegistry');
 const organizationLifecycle = require('./organizationLifecycle');
 const hqDispatcher = require('./hqDispatcher');
+const executionScopes = require('./executionScopes');
 const { staleManagerRunReason } = require('./managerRunRecovery');
 
 const DATABASE_ID = process.env.AGENT_IDEAS_DATABASE_ID || '(default)';
@@ -2494,6 +2495,7 @@ async function managerJobCreate(input, actor = {}) {
   const metadata = { ...(input.metadata || {}) };
   delete metadata.hqOrganizationBootstrap; // Do not duplicate source-of-truth policy in job metadata.
   const payload = managerJobPayload({ ...input, organizationId: requestedOrganizationId, metadata });
+  Object.assign(payload, await executionScopes.bindingFor({...input, ...payload}, db()));
   if (payload.organizationId && bootstrap) {
     const ref = db().collection(COLLECTIONS.organizations).doc(payload.organizationId);
     const existing = await ref.get();
@@ -2560,7 +2562,7 @@ async function managerJobGet(input) {
   const id = assertString(input.id, 'id', { max: 160 });
   const snapshot = await db().collection(COLLECTIONS.managerJobs).doc(id).get();
   if (!snapshot.exists) throw new Error('Manager job not found: ' + id);
-  return documentToObject(snapshot);
+  return executionScopes.projectOne(documentToObject(snapshot),db());
 }
 
 async function managerJobSearch(input = {}) {
@@ -2576,13 +2578,15 @@ async function managerJobSearch(input = {}) {
   const spaceId = clampString(input.spaceId, 160);
   const methodId = clampString(input.methodId, 160);
   const organizationId = clampString(input.organizationId, 160);
+  const scopedJobs = await executionScopes.projectRows(snapshot.docs.map(documentToObject),db());
   const managedWork = workSnapshot.docs.map(documentToObject)
     .filter((item) => item.sourceType === 'manager_job' && item.sourceId);
 
-  const items = sortRecent(snapshot.docs.map(documentToObject))
+  const items = sortRecent(scopedJobs)
     .filter((item) => {
       if (status && item.status !== status) return false;
       if (projectId && item.projectId !== projectId) return false;
+      if (input.scopeRef && !executionScopes.containsScope(item,input.scopeRef)) return false;
       if (spaceId && item.spaceId !== spaceId) return false;
       if (methodId && item.methodId !== methodId) return false;
       if (organizationId && item.organizationId !== organizationId) return false;
@@ -2656,6 +2660,7 @@ async function managerJobUpdate(input) {
     if (patch.priority !== undefined) update.priority = assertEnum(patch.priority, WORK_ITEM_PRIORITIES, 'patch.priority', current.priority || 'medium');
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
+    Object.assign(update,await executionScopes.patchBinding(current,patch,db(),tx));
     if (patch.organizationId !== undefined) {
       const nextOrgId = clampString(patch.organizationId, 160) || null;
       if (current.organizationId && current.organizationId !== nextOrgId) {
@@ -2744,12 +2749,12 @@ async function managerJobGetContext(input) {
     agentHqOperatingModel(),
   ]);
 
-  const allWork = sortRecent(workSnapshot.docs.map(documentToObject));
+  const allWork = sortRecent(await executionScopes.projectRows(workSnapshot.docs.map(documentToObject),db()));
   const outcomeProgress = trustedTargetProgress(job, jobWorkSnapshot.docs.map(documentToObject));
   const queue = allWork
     .filter((item) => item.sourceType !== 'system_incident')
     .filter((item) => !['archived', 'done', 'cancelled'].includes(item.status))
-    .filter((item) => !job.projectId || item.projectId === job.projectId)
+    .filter((item) => executionScopes.queueMatches(job,item))
     .slice(0, 120)
     .map((item) => ({
       id: item.id,
@@ -2758,6 +2763,7 @@ async function managerJobGetContext(input) {
       priority: item.priority,
       executionMode: item.executionMode || 'agent',
       projectId: item.projectId || null,
+      scopeRefs: item.scopeRefs || [], scopeBinding: item.scopeBinding || null,
       sourceType: item.sourceType || null,
       sourceId: item.sourceId || null,
       claimedBy: item.claimedBy || null,
@@ -2799,6 +2805,7 @@ async function managerJobGetContext(input) {
       objective: job.objective,
       instructions: job.instructions,
       projectId: job.projectId,
+      scopeRefs: job.scopeRefs || [], scopeBinding: job.scopeBinding || null,
       priority: job.priority,
       concurrencyPolicy: job.concurrencyPolicy || 'skip_if_open',
       observationTargets: jobRotationTargets(job),
@@ -2882,6 +2889,7 @@ async function managerJobStart(input, actor = {}) {
       return;
     }
     const currentMs = Date.now();
+    const scope = executionScopes.needsBinding(job) ? await executionScopes.bindingFor(job,db(),tx) : {scopeRefs:job.scopeRefs,scopeBinding:job.scopeBinding};
     const stale = existingRuns.filter(run => staleManagerRunReason(run, currentMs));
     const open = (job.concurrencyPolicy || 'skip_if_open') === 'skip_if_open'
       && existingRuns.find(run => ['ready', 'running'].includes(run.status)
@@ -2924,6 +2932,7 @@ async function managerJobStart(input, actor = {}) {
       });
     }
     tx.set(runRef, {
+      ...scope,
       managerJobId: jobId,
       title: job.title,
       objective: job.objective || '',
@@ -3143,6 +3152,7 @@ async function managerRunCreateWorkItem(input, actor = {}) {
         },
       },
     });
+    Object.assign(payload,await executionScopes.bindingFor({...payload,...executionScopes.generationScope(job,input)},db(),tx));
     if (payload.status === 'running') throw new Error('Manager-created Work Items cannot start as running; create ready or in_progress');
 
     if (['ready', 'in_progress'].includes(payload.status) && (job.organizationId || job.metadata?.readyRequiresCapabilityMatch === true)) {
@@ -3322,6 +3332,7 @@ function workItemPayload(input) {
 
 async function workItemCreate(input, actor = {}) {
   const payload = workItemPayload(input);
+  Object.assign(payload,await executionScopes.bindingFor({...input,...payload},db()));
   if (payload.status === 'running') throw new Error('running is claim-only; create as ready or in_progress, then call work_item_claim');
   if (payload.spaceId) await spaceGet({ id: payload.spaceId });
   if (payload.workerMethodId) await methodGet({ id: payload.workerMethodId });
@@ -3348,7 +3359,7 @@ async function workItemGet(input) {
   const id = assertString(input.id, 'id', { max: 160 });
   const snapshot = await db().collection(COLLECTIONS.workItems).doc(id).get();
   if (!snapshot.exists) throw new Error('Work item not found: ' + id);
-  return documentToObject(snapshot);
+  return executionScopes.projectOne(documentToObject(snapshot),db());
 }
 
 async function workItemSearch(input = {}) {
@@ -3364,8 +3375,10 @@ async function workItemSearch(input = {}) {
   const sourceType = clampString(input.sourceType, 80);
   const sourceId = clampString(input.sourceId, 500);
   const agent = clampString(input.agent, 120)?.toLowerCase();
-  const items = sortRecent(snapshot.docs.map(documentToObject))
+  const scopedItems=await executionScopes.projectRows(snapshot.docs.map(documentToObject),db());
+  const items = sortRecent(scopedItems)
     .filter((item) => {
+      if (input.scopeRef && !executionScopes.containsScope(item,input.scopeRef)) return false;
       if (status && item.status !== status) return false;
       if (priority && item.priority !== priority) return false;
       if (spaceId && item.spaceId !== spaceId) return false;
@@ -3428,6 +3441,7 @@ async function workItemUpdate(input) {
     if (patch.humanReason !== undefined) update.humanReason = clampString(patch.humanReason, 6000) || '';
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
+    Object.assign(update,await executionScopes.patchBinding(current,patch,db(),tx));
     if (patch.sourceType !== undefined) update.sourceType = clampString(patch.sourceType, 80) || 'manual';
     if (patch.sourceId !== undefined) update.sourceId = clampString(patch.sourceId, 500) || null;
     if (patch.workerMethodId !== undefined) {
@@ -4276,9 +4290,9 @@ async function controlPlaneOverview(input = {}) {
   const recentSystemChanges = sortRecent(systemChangeSnapshot.docs.map(documentToObject)).slice(0, 20);
 
   const rawWork = workSnapshot.docs.map((snapshot) => ({ id: snapshot.id, ...snapshot.data() }));
-  const workItems = sortRecent(rawWork.map((item) => serialize(item)));
-  const managerJobs = sortRecent(managerJobSnapshot.docs.map(documentToObject)).filter((item) => item.status === 'active');
-  const allManagerRuns = sortRecent(managerRunSnapshot.docs.map(documentToObject));
+  const workItems = sortRecent(await executionScopes.projectRows(rawWork.map((item) => serialize(item)),database));
+  const managerJobs = sortRecent(await executionScopes.projectRows(managerJobSnapshot.docs.map(documentToObject),database)).filter((item) => item.status === 'active');
+  const allManagerRuns = sortRecent(await executionScopes.projectRows(managerRunSnapshot.docs.map(documentToObject),database));
   const managerRuns = allManagerRuns.filter((item) => ['ready', 'running'].includes(item.status));
   const spaces = sortRecent(spaceSnapshot.docs.map(documentToObject).map(normalizeSpaceObject)).filter((item) => item.status === 'active');
   const runs = sortRecent(runSnapshot.docs.map(documentToObject)).filter((item) => item.status === 'active');
