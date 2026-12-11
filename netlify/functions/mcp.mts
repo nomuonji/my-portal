@@ -1,4 +1,5 @@
-import * as executionScopes from "../../functions/executionScopes.js";
+import * as executionScopesImport from "../../functions/executionScopes.js";
+const executionScopes:any=(executionScopesImport as any).default??executionScopesImport;
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
