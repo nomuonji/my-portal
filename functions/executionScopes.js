@@ -187,10 +187,27 @@ function generationPlan(job,input,run){
  }
  return {projectId:null,legacyOverride:false,scopeRefs:input.scopeRefs!==undefined?input.scopeRefs:job.scopeRefs};
 }
+async function resolveGenerationJob(job,db=database(),tx=null){
+ const routing=require('./managerQueue').contract(job);
+ if(!routing?.legacyAlias)return job;
+ // Activation may predate persisted typed bindings. Recover only from the
+ // exact legacy alias, never from labels, similarity or an arbitrary candidate.
+ if(needsBinding(job)||!Array.isArray(job.scopeRefs)||!job.scopeRefs.length){
+  const legacyProjectId=job.projectId||routing.legacyAlias;
+  if(legacyProjectId!==routing.legacyAlias)fail('assigned Manager legacy alias conflict');
+  const resolved=projectBinding({...job,projectId:legacyProjectId},await loadGraph(db,tx));
+  if(!resolved.scopeRefs.length||resolved.scopeBinding.candidates.length)fail('assigned Manager requires resolved scopeRefs');
+  // A cleared Manager must not regain its old project field.
+  if(!job.projectId)return {...job,...explicit(resolved.scopeRefs,await loadGraph(db,tx),null)};
+  return {...job,...resolved};
+ }
+ return job;
+}
 async function runBinding(job,db=database(),tx=null){
  const routing=require('./managerQueue').contract(job);
  if(routing?.legacyAlias){
-  const plan=generationPlan(job,{},null);
+  const resolved=await resolveGenerationJob(job,db,tx);
+  const plan=generationPlan(resolved,{},null);
   return {...await bindingFor({projectId:null,scopeRefs:plan.scopeRefs},db,tx),projectId:null};
  }
  const scope=needsBinding(job)?await bindingFor(job,db,tx):{scopeRefs:job.scopeRefs,scopeBinding:job.scopeBinding};
@@ -241,4 +258,4 @@ async function migrate(input={},db=database()){
  }
  return {...result,legacyFieldsRetained:true,note:'Only scopeRefs/scopeBinding added. Legacy queue boundaries, permission and lifecycle unchanged. Ambiguous candidates are not selected scopes. Repeat preview to measure pending.'};
 }
-module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,generationPlan,runBinding,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};
+module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,generationPlan,resolveGenerationJob,runBinding,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};
