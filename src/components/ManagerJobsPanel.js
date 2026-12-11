@@ -37,7 +37,7 @@ const emptyDraft = {
   instructions: '',
   status: 'active',
   priority: 'medium',
-  projectId: '',
+  scopeRefs: [],
   organizationId: '',
   methodId: '',
   defaultWorkerMethodId: '',
@@ -115,7 +115,7 @@ async function api(path = '', options = {}) {
   return payload;
 }
 
-export default function ManagerJobsPanel({ projects = [] }) {
+export default function ManagerJobsPanel({ entities = [] }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const border = isDark
@@ -146,9 +146,9 @@ export default function ManagerJobsPanel({ projects = [] }) {
   const [managerContext, setManagerContext] = useState(null);
   const [managerContextLoading, setManagerContextLoading] = useState(false);
 
-  const projectById = useMemo(
-    () => new Map(projects.map((item) => [item.id, item])),
-    [projects],
+  const entityById = useMemo(
+    () => new Map(entities.map((item) => [item.id, item])),
+    [entities],
   );
   const methodById = useMemo(
     () => new Map(methods.map((item) => [item.id, item])),
@@ -258,7 +258,7 @@ export default function ManagerJobsPanel({ projects = [] }) {
       instructions: job.instructions || '',
       status: job.status || 'active',
       priority: job.priority || 'medium',
-      projectId: job.projectId || '',
+      scopeRefs: job.scopeRefs || [],
       organizationId: job.organizationId || '',
       methodId: job.methodId || '',
       defaultWorkerMethodId: job.defaultWorkerMethodId || job.metadata?.defaultWorkerMethodId || '',
@@ -364,7 +364,7 @@ export default function ManagerJobsPanel({ projects = [] }) {
               instructions: clean(draft.instructions),
               status: draft.status,
               priority: draft.priority,
-              projectId: draft.projectId || null,
+              ...(draft.scopeRefs.length?{scopeRefs:draft.scopeRefs}:{}),
               organizationId: draft.organizationId || null,
               methodId: draft.methodId || null,
               defaultWorkerMethodId: draft.defaultWorkerMethodId || null,
@@ -389,7 +389,8 @@ export default function ManagerJobsPanel({ projects = [] }) {
             instructions: clean(draft.instructions),
             status: draft.status,
             priority: draft.priority,
-            projectId: draft.projectId || null,
+            ...(draft.scopeRefs.length?{scopeRefs:draft.scopeRefs}:{}),
+            metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:null}},
             organizationId: draft.organizationId || null,
             methodId: draft.methodId || null,
             defaultWorkerMethodId: draft.defaultWorkerMethodId || null,
@@ -503,7 +504,6 @@ export default function ManagerJobsPanel({ projects = [] }) {
           }}
         >
           {visibleJobs.map((job) => {
-            const project = projectById.get(job.projectId);
             const method = methodById.get(job.methodId);
             const workerMethod = methodById.get(job.defaultWorkerMethodId || job.metadata?.defaultWorkerMethodId);
             return (
@@ -579,7 +579,7 @@ export default function ManagerJobsPanel({ projects = [] }) {
                   )}
 
                   <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.8 }}>
-                    {project && <Chip size="small" label={'Project · ' + project.name} variant="outlined" sx={{ height: 20, fontSize: '0.56rem' }} />}
+                    {(job.scopeRefs||[]).map(id=><Chip key={id} size="small" label={entityById.get(id)?.label||id} variant="outlined"/>)}
                     {method ? (
                       <Chip
                         size="small"
@@ -685,7 +685,7 @@ export default function ManagerJobsPanel({ projects = [] }) {
             <Box sx={{ p: 2, border: '1px dashed ' + border, borderRadius: 2 }}>
               <Typography variant="body2" sx={{ fontWeight: 800 }}>Manager Jobはまだありません</Typography>
               <Typography variant="caption" color="text.secondary">
-                定期的に外部ChatGPTへ任せたい仕事を登録し、目的・手順・Project・Methodをここに集約できます。
+                定期的に外部ChatGPTへ任せたい仕事を登録し、目的・手順・実体参照・Methodをここに集約できます。
               </Typography>
             </Box>
           )}
@@ -811,14 +811,9 @@ export default function ManagerJobsPanel({ projects = [] }) {
                 )}
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 1.2 }}>
                   <FormControl fullWidth>
-                    <InputLabel>Project</InputLabel>
-                    <Select
-                      label="Project"
-                      value={draft.projectId}
-                      onChange={(event) => setDraft((prev) => ({ ...prev, projectId: event.target.value }))}
-                    >
-                      <MenuItem value="">なし</MenuItem>
-                      {projects.map((project) => <MenuItem key={project.id} value={project.id}>{project.name || project.id}</MenuItem>)}
+                    <InputLabel>関連実体</InputLabel>
+                    <Select multiple label="関連実体" value={draft.scopeRefs} onChange={e=>setDraft(prev=>({...prev,scopeRefs:e.target.value}))}>
+                      {entities.filter(e=>e.lifecycle!=='retired'||draft.scopeRefs.includes(e.id)).map(e=><MenuItem key={e.id} value={e.id}>{e.label} ({e.id})</MenuItem>)}
                     </Select>
                   </FormControl>
                   <FormControl fullWidth>
