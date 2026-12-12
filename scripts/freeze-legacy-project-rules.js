@@ -21,7 +21,14 @@ async function freeze(request,desired){
  if(content===normalize(desired))return {verified:true,changed:false};
  const frozen="    // Legacy Project originals are read-only during structural-memory cutover.\n    // Only server-side verified retirement can remove them after archival proof.\n    match /projects/{document=**} {\n      allow read: if request.auth != null;\n      allow write: if false;\n    }";
  const prior="    match /projects/{document=**} {\n      allow read, write: if request.auth != null;\n    }";
- if(desired.split(frozen).length!==2||content!==normalize(desired.replace(frozen,prior)))throw Error('LIVE_RULE_SOURCE_DRIFT');
+ if(desired.split(frozen).length!==2||content!==normalize(desired.replace(frozen,prior))){
+  // Read-only drift evidence: redact string literals except known collection
+  // paths, and do not print UID lists, credentials or arbitrary literal values.
+  const shape=content.split('\n').map(l=>l.replace(/\/\/.*$/,'').trim()).filter(Boolean)
+    .map(l=>l.replace(/(['"])(?:\\.|(?!\1).)*\1/g,(v)=>/^['"][12]['"]$/.test(v)?v:'"<redacted>"'));
+  console.log('LIVE_RULE_SHAPE '+JSON.stringify(shape));
+  throw Error('LIVE_RULE_SOURCE_DRIFT');
+ }
  const created=await request('POST',endpoint+resource+'/rulesets',{source:{files:[{name:files[0].name||'firestore.rules',content:desired}]}});
  if(!created.name?.startsWith(resource+'/rulesets/'))throw Error('RULESET_CREATE_UNVERIFIED');
  // Re-read immediately before update; never overwrite a different live release.
