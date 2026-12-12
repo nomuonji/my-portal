@@ -25,7 +25,7 @@ async function retireApprovedReferences(db=require('./documentDb').getDocumentDb
  const preview=await scope.retireReferences({},db);
  const stats=Object.values(preview.kinds);
  if(stats.some(s=>s.blocked.length))throw Error('STRUCTURAL_RELEASE_UNRESOLVED_SCOPE');
- const applied=await scope.retireReferences({limit:100,apply:true,confirm:true},db);
+ const applied=await scope.retireReferences({limit:12,apply:true,confirm:true},db);
  const after=await scope.retireReferences({},db);
  const counts=Object.fromEntries(Object.entries(after.kinds).map(([k,s])=>[k,{pending:s.pending,busy:s.busy,blocked:s.blocked.length}]));
  return {verified:Object.values(counts).every(s=>s.pending===0),written:applied.written,graphRevision:after.graphRevision,counts};
