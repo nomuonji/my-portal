@@ -31,7 +31,7 @@ function serialize(doc) {
  const d=typeof doc.data==='function'?doc.data():doc;
  return publicContext({id:doc.id, title:d.title,summary:d.summary||'',purpose:d.purpose||'',
   decisions:d.decisions||'',currentState:d.currentState||'',nextActions:d.nextActions||'',
-  projectIds:d.projectIds||[],...(d.scopeBinding?{scopeRefs:d.scopeRefs||[],scopeBinding:d.scopeBinding}:{}),domains:d.domains||[],status:d.status||'active',
+  projectIds:d.projectIds||[],...(d.historicalProjectIds?{historicalProjectIds:d.historicalProjectIds}:{}),...(d.scopeBinding?{scopeRefs:d.scopeRefs||[],scopeBinding:d.scopeBinding}:{}),domains:d.domains||[],status:d.status||'active',
   legacySpaceId:d.legacySpaceId||null,source:d.source||null,revision:Number(d.revision)||0,
   createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt),...(d.improvement?{improvement:d.improvement}:{})});
 }
@@ -100,14 +100,20 @@ async function list(input={}) {
  // Exclude retired records before the registry cap and transport on Turso.
  // Preserve historical rows without explicit status (serialize defaults them to active).
  if(input.includeArchived!==true&&typeof query.currentContexts==='function')query=query.currentContexts();
- if(projectId)query=query.where('projectIds','array-contains',projectId);
- else if(domain)query=query.where('domains','array-contains',domain);
- const docs=await query.limit(250).get();
- const serialized=docs.docs.map(serialize);
+ // Legacy filters are exact historical lookups, not active ownership.
+ let serialized;
+ if(projectId){
+   const matches=await Promise.all(['projectIds','historicalProjectIds'].map(field=>query.where(field,'array-contains',projectId).limit(251).get()));
+   if(matches.some(x=>x.docs.length>250))throw Error('Historical Context lookup exceeds bounded scan');
+   serialized=[...new Map(matches.flatMap(x=>x.docs).map(d=>[d.id,serialize(d)])).values()];
+ }else{
+   if(domain)query=query.where('domains','array-contains',domain);
+   serialized=(await query.limit(250).get()).docs.map(serialize);
+ }
  // Normal list stays an indexed lightweight read. Resolve missing bindings
  // only for explicit entity filtering/projection; persisted bindings need no graph read.
  const rows=input.scopeRef||input.includeScopeProjection===true?await entityScopes.projectManyRows(serialized,'contexts',database):serialized;
- const items=rows.filter(x=>(!input.scopeRef||entityScopes.containsScope(x,input.scopeRef))&&(!projectId||x.projectIds.includes(projectId)) &&
+ const items=rows.filter(x=>(!input.scopeRef||entityScopes.containsScope(x,input.scopeRef))&&(!projectId||entityScopes.legacyReadMatches(x,projectId)) &&
  (!domain||x.domains.includes(domain)) && (input.includeArchived===true||x.status!=='archived'))
  .sort((a,b)=>a.title.localeCompare(b.title));
  return {items:input.currentOnly===true&&input.includeArchived!==true?items.map(currentView):items,count:items.length,filters:{projectId:projectId||null,domain:domain||null,scopeRef:input.scopeRef||null},
@@ -172,7 +178,7 @@ async function get(input={}) {
  let snap=await db().collection(CONTEXTS).doc(id).get();
  if(!snap.exists&&id.startsWith('legacy-')){await migrateLegacy();snap=await db().collection(CONTEXTS).doc(id).get();}
  if(!snap.exists)throw new Error('Context not found');
- const projectIds=[...new Set(snap.data().projectIds||[])];
+ const projectIds=entityScopes.historicalProjects(snap.data());
  const historyIncluded=input.includeHistory!==false;
  const history=historyIncluded&&input.includeEvents!==false?await listEvents({contextId:id}):{items:[]};
  const serialized=serialize(snap);
@@ -207,7 +213,12 @@ async function save(input={},options={}) {
        data[k]=old[k]||'';
      }
    }
-   const scope=await entityScopes.manyForSave({...old,id:ref.id},{...data,id:ref.id,...(Object.prototype.hasOwnProperty.call(input.context||{},'scopeRefs')?{scopeRefs:input.context.scopeRefs}:{})},'contexts',db(),tx);
+   const suppliedScope=Object.prototype.hasOwnProperty.call(input.context||{},'scopeRefs');
+   // An old editor may round-trip its former exact Project IDs; keep the
+   // migrated explicit scope rather than revive its obsolete association.
+   if(!suppliedScope&&old.scopeBinding?.status==='explicit'&&!old.projectIds?.length&&data.projectIds.length&&data.projectIds.every(p=>old.historicalProjectIds?.includes(p)))data.projectIds=[];
+   const scope=await entityScopes.manyForSave({...old,id:ref.id},{...data,id:ref.id,...(suppliedScope?{scopeRefs:input.context.scopeRefs}:{})},'contexts',db(),tx);
+   const native=await entityScopes.nativeWrite({...data,...scope,id:ref.id,historicalProjectIds:entityScopes.historicalProjects(old)},'contexts',db(),tx);
    const changes=conditionChanges(projectConditions(old),conditionSet);
    const conditionReason=txt(input.conditionChangeReason,1000);
    if(changes.some(c=>c.operation!=='added')&&!conditionReason)throw Error('conditionChangeReason required to revise or remove current conditions');
@@ -218,7 +229,7 @@ async function save(input={},options={}) {
        detail:conditionReason||'Current condition list added through revision-checked Context save.',
        conditionChanges:changes,contextRevision:expected+1,source:'context-save',sourceUrl:'',createdAt:FieldValue.serverTimestamp()});
    }
-   tx.set(ref,{...data,...scope,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
+   tx.set(ref,{...data,...scope,...(old.historicalProjectIds?{historicalProjectIds:old.historicalProjectIds}:{}),...native,...(old.improvement?{improvement:old.improvement}:{}),source:old.source||{kind:'chat-context'},legacySpaceId:old.legacySpaceId||null,
      revision:expected+1,createdAt:old.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
  });
  return get({id:ref.id,includeHistory:options.includeHistory!==false,includeEvents:options.includeEvents!==false});
