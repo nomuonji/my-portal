@@ -44,6 +44,7 @@ async function freeze(request,desired){
  const prior="    match /projects/{document=**} {\n      allow read, write: if request.auth != null;\n    }";
  const exactPrior=desired.split(frozen).length===2&&content===normalize(desired.replace(frozen,prior));
  const target=exactPrior?desired:reconcileFlatLive(files[0].content);
+ if(!exactPrior&&reconcileFlatLive(target)!==target)throw Error('LIVE_PROJECT_RULE_NOT_FROZEN');
  if(normalize(target)===content)return {verified:true,changed:false,mode:exactPrior?'exact-repo':'narrow-live'};
  const created=await request('POST',endpoint+resource+'/rulesets',{source:{files:[{name:files[0].name||'firestore.rules',content:target}]}});
  if(!created.name?.startsWith(resource+'/rulesets/'))throw Error('RULESET_CREATE_UNVERIFIED');
