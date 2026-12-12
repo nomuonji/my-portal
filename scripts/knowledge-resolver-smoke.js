@@ -891,7 +891,8 @@ test('structural directory is validated and historical Projects cannot be mutate
  assert.equal(d.status,'loaded');assert.equal(d.entities.length,3);assert.equal(d.relations.length,2);assert.equal(d.legacyScopes[0].legacyProjectId,'old-id');
  const invalid=await structural.directory(async()=>({items:[manifest]}));assert.equal(invalid.status,'invalid');assert.equal(invalid.entities,undefined);
  const store=require('../functions/portalStore');
- for(const op of ['create','update','remove'])await assert.rejects(()=>store[op]({collection:'projects',id:'fixture',confirm:true,data:{},patch:{}}),/read-only|read only/);
+ for(const op of ['create','update'])await assert.rejects(()=>store[op]({collection:'projects',id:'fixture',confirm:true,data:{},patch:{}}),/read-only|read only/);
+ // Removal now has separate, receipt-gated regression tests below.
 });
 test('native assigned Manager does not need a legacy Project alias',()=>{
  const job={id:'native-manager',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:null}}};
