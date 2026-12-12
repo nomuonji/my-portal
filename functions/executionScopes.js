@@ -213,7 +213,74 @@ async function runBinding(job,db=database(),tx=null){
  const scope=needsBinding(job)?await bindingFor(job,db,tx):{scopeRefs:job.scopeRefs,scopeBinding:job.scopeBinding};
  return {...scope,projectId:job.projectId||null};
 }
+// Exact former workspace membership remains audit data, never a queue or
+// scope authority. Do not infer it from graph neighbors or current managers.
+function historicalProjects(row){
+ return distinct([...(Array.isArray(row?.historicalProjectIds)?row.historicalProjectIds:[]),...legacyIds(row||{}),...(row?.projectId?[row.projectId]:[])]).filter(x=>typeof x==='string'&&x.trim()).sort();
+}
+function legacyReadMatches(row,id){return historicalProjects(row).includes(id);}
+function nativeFields(row,graph,multi){
+ const old=multi?legacyIds(row):(row.projectId?[row.projectId]:[]);
+ if(!old.length)return {};
+ if(!row.scopeRefs?.length||!row.scopeBinding||row.scopeBinding.candidates?.length||row.scopeBinding.unmappedProjectIds?.length||['unavailable','unmapped','legacy_ambiguous','legacy_conflict','unscoped'].includes(row.scopeBinding.status))fail('resolved persisted scope required for legacy retirement');
+ if(multi?!same(row.scopeBinding.legacyProjectIds,old):row.scopeBinding.legacyProjectId!==row.projectId)fail('legacy retirement binding mismatch');
+ const out=explicit(row.scopeRefs,graph,null);
+ if(multi){delete out.scopeBinding.legacyProjectId;out.scopeBinding.legacyProjectIds=[];out.scopeBinding.unmappedProjectIds=[];}
+ return {...out,...(multi?{projectIds:[]}:{projectId:null}),historicalProjectIds:historicalProjects(row)};
+}
+async function nativeWrite(row,kind,db=database(),tx=null){
+ const multi=multiKinds.has(kind);
+ if(multi?(!legacyIds(row).length||protectedContext(row)):!row.projectId)return {};
+ return nativeFields(row,await loadGraph(db,tx),multi);
+}
+// Revision-safe cutover of live references. No history, claim, mission,
+// outcome, method, owner, or assignment mutation. Check actual queue parity
+// before each write; reject incomplete scans, concurrent changes and open work.
+async function retireReferences(input={},db=database()){
+ const supported=['workItems','contexts','explorationBases','submarines'];
+ const kinds=input.kinds??supported,limit=input.limit??40,apply=input.apply===true;
+ if(!Array.isArray(kinds)||!kinds.length||distinct(kinds).length!==kinds.length||kinds.some(k=>!supported.includes(k)))fail('retirement supports live Work Items, Contexts, exploration bases and adapters only');
+ if(!Number.isInteger(limit)||limit<1||limit>100)fail('limit 1..100 required');
+ if(apply&&input.confirm!==true)fail('confirm=true required');
+ const graph=await loadGraph(db);if(graph.status!=='loaded')fail('graph not configured');
+ const scan=async(kind,tx=null)=>{const q=db.collection(COLLECTIONS[kind]).limit(1001),s=tx?await tx.get(q):await q.get();if(s.docs.length>1000)fail('incomplete retirement scan: '+kind);return s.docs.map(d=>({...d.data(),id:d.id}));};
+ const jobs=await scan('managerJobs'),liveJobs=jobs.filter(j=>j.status==='active'||j.status==='paused');
+ if(liveJobs.some(j=>j.projectId))fail('clear live Manager legacy partitions first');
+ const live=row=>!['archived','done','cancelled','closed','decommissioned','independent','completed'].includes(row.status);
+ const busy=(kind,row)=>kind==='workItems'&&row.status==='running'||kind==='explorationBases'&&!!row.openRunId||kind==='submarines'&&!!row.openSortieId;
+ const candidate=(kind,row)=>live(row)&&!protectedContext(row)&&(multiKinds.has(kind)?legacyIds(row).length:!!row.projectId);
+ const patchFor=(kind,row,jobs)=>{const p=nativeFields(row,graph,multiKinds.has(kind));if(kind==='workItems'&&jobs.some(j=>queueMatches(j,row)!==queueMatches(j,{...row,...p})))fail('retirement changes Manager queue membership');return p;};
+ const result={mode:apply?'apply-retire':'preview-retire',graphRevision:graph.revision,written:0,kinds:{}};
+ for(const kind of kinds){
+  const rows=await scan(kind),stats={scanned:rows.length,pending:0,written:0,busy:0,blocked:[],remainingIds:[]};
+  for(const row of rows){
+   if(!candidate(kind,row))continue;
+   stats.pending++;stats.remainingIds.push(row.id);
+   if(busy(kind,row)){stats.busy++;continue;}
+   try{patchFor(kind,row,liveJobs);}catch(e){stats.blocked.push({id:row.id,reason:e.message});continue;}
+   if(!apply||result.written>=limit)continue;
+   const wrote=await db.runTransaction(async tx=>{
+    const ref=db.collection(COLLECTIONS[kind]).doc(row.id),snap=await tx.get(ref);
+    if(!snap.exists)return false;
+    const current={...snap.data(),id:row.id};
+    if(!candidate(kind,current)||busy(kind,current)||Number(current.revision||0)!==Number(row.revision||0)||!same(current.scopeRefs,row.scopeRefs)||!same(current.scopeBinding,row.scopeBinding)||!same(historicalProjects(current),historicalProjects(row)))return false;
+    const manifest=await tx.get(db.collection('contexts').doc(structural.MANIFEST));
+    if(!manifest.exists||Number(manifest.data().revision)!==graph.revision)fail('graph changed; retry retirement');
+    const actualJobs=kind==='workItems'?(await scan('managerJobs',tx)).filter(j=>j.status==='active'||j.status==='paused'):liveJobs;
+    if(actualJobs.some(j=>j.projectId))fail('live Manager legacy partition appeared');
+    const patch=patchFor(kind,current,actualJobs);
+    tx.update(ref,{...patch,revision:Number(current.revision||0)+1});return true;
+   });
+   if(wrote){stats.pending--;stats.written++;result.written++;stats.remainingIds=stats.remainingIds.filter(x=>x!==row.id);}
+   else stats.blocked.push({id:row.id,reason:'concurrent change; re-read'});
+  }
+  result.kinds[kind]=stats;
+ }
+ return {...result,note:'Former IDs are historicalProjectIds only; exact scope and Manager membership are preserved. No Project source deletion.'};
+}
 async function migrate(input={},db=database()){
+ if(input.phase==='retire')return retireReferences(input,db);
+ if(input.phase!==undefined&&input.phase!=='backfill')fail('invalid migration phase');
  const kinds=input.kinds??Object.keys(COLLECTIONS);
  if(!Array.isArray(kinds)||!kinds.length||distinct(kinds).length!==kinds.length||kinds.some(k=>!own(COLLECTIONS,k)))fail('invalid migration kinds');
  const limit=input.limit??40;
@@ -258,4 +325,4 @@ async function migrate(input={},db=database()){
  }
  return {...result,legacyFieldsRetained:true,note:'Only scopeRefs/scopeBinding added. Legacy queue boundaries, permission and lifecycle unchanged. Ambiguous candidates are not selected scopes. Repeat preview to measure pending.'};
 }
-module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,generationPlan,resolveGenerationJob,runBinding,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany};
+module.exports={loadGraph,loadAvailable,explicit,projectBinding,needsBinding,projectRows,projectOne,bindingFor,patchBinding,containsScope,queueMatches,generationScope,generationPlan,resolveGenerationJob,runBinding,migrate,manyBinding,manyForSave,projectManyRows,projectManyRow,needsMany,historicalProjects,legacyReadMatches,nativeFields,nativeWrite,retireReferences};
