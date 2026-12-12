@@ -1105,6 +1105,8 @@ test('narrow live Project rule freeze preserves unrelated rules and rejects over
  assert.equal(reconcileFlatLive(old),expected);
  assert.equal(reconcileFlatLive(expected),expected);
  assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/{any}/')),/OVERLAP_OR_UNRECOGNIZED/);
+ const hidden=old.replace('match /memos/{document=**}', '// /*\n match /{any=**}').replace('match /projects/{document=**}', '// */\n match /projects/{document=**}');
+ assert.throws(()=>reconcileFlatLive(hidden),/COMMENT_UNRECOGNIZED/);
  assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/projects/')),/OVERLAP_OR_UNRECOGNIZED/);
  assert.throws(()=>reconcileFlatLive(old.replace('match /projects/','match /elsewhere/')),/NOT_FOUND/);
 });
