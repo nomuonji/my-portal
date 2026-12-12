@@ -349,4 +349,4 @@ async function removeSkill(input={}) {
  await ref.delete();
  return {id,title:current.title,deletedVersions:versions.docs.length,deleted:true};
 }
-module.exports={listSkills,getSkill,getExecutableSkill,resolveExecutableSkillRelations,upsertSkill,skillVersions,skillVersionGet,removeSkill,listNotes,createNote,cleanSkill,skillSizeNotice,SKILL_BODY_LIMIT,SKILL_BODY_BUDGET};
+module.exports={listSkills,readCurrentSkill,getSkill,getExecutableSkill,resolveExecutableSkillRelations,upsertSkill,skillVersions,skillVersionGet,removeSkill,listNotes,createNote,cleanSkill,skillSizeNotice,SKILL_BODY_LIMIT,SKILL_BODY_BUDGET};

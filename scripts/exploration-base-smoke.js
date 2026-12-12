@@ -1864,3 +1864,27 @@ test('native run binding shares the operation gate and is atomic with original d
  assert.equal(second.runId,'R-002');assert.equal(db.records.get('contexts/c/improvementAttempts/'+second.improvementBinding.attemptId).previousAttemptId,aId);
  assert.equal(db.records.get('contexts/c').revision,3);
 });
+
+test('resolve a release older than the 30-entry Skill history without using the draft body', async (t) => {
+  const skills = require('../functions/chatContextRegistry');
+  const { defaultResolveTarget } = require('../functions/explorationBaseStore');
+  const id = 'human-web-voice';
+  const target = { kind: 'chat_skill', id, versionNumber: 1 };
+  t.mock.method(skills, 'skillVersions', async () => ({
+    items: Array.from({ length: 30 }, (_, i) => ({ versionNumber: 40 - i }))
+  }));
+  t.mock.method(skills, 'skillVersionGet', async (input) => {
+    assert.equal(input.id, id);
+    if (input.versionNumber !== 1) throw new Error('Missing immutable version');
+    return { title: 'Original', body: 'approved v1' };
+  });
+  t.mock.method(skills, 'readCurrentSkill', async (input) => {
+    assert.equal(input.id, id);
+    return { title: 'New title', revision: 40, body: 'draft v40' };
+  });
+  assert.deepEqual(await defaultResolveTarget(target), {
+    title: 'Original', latestVersion: 40, body: 'approved v1'
+  });
+  await assert.rejects(defaultResolveTarget({ ...target, versionNumber: 5 }), /Missing immutable version/);
+  assert.equal(skills.skillVersions.mock.callCount(), 0);
+});
