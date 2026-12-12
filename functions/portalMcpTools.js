@@ -112,11 +112,11 @@ const TOOLS = [
   },
   {
     name: 'portal_delete',
-    description: 'My Portal本体DBの1件を削除します。破壊的操作であり、ユーザーがこの削除を明示的に依頼・承認した場合のみconfirm=trueで実行してください。',
+    description: 'My Portal本体DBの1件を削除します。破壊的操作であり、ユーザーがこの削除を明示的に依頼・承認した場合のみconfirm=trueで実行してください。旧projectsは完全一致アーカイブ証明、現役依存ゼロ、書込停止の検収済み原本だけ退役可能です。',
     inputSchema: {
       type: 'object',
       properties: {
-        collection: writableCollectionSchema,
+        collection: collectionSchema,
         id: { type: 'string', minLength: 1, maxLength: 500 },
         confirm: confirmSchema,
       },
