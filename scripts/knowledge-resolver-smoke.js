@@ -1064,3 +1064,15 @@ test('live reference retirement is bounded, revision safe, preserves data and sk
  assert.equal(records.get(col+'/running').projectId,'single');assert.equal(records.get(col+'/archived').projectId,'single');
  const retry=await scopes.retireReferences({kinds:['workItems'],limit:10,apply:true,confirm:true},db);assert.equal(retry.written,0);
 });
+
+test('native writer refuses to hide new Work Items from an unmigrated Manager',async()=>{
+ const {rows,g}=scopeFixture(),records=new Map(rows.map(x=>[x.id,x]));
+ const old={id:'m',status:'active',projectId:'single'};
+ let jobs=[old];
+ const db={collection:()=>({doc:id=>({id}),limit:()=>({query:true})})};
+ const tx={get:async r=>r.query?{docs:jobs.map(j=>({id:j.id,data:()=>j}))}:{exists:records.has(r.id),id:r.id,data:()=>records.get(r.id)}};
+ const w={projectId:'single',...scopes.projectBinding({projectId:'single'},g),metadata:{queueManagerIds:['m']}};
+ await assert.rejects(()=>scopes.nativeWrite(w,'workItems',db,tx),/retire legacy Manager queue/);
+ jobs=[{...old,projectId:null,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}}];
+ assert.equal((await scopes.nativeWrite(w,'workItems',db,tx)).projectId,null);
+});
