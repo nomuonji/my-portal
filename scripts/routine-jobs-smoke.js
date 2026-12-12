@@ -135,3 +135,14 @@ test('legacy unfiltered run request obtains each active job outcome without scan
  assert.equal((await runs({jobId:'writer',limit:12},database,now)).coverage,undefined);
  assert.equal(activeQueries,1);
 });
+
+test('Writer grant requires current active scheduled claim and expires after five minutes', () => {
+  const {isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-12T11:31:00Z');
+  const run={id:'tweets-draft-replenishment--20261212--2030',jobId:'tweets-draft-replenishment',agent:'chatgpt-routine-worker',runnerId:'chatgpt-scheduled-routine-jobs',status:'running',jobRevision:62,startedAt:new Date(now-60000).toISOString()};
+  const job={status:'active',revision:62};
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  for(const patch of [{status:'completed'},{status:'failed'},{agent:'other'},{runnerId:'other'},{jobId:'other'},{id:'bad'},{jobRevision:61},{startedAt:new Date(now+1).toISOString()},{startedAt:new Date(now-300000).toISOString()}])assert.equal(isTweetsWriterClaim({...run,...patch},job,now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,revision:63},now),false);
+});
