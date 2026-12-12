@@ -208,8 +208,8 @@ const TOOLS = [
   },
   {
     name: 'execution_scope_migrate',
-    description: 'Preview or apply bounded revision-safe typed scope backfill for Work Items, Manager Jobs/Runs, Organizations, Contexts and exploration records. Only scopeRefs/scopeBinding fields are added; active claims, legacy queue partition, authorization and lifecycle remain unchanged. apply requires confirm=true.',
-    inputSchema: objectSchema({kinds:{type:'array',minItems:1,maxItems:7,items:{type:'string',enum:['workItems','managerJobs','managerRuns','organizations','contexts','explorationBases','submarines']}},limit:{type:'integer',minimum:1,maximum:100},apply:{type:'boolean'},confirm:{type:'boolean'}}),
+    description: 'Preview or apply bounded revision-safe typed scope backfill for Work Items, Manager Jobs/Runs, Organizations, Contexts and exploration records. Default phase=backfill only adds typed fields. Explicit phase=retire moves resolved live legacy IDs to historicalProjectIds and preserves queue membership; skips active claims and open exploration. No Project source deletion. apply requires confirm=true.',
+    inputSchema: objectSchema({kinds:{type:'array',minItems:1,maxItems:7,items:{type:'string',enum:['workItems','managerJobs','managerRuns','organizations','contexts','explorationBases','submarines']}},limit:{type:'integer',minimum:1,maximum:100},phase:{type:'string',enum:['backfill','retire']},apply:{type:'boolean'},confirm:{type:'boolean'}}),
     annotations:{readOnlyHint:false,destructiveHint:false},
   },
   {
