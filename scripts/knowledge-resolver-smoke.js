@@ -1097,3 +1097,16 @@ test('original retirement rejects live dependencies but allows historical-only r
  rows.push({projectId:'p0',status:'active'});
  await assert.rejects(()=>r.assertNoDependencies('p0',db,tx),/live dependency in contexts/);
 });
+
+test('narrow live Project rule freeze preserves unrelated rules and rejects overlap',()=>{
+ const {reconcileFlatLive}=require('./freeze-legacy-project-rules');
+ const old="rules_version = '2';\nservice cloud.firestore {\n match /databases/{database}/documents {\n match /memos/{document=**} { allow read, write: if request.auth != null; }\n match /projects/{document=**} { allow read, write: if request.auth != null; }\n match /keywords/{keywordId} { allow read, write: if request.auth != null; }\n }\n}\n";
+ const expected=old.replace('match /projects/{document=**} { allow read, write: if request.auth != null; }','match /projects/{document=**} { allow read: if request.auth != null;\n      allow write: if false; }');
+ assert.equal(reconcileFlatLive(old),expected);
+ assert.equal(reconcileFlatLive(expected),expected);
+ assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/{any}/')),/OVERLAP_OR_UNRECOGNIZED/);
+ const hidden=old.replace('match /memos/{document=**}', '// /*\n match /{any=**}').replace('match /projects/{document=**}', '// */\n match /projects/{document=**}');
+ assert.throws(()=>reconcileFlatLive(hidden),/COMMENT_UNRECOGNIZED/);
+ assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/projects/')),/OVERLAP_OR_UNRECOGNIZED/);
+ assert.throws(()=>reconcileFlatLive(old.replace('match /projects/','match /elsewhere/')),/NOT_FOUND/);
+});
