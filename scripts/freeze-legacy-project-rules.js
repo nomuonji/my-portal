@@ -14,7 +14,10 @@ const normalize=s=>s.replace(/\r\n/g,'\n').trimEnd();
 // reject any wildcard collection, overlapping match or unrecognized rule.
 // Preserve all original bytes except the exact Project permission clause.
 function reconcileFlatLive(source){
- const stripped=source.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'');
+ // The observed source has line comments only. Reject ambiguous block-comment
+ // delimiters even inside line comments rather than accidentally hiding a grant.
+ if(source.includes('/*')||source.includes('*/'))throw Error('LIVE_RULE_COMMENT_UNRECOGNIZED');
+ const stripped=source.replace(/\/\/[^\n]*/g,'');
  const root=/^\s*rules_version\s*=\s*['"]2['"]\s*;\s*service\s+cloud\.firestore\s*\{\s*match\s+\/databases\/\{database\}\/documents\s*\{([\s\S]*)\}\s*\}\s*$/;
  const m=root.exec(stripped);if(!m)throw Error('LIVE_RULE_SHAPE_UNRECOGNIZED');
  const block=/\s*match\s+\/([A-Za-z_][A-Za-z0-9_]*)\/\{[A-Za-z_][A-Za-z0-9_]*(?:=\*\*)?\}\s*\{\s*(allow\s+read\s*,\s*write\s*:\s*if\s+request\.auth\s*!=\s*null\s*;|allow\s+read\s*:\s*if\s+request\.auth\s*!=\s*null\s*;\s*allow\s+write\s*:\s*if\s+false\s*;)\s*\}/gy;
