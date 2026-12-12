@@ -1076,3 +1076,23 @@ test('native writer refuses to hide new Work Items from an unmigrated Manager',a
  jobs=[{...old,projectId:null,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}}];
  assert.equal((await scopes.nativeWrite(w,'workItems',db,tx)).projectId,null);
 });
+
+test('original retirement requires complete matching archive proof and verified cutover',()=>{
+ const r=require('../functions/legacyProjectRetirement');
+ const source={id:'p0',updatedAt:'2026-12-12T01:00:00.000Z',title:'original'};
+ const a={verified:true,verifiedCount:11,database:'my-portal-retired-vault',table:'retired_records',sourceCollection:'projects',verifiedRecords:Array.from({length:11},(_,i)=>({id:'p'+i,revision:'final-pre-cutover/'+source.updatedAt,match:true,sha256:r.digest({...source,id:'p'+i})}))};
+ const m={archiveLocation:a,referenceRetirementVerified:true,originalRetirementApproved:true,directWriteRulePR:{status:'live_verified'}};
+ assert.equal(r.verifyOriginal(m,'p0',source).id,'p0');
+ assert.throws(()=>r.verifyOriginal(m,'p0',{...source,title:'changed'}),/no longer equals/);
+ assert.throws(()=>r.verifyOriginal({...m,referenceRetirementVerified:false},'p0',source),/freeze proof/);
+ assert.throws(()=>r.verifyOriginal({...m,archiveLocation:{...a,verifiedCount:10}},'p0',source),/complete archive proof/);
+});
+test('original retirement rejects live dependencies but allows historical-only records',async()=>{
+ const r=require('../functions/legacyProjectRetirement');
+ let rows=[{projectId:'p0',status:'archived'},{historicalProjectIds:['p0'],status:'active'}];
+ const db={collection:path=>({where:(field,op,id)=>({limit:()=>({path,field,op,id})})})};
+ const tx={get:async q=>({docs:q.path==='contexts'?rows.filter(x=>q.op==='=='?x[q.field]===q.id:x[q.field]?.includes(q.id)).map(x=>({data:()=>x})):[]})};
+ await r.assertNoDependencies('p0',db,tx);
+ rows.push({projectId:'p0',status:'active'});
+ await assert.rejects(()=>r.assertNoDependencies('p0',db,tx),/live dependency in contexts/);
+});
