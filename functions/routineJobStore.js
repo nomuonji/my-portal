@@ -315,4 +315,21 @@ async function remove(input = {}) {
   await ref.delete();
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
-module.exports = { list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+
+// Verify only the existing scheduled lightweight Writer claim; no job mutations.
+function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
+  return !!run && !!job && run.jobId === 'tweets-draft-replenishment' &&
+    /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
+    run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs' &&
+    run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
+    Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
+    nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
+}
+async function verifyTweetsWriterClaim(runId) {
+  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(runId)) return false;
+  const database = db();
+  const [r,j] = await Promise.all([database.collection(RUNS).doc(runId).get(),database.collection(JOBS).doc('tweets-draft-replenishment').get()]);
+  return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
+}
+
+module.exports = { isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };

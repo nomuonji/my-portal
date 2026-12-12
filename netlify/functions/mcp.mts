@@ -433,7 +433,14 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "routine_job_list") return structured(await routineStore.list(args));
   if (name === "routine_job_upsert") return structured(await routineStore.upsert(args));
   if (name === "routine_job_due") return structured(await routineStore.due());
-  if (name === "routine_job_claim") return structured(await routineStore.claim(args));
+  if (name === "routine_job_claim") {
+    const result = await routineStore.claim(args);
+    if (result.claimed && routineStore.isTweetsWriterClaim(result.run,result.job)) {
+      // Short-lived, audience/purpose-bound credential, never persisted in the run ledger.
+      return structured({...result, writerGrant:sign("tweets-writer-grant",{runId:result.run.id,aud:"tweets-operator:lightweight-stage:v1"})});
+    }
+    return structured(result);
+  }
   if (name === "routine_job_finish") return structured(await routineStore.finish(args));
   if (name === "routine_job_runs") return structured(await routineStore.runs(args));
   if (name === "lastfm_connection_get") return structured(await mediaConnections.lastfmConnection());
@@ -1443,6 +1450,18 @@ export default async (request: Request) => {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const base = origin(request);
 
+  if (path === "/internal/tweets-writer-claim") {
+    if (request.method !== "POST") return json({error:"method_not_allowed"},405);
+    const token = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
+    const grant = token && token.length <= 2048 ? verifySigned(token,"tweets-writer-grant") : null;
+    if (!grant || grant.aud !== "tweets-operator:lightweight-stage:v1" ||
+        typeof grant.runId !== "string") return json({error:"unauthorized"},401);
+    try {
+      ensureFirebaseAdmin();
+      if (!await routineStore.verifyTweetsWriterClaim(grant.runId)) return json({error:"claim_inactive"},403);
+      return json({authorized:true,runId:grant.runId,expiresAt:grant.exp});
+    } catch { return json({error:"claim_unavailable"},503); }
+  }
   if (path === "/internal/editorial-triage") return editorialWorkflowAuth.handle(request);
 
   if (
@@ -1558,6 +1577,7 @@ export const config = {
   path: [
     "/mcp",
     "/internal/editorial-triage",
+    "/internal/tweets-writer-claim",
     "/mcp/health",
     "/health",
     "/oauth/register",
