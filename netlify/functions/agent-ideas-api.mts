@@ -1,6 +1,8 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as worldMarketReleaseImport from "../../functions/worldMarketRelease.js";
+import * as structuralProjectReleaseImport from "../../functions/structuralProjectRelease.js";
+const structuralProjectRelease:any=(structuralProjectReleaseImport as any).default??structuralProjectReleaseImport;
 import * as worldMarketLiveSmokeImport from "../../functions/worldMarketLiveSmoke.js";
 const worldMarketRelease: any = (worldMarketReleaseImport as any).default ?? worldMarketReleaseImport;
 const worldMarketLiveSmoke: any = (worldMarketLiveSmokeImport as any).default ?? worldMarketLiveSmokeImport;
@@ -188,6 +190,20 @@ export default async (request: Request) => {
         return json(await worldMarketLiveSmoke.verifyLive());
       } catch {
         return json({error:"WORLD_MARKET_RELEASE_UNVERIFIED"},500);
+      }
+    }
+    // Fixed reference cutover, gated by the approved Work Item and existing release proof.
+    // This endpoint never deletes Project originals or accepts caller-selected data.
+    if(url.pathname==="/api/agent-ideas/structure/release-retire-references"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const proof=await parseBody(request);
+      if(!structuralProjectRelease.verifyProof(proof,env))return json({error:"STRUCTURAL_RELEASE_FORBIDDEN"},403);
+      try{
+        ensureFirebaseAdmin();
+        return json(await structuralProjectRelease.retireApprovedReferences());
+      }catch(e){
+        const code=e instanceof Error&&/^STRUCTURAL_RELEASE_[A-Z_]+$/.test(e.message)?e.message:"STRUCTURAL_RELEASE_UNAVAILABLE";
+        return json({error:code},503);
       }
     }
     // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.

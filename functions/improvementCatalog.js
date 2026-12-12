@@ -1,6 +1,7 @@
 'use strict';
 // No migration copies: one common index, with typed source and existing gates.
 const store=()=>require('./improvementStore');
+const scopes=require('./executionScopes');
 function project(contexts,dojos){
  const linked=new Map(),structured=[];
  for(const c of contexts.filter(x=>x.status!=='archived'&&x.improvement?.problems?.length)){
@@ -10,7 +11,7 @@ function project(contexts,dojos){
    links.push({baseId:l.id,...mount});
    if(!linked.has(l.id))linked.set(l.id,[]);linked.get(l.id).push(mount);
   }
-  structured.push({sourceRef:'context:'+c.id,id:c.id,title:c.title,revision:c.revision,projectIds:c.projectIds||[],status:c.status,mode:s.mode,position:active?store().position(s):null,problemCount:s.problems.length,links});
+  structured.push({sourceRef:'context:'+c.id,id:c.id,title:c.title,revision:c.revision,projectIds:c.projectIds||[],historicalProjectIds:c.historicalProjectIds||[],scopeRefs:c.scopeRefs||[],status:c.status,mode:s.mode,position:active?store().position(s):null,problemCount:s.problems.length,links});
  }
  const bases=dojos.map(d=>({...d,sourceRef:'dojo:'+d.id,integration:{mode:(linked.get(d.id)||[]).some(l=>l.mode==='active')?'linked':(linked.get(d.id)||[]).length?'shadow-link':'native-adapter',mounts:linked.get(d.id)||[],writeAuthority:'exploration_base',outcomeAuthority:'existing dojo contract',releaseAuthority:'existing approval gate'}}));
  const active=bases.filter(d=>d.status==='active');
@@ -20,7 +21,7 @@ async function get(input={}){
  const [c,d]=await Promise.all([require('./contextRegistry').list({}),require('./explorationBaseStore').list({})]);
  const contexts=c.items||[],dojos=d.items||[];
  const result=project(contexts,dojos);
- if(input.projectId){const id=store().id(input.projectId);return {...result,structured:result.structured.filter(x=>x.projectIds.includes(id)),dojos:result.dojos.filter(x=>x.projectIds?.includes(id)),filterProjectId:id,note:result.note+' Counts refer to the unfiltered catalog.'};}
+ if(input.projectId){const id=store().id(input.projectId);return {...result,structured:result.structured.filter(x=>scopes.legacyReadMatches(x,id)),dojos:result.dojos.filter(x=>scopes.legacyReadMatches(x,id)),filterProjectId:id,note:result.note+' Counts refer to the unfiltered catalog.'};}
  return {...result,contextCoverage:contexts.length>=250?'possibly_truncated':'loaded'};
 }
 module.exports={project,get};

@@ -130,7 +130,7 @@ const db = () => getDocumentDb(DB_ID);
 // Route identities locate canonical systems, not human Project folders.
 // Built-in/preserved known routes have explicit entity pointers; unknown custom routes require an explicit mapping.
 const ROUTE_ENTITY_REFS=Object.freeze({"self-model":["system:my-portal"],"prompt-library":["system:my-portal"],"meta-strategy":["system:my-portal"],"site-seo":["operator:sites"],"keywords":["operator:keywords"],"seo-research":["operator:keywords"],"website-editorial":["operator:sites"],"creative":["tool:my-portal-creative-intelligence"],"skills":["system:my-portal"],"sns":["operator:tweets"],"affiliate":["operator:affiliate"],"learning":["system:learning-os"],"culture":["organization:culture-institute"],"publishing":["system:my-portal"],"video":["channel:youtube","capability:animation-factory","system:animated-english","brand:annotated-world","system:kirinuki-generator"],"agent-hq":["system:my-portal"],"english-notes":["brand:english-notes"],"alchemy":["activity:alchemy"]});
-function routeEntityView(route){return {...route,scopeRefs:route.scopeRefs||ROUTE_ENTITY_REFS[route.id]||[],scopeSource:route.scopeRefs?'explicit':ROUTE_ENTITY_REFS[route.id]?'known_route':'unmapped'};}
+function routeEntityView(route){const scopeRefs=route.scopeRefs||ROUTE_ENTITY_REFS[route.id]||[];const {projectId,...rest}=route;return {...rest,...(projectId?{historicalProjectIds:[projectId]}:{}),scopeRefs,scopeSource:route.scopeRefs?'explicit':ROUTE_ENTITY_REFS[route.id]?'known_route':'unmapped'};}
 function cleanRoute(route) {
   if (!route || typeof route !== 'object' || Array.isArray(route)) throw new Error('route must be an object');
   const id = safeText(route.id, 100);

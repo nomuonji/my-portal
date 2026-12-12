@@ -90,3 +90,9 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: netlify dev:exec --context production node scripts/migrate-market-reality.js
+
+      - name: Retire approved legacy Project references after verified production release
+        if: success() && steps.latest.outputs.eligible == 'true' && env.DEPLOY_MODE == 'production' && contains(github.event.head_commit.message, '[structural-project-retire-references]')
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: netlify dev:exec --context production node scripts/retire-structural-project-references.js
