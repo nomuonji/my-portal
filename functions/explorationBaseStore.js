@@ -376,12 +376,10 @@ function ledgerView(items, brief) {
 async function defaultResolveTarget({ kind, id, versionNumber }) {
   if (kind === 'chat_skill') {
     const skills = require('./chatContextRegistry');
-    const history = await skills.skillVersions({ id });
-    const items = history.items || [];
-    const pinned = items.find((item) => Number(item.versionNumber) === versionNumber);
-    if (!pinned) throw new Error('Chat Skill version not found: ' + id + ' v' + versionNumber);
-    const latest = Math.max(...items.map((item) => Number(item.versionNumber) || 0));
-    return { title: pinned.title, latestVersion: latest, body: pinned.body || '' };
+    // The history list is paginated for display. A release can outlive that window.
+    const pinned = await skills.skillVersionGet({ id, versionNumber });
+    const current = await skills.readCurrentSkill({ id });
+    return { title: pinned.title, latestVersion: current.revision, body: pinned.body || '' };
   }
   if (kind === 'skill_pack') {
     const packs = require('./skillPackRegistry');
