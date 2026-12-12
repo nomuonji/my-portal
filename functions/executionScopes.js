@@ -235,7 +235,14 @@ async function nativeWrite(row,kind,db=database(),tx=null){
  // Existing installations without a published graph retain pre-cutover behavior.
  // A configured but unresolved graph must never silently revive a legacy field.
  if(graph.status==='not_configured')return {};
- return nativeFields(row,graph,multi);
+ const patch=nativeFields(row,graph,multi);
+ if(kind==='workItems'){
+  const q=db.collection(COLLECTIONS.managerJobs).limit(101),snap=tx?await tx.get(q):await q.get();
+  if(snap.docs.length>100)fail('incomplete Manager queue check');
+  const jobs=snap.docs.map(d=>({...d.data(),id:d.id})).filter(j=>j.status==='active'||j.status==='paused');
+  if(jobs.some(j=>queueMatches(j,row)!==queueMatches(j,{...row,...patch})))fail('retire legacy Manager queue before native Work Item write');
+ }
+ return patch;
 }
 // Revision-safe cutover of live references. No history, claim, mission,
 // outcome, method, owner, or assignment mutation. Check actual queue parity
