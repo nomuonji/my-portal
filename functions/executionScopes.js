@@ -231,7 +231,11 @@ function nativeFields(row,graph,multi){
 async function nativeWrite(row,kind,db=database(),tx=null){
  const multi=multiKinds.has(kind);
  if(multi?(!legacyIds(row).length||protectedContext(row)):!row.projectId)return {};
- return nativeFields(row,await loadGraph(db,tx),multi);
+ const graph=await loadGraph(db,tx);
+ // Existing installations without a published graph retain pre-cutover behavior.
+ // A configured but unresolved graph must never silently revive a legacy field.
+ if(graph.status==='not_configured')return {};
+ return nativeFields(row,graph,multi);
 }
 // Revision-safe cutover of live references. No history, claim, mission,
 // outcome, method, owner, or assignment mutation. Check actual queue parity
