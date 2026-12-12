@@ -126,6 +126,10 @@ async function get(input = {}) {
   const config = collectionConfig(input.collection);
   const id = assertString(input.id, 'id', 500);
   const snapshot = await db().collection(config.name).doc(id).get();
+  if(!snapshot.exists&&config.name==='projects'){
+    const historical=await require('./legacyProjectRetirement').historical(id,db());
+    if(historical)return {collection:config.name,item:historical,databaseId:DATABASE_ID};
+  }
   if (!snapshot.exists) throw new Error(`Document not found: ${config.name}/${id}`);
   const item = documentToObject(snapshot);
   assertPortalOwned(config, item);
@@ -216,8 +220,8 @@ async function update(input = {}) {
 async function remove(input = {}) {
   requireConfirmation(input, 'delete');
   const config = collectionConfig(input.collection);
-  if(config.name==='projects')throw Error('Legacy Project originals are retained read-only pending archival verification');
   const id = assertString(input.id, 'id', 500);
+  if(config.name==='projects')return require('./legacyProjectRetirement').retire(id,db(),documentToObject);
   const ref = db().collection(config.name).doc(id);
   const existing = await ref.get();
   if (!existing.exists) throw new Error(`Document not found: ${config.name}/${id}`);
