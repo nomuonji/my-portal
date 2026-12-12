@@ -3457,6 +3457,8 @@ async function workItemUpdate(input) {
     if (patch.executionMode !== undefined) update.executionMode = assertEnum(patch.executionMode, WORK_ITEM_EXECUTION_MODES, 'patch.executionMode', current.executionMode || 'agent');
     if (patch.humanReason !== undefined) update.humanReason = clampString(patch.humanReason, 6000) || '';
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
+    // A round-trip of an exact historical ID is not a new scope or assignment.
+    if(!current.projectId&&patch.projectId&&patch.scopeRefs===undefined&&current.historicalProjectIds?.includes(patch.projectId))delete patch.projectId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
     Object.assign(update,await executionScopes.patchBinding(current,{...patch,...(patch.projectId!==undefined?{projectId:update.projectId}:{})},db(),tx));
     if (patch.sourceType !== undefined) update.sourceType = clampString(patch.sourceType, 80) || 'manual';
