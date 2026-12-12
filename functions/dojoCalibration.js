@@ -43,4 +43,62 @@ function measureCalibration(entries) {
   };
   return calibration;
 }
-module.exports={measureCalibration};
+
+// Retrospective replay, never a rating or a release decision. At submission
+// time only strictly earlier human verdicts are available, including when a
+// batch was scored together or the order of submission and rating differs.
+function replayForecasts(trials = []) {
+  const rows = [];
+  const ids = new Set();
+  let excluded = 0;
+  for (const t of trials) {
+    if (t.status !== 'rated' || !['pass', 'partial', 'fail'].includes(t.verdict)) continue;
+    const start = Date.parse(t.createdAt), end = Date.parse(t.ratedAt);
+    const p = t.predictedPass;
+    if (!t.id || ids.has(t.id) || t.backfilled || t.ratingHistory?.length ||
+        !Number.isFinite(start) || !Number.isFinite(end) || start >= end ||
+        !Number.isFinite(p) || p < 0 || p > 1) {
+      excluded++;
+      continue;
+    }
+    ids.add(t.id);
+    rows.push({id:t.id, start, end, p, y:Number(t.verdict === 'pass'), band:Number(p >= 0.5)});
+  }
+  if (!rows.length) return null;
+  const rated = [...rows].sort((a,b) => a.end-b.end || String(a.id).localeCompare(String(b.id)));
+  const bins = [{n:0, yes:0}, {n:0, yes:0}];
+  let seen = 0, yes = 0, n = 0, raw = 0, baseline = 0, adjusted = 0;
+  let falsePositive = 0, falseNegative = 0, lastMiss = null, lastOvercall = null;
+  for (const row of rows.sort((a,b) => a.start-b.start)) {
+    while (seen < rated.length && rated[seen].end < row.start) {
+      const prior = rated[seen++];
+      yes += prior.y;
+      bins[prior.band].n++;
+      bins[prior.band].yes += prior.y;
+    }
+    if (!seen) continue;
+    const bin = bins[row.band];
+    const base = (yes + 1) / (seen + 2);
+    const estimate = bin.n ? (bin.yes + 1) / (bin.n + 2) : base;
+    raw += (row.p - row.y) ** 2;
+    baseline += (base - row.y) ** 2;
+    adjusted += (estimate - row.y) ** 2;
+    n++;
+    if (row.band && !row.y) {
+      falsePositive++;
+      if (!lastOvercall || lastOvercall.end < row.end) lastOvercall = row;
+    }
+    if (!row.band && row.y) {
+      falseNegative++;
+      if (!lastMiss || lastMiss.end < row.end) lastMiss = row;
+    }
+  }
+  return {
+    policy:'prior_verdicts_only_laplace_two_bands', advisoryOnly:true,
+    scope:'mixed_versions_historical_replay', compared:n, coldStart:rows.length-n, excluded,
+    forecastBrier:n ? round(raw/n) : null, priorBrier:n ? round(baseline/n) : null,
+    twoBandBrier:n ? round(adjusted/n) : null, falsePositive, falseNegative,
+    lastMissId:lastMiss?.id ?? null, lastOvercallId:lastOvercall?.id ?? null
+  };
+}
+module.exports={measureCalibration, replayForecasts};

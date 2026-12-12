@@ -104,8 +104,9 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
   const capabilityHealth=capabilityComparison(trials||[],base,releaseRegressionHealth);
   const releaseHealth={...mixedReleaseHealth,scope:'mixed_historical_ratings_not_capability',advisoryOnly:true};
 
-  const { measureCalibration } = require('./dojoCalibration');
+  const { measureCalibration, replayForecasts } = require('./dojoCalibration');
   const calibration = measureCalibration(entries);
+  const forecastReplay = replayForecasts(trials || []);
 
   // End-to-end efficiency, kept distinct from author self-scores:
   // candidate ideas screened internally vs ideas shown vs actual user passes.
@@ -155,6 +156,13 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
   const canRelease = !usesTrials || current.rated >= LIMITS.minRatedPerVersion;
 
   const nextActions = [];
+  if (!measurementMode && forecastReplay?.compared) {
+    const { lastMissId, lastOvercallId } = forecastReplay;
+    const examples = [lastMissId && '見落とした合格 ' + lastMissId,
+      lastOvercallId && '過大評価 ' + lastOvercallId].filter(Boolean);
+    if (examples.length) nextActions.push('再採点不要。' + examples.join('、') +
+      ' の原文と既存の本人評価を照合し、次の実物で差を検証。予測だけで採否を決めない。');
+  }
   if (!measurementMode && learning.status === 'contrast_ready') {
     if (negativeLearning.status === 'not_registered') nextActions.push('全道場共通: 本人の合格・不採用の原文を対照し、失敗しやすい条件の仮説を polarity=negative として登録する。次のrunでは正のtargetsとnegativeTargetsを同時に宣言する。');
     else if (negativeLearning.unreviewedRated > 0) nextActions.push('退屈化/失敗仮説を次のrunのnegativeTargetsで並走し、候補ごとのnegativeReviewを記録する。古い未検証稿は事後判定で合格にしない。');
@@ -167,7 +175,7 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
   if (missingArtifacts.length) nextActions.push('実物未登録の見本 ' + missingArtifacts.map(t => t.id).join(', ')
     + ' は本人評価の前に完成した画像・動画の恒久HTTPS URLを登録する。説明文や一時sandbox参照で合格を取らない。');
   if (awaiting.length - missingArtifacts.length > 0)
-    nextActions.push('評価可能な見本が ' + (awaiting.length - missingArtifacts.length) + ' 件ある。新規評価依頼は既存稿の評価を優先する。評価・承認に依存しない研究・実作・比較は続ける（既存の提出・リリースゲートは維持）。');
+    nextActions.push('評価可能な見本が ' + (awaiting.length - missingArtifacts.length) + ' 件ある。評価待ちは自動で再依頼しない。評価・承認に依存しない研究・実作・比較は続ける。既存の本人評価・実測・技術検証で進め、本人固有の判断が必要な差分だけまとめる。既存の提出・リリースゲートは維持。');
   if (researchDue) nextActions.push(failStreak + ' 回続けて合格が出ていない。次の見本・方法版の更新前に、実例の否定的評価と対照例、異なる原因仮説2つ、各反証条件、不確実性を failureAnalysis に記録した研究runを終了する。単なるrun完了では解除しない。');
   scoreboard.filter((h) => h.status === 'open' && h.rated >= LIMITS.hypothesisMinTrials && h.pass === 0)
     .forEach((h) => nextActions.push(h.id + ' は ' + h.rated + ' 回試して合格 0。棄却する（exploration_item_upsert status=rejected）。'));
@@ -189,7 +197,7 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
       ref: t.ref || '', imageUrl: t.imageUrl || '', mediaUrl: t.mediaUrl || '',
       reviewStatus: trialArtifactStatus(t).status, reviewReason: trialArtifactStatus(t).reason,
       createdAt: t.createdAt, hypothesisIds: t.hypothesisIds || [], predictedPass: t.predictedPass ?? null })),
-    calibration, screening, learning, negativeLearning, refinement, hypotheses: scoreboard.slice(0, 20), failStages, failStreak,
+    calibration, forecastReplay, screening, learning, negativeLearning, refinement, hypotheses: scoreboard.slice(0, 20), failStages, failStreak,
     gates: { ...LIMITS, measurementMode, usesTrials, ratedOnCurrent: current.rated, canReleaseNewVersion: canRelease, researchDueBeforeNextTrial: researchDue },
     lastRated: entries.slice(-8).reverse().map((e) => ({ id: e.id, label: e.label, verdict: e.verdict, version: versionKey(e), at: e.at, userWords: e.userWords })),
     nextActions,
