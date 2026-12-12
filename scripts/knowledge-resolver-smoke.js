@@ -1025,3 +1025,42 @@ test('duplicate portfolio reads defer to exact structural pointer without droppi
  assert.equal(p.targets.length,2);
  assert.equal(dedupePortfolio(p,{status:'loaded',sourceReads:[]}),p);
 });
+
+test('native retirement keeps former IDs as exact historical filters, never as execution scope',()=>{
+ const {g}=scopeFixture();
+ const w={id:'w',projectId:'single',status:'ready',metadata:{queueManagerIds:['manager']},...scopes.projectBinding({projectId:'single'},g)};
+ const m={id:'manager',status:'active',projectId:null,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}};
+ const p=scopes.nativeFields(w,g,false),next={...w,...p};
+ assert.equal(next.projectId,null);assert.deepEqual(next.historicalProjectIds,['single']);
+ assert.deepEqual(next.scopeRefs,w.scopeRefs);assert.equal(next.scopeBinding.status,'explicit');
+ assert.equal(scopes.queueMatches(m,next),scopes.queueMatches(m,w));
+ assert.ok(scopes.legacyReadMatches(next,'single'));assert.ok(!scopes.legacyReadMatches(next,'old-id'));
+ assert.deepEqual(scopes.nativeFields(next,g,false),{});
+ assert.throws(()=>scopes.nativeFields({projectId:'old-id',...scopes.projectBinding({projectId:'old-id'},g)},g,false),/resolved persisted/);
+ const multi={id:'fictional-source',projectIds:['single'],...scopes.manyBinding({id:'fictional-source',projectIds:['single']},g,'contexts')};
+ const q=scopes.nativeFields(multi,g,true);assert.deepEqual(q.projectIds,[]);
+ assert.deepEqual(q.scopeBinding.legacyProjectIds,[]);assert.deepEqual(q.scopeRefs,multi.scopeRefs);
+ assert.deepEqual(q.historicalProjectIds,['single']);
+});
+test('live reference retirement is bounded, revision safe, preserves data and skips active claims and historical records',async()=>{
+ const {rows,g}=scopeFixture();
+ const col='memos/agent-control/workItems',managers='memos/agent-control/managerJobs';
+ const records=new Map(rows.map(r=>['contexts/'+r.id,r]));
+ const legacy=(id,status)=>({id,status,revision:3,projectId:'single',...scopes.projectBinding({projectId:'single'},g),metadata:{queueManagerIds:['m']},resultSummary:'unchanged',instructions:'unchanged'});
+ for(const w of [legacy('ready','ready'),legacy('running','running'),legacy('archived','archived')])records.set(col+'/'+w.id,w);
+ records.set(managers+'/m',{id:'m',status:'active',projectId:null,scopeRefs:['asset:fictional'],metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}});
+ const snap=(key)=>({id:key.split('/').at(-1),exists:records.has(key),data:()=>structuredClone(records.get(key))});
+ const get=async q=>q.key?snap(q.key):{docs:[...records.keys()].filter(k=>k.startsWith(q.path+'/')).map(snap)};
+ const db={collection:path=>({doc:id=>({key:path+'/'+id,get:()=>get({key:path+'/'+id})}),limit:()=>({path,get:()=>get({path})})}),runTransaction:async fn=>fn({get,update:(r,p)=>records.set(r.key,{...records.get(r.key),...p})})};
+ const before=structuredClone(records.get(col+'/ready'));
+ const preview=await scopes.retireReferences({kinds:['workItems'],limit:10},db);
+ assert.equal(preview.kinds.workItems.pending,2);assert.equal(preview.kinds.workItems.busy,1);assert.equal(records.get(col+'/ready').projectId,'single');
+ await assert.rejects(()=>scopes.retireReferences({kinds:['workItems'],apply:true},db),/confirm=true/);
+ const applied=await scopes.retireReferences({kinds:['workItems'],limit:10,apply:true,confirm:true},db);
+ assert.equal(applied.written,1);assert.equal(applied.kinds.workItems.pending,1);
+ const after=records.get(col+'/ready');assert.equal(after.revision,4);
+ assert.equal(after.projectId,null);assert.deepEqual(after.scopeRefs,before.scopeRefs);
+ assert.deepEqual(after.metadata,before.metadata);assert.equal(after.resultSummary,before.resultSummary);
+ assert.equal(records.get(col+'/running').projectId,'single');assert.equal(records.get(col+'/archived').projectId,'single');
+ const retry=await scopes.retireReferences({kinds:['workItems'],limit:10,apply:true,confirm:true},db);assert.equal(retry.written,0);
+});
