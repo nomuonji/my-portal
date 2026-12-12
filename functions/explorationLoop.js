@@ -175,7 +175,7 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
   if (missingArtifacts.length) nextActions.push('実物未登録の見本 ' + missingArtifacts.map(t => t.id).join(', ')
     + ' は本人評価の前に完成した画像・動画の恒久HTTPS URLを登録する。説明文や一時sandbox参照で合格を取らない。');
   if (awaiting.length - missingArtifacts.length > 0)
-    nextActions.push('評価可能な見本が ' + (awaiting.length - missingArtifacts.length) + ' 件ある。評価待ちは自動で再依頼しない。評価・承認に依存しない研究・実作・比較は続ける。既存の本人評価・実測・技術検証で進め、本人固有の判断が必要な差分だけまとめる。既存の提出・承認条件は維持。');
+    nextActions.push('評価可能な見本が ' + (awaiting.length - missingArtifacts.length) + ' 件ある。評価待ちは自動で再依頼しない。評価・承認に依存しない研究・実作・比較は続ける。既存の本人評価・実測・技術検証で進め、本人固有の判断が必要な差分だけまとめる。既存の提出・リリースゲートは維持。');
   if (researchDue) nextActions.push(failStreak + ' 回続けて合格が出ていない。次の見本・方法版の更新前に、実例の否定的評価と対照例、異なる原因仮説2つ、各反証条件、不確実性を failureAnalysis に記録した研究runを終了する。単なるrun完了では解除しない。');
   scoreboard.filter((h) => h.status === 'open' && h.rated >= LIMITS.hypothesisMinTrials && h.pass === 0)
     .forEach((h) => nextActions.push(h.id + ' は ' + h.rated + ' 回試して合格 0。棄却する（exploration_item_upsert status=rejected）。'));
