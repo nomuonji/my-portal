@@ -146,3 +146,15 @@ test('Writer grant requires current active scheduled claim and expires after fiv
   assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
   assert.equal(isTweetsWriterClaim(run,{...job,revision:63},now),false);
 });
+
+
+test('Manual Writer grant is distinct from a scheduled claim and fails closed', () => {
+  const {isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-13T16:50:00Z');
+  const job={status:'active',revision:66};
+  const run={id:'tweets-draft-replenishment--20261214--manual',slotKey:'2026-12-14@manual',jobId:'tweets-draft-replenishment',agent:'chatgpt-manual-writer',runnerId:'chatgpt-interactive',executionMode:'manual-owner-request',status:'running',jobRevision:66,startedAt:new Date(now-1000).toISOString()};
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  for(const patch of [{status:'completed'},{status:'failed'},{agent:'chatgpt-routine-worker'},{runnerId:'chatgpt-scheduled-routine-jobs'},{executionMode:undefined},{id:'tweets-draft-replenishment--20261213--manual'},{slotKey:'2026-12-14@0430'},{jobRevision:65},{startedAt:new Date(now-300000).toISOString()}])assert.equal(isTweetsWriterClaim({...run,...patch},job,now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
+  assert.equal(candidate({...job,id:run.jobId,slots:['04:30']},jst(now)),null);
+});
