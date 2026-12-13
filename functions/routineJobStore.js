@@ -200,12 +200,19 @@ async function claim(input = {}) {
   return database.runTransaction(async (tx) => {
     const snap = await tx.get(jobRef);
     if (!snap.exists) throw new Error('Routine job not found');
-    const job = snap.data(), slot = candidate(job, local);
+    const job = snap.data();
+    // Explicit, bounded owner-requested exception. Never impersonate a scheduled slot.
+    const manual = requestedKey === local.day + '@manual';
+    if (manual && (id !== 'tweets-draft-replenishment' || agent !== 'chatgpt-manual-writer' ||
+        input.runnerId !== 'chatgpt-interactive' || job.status !== 'active')) {
+      throw new Error('Manual Writer exception is not authorized');
+    }
+    const slot = manual ? {slotKey: requestedKey, runId: id + '--' + local.day.replace(/-/g, '') + '--manual'} : candidate(job, local);
     if (!slot || slot.slotKey !== requestedKey) throw new Error('Job not due in current schedule window');
     const runRef = database.collection(RUNS).doc(slot.runId);
     const previous = await tx.get(runRef);
     if (previous.exists) return { claimed: false, run: { id: slot.runId, ...previous.data() }, reason: 'already_claimed' };
-    const run = { id: slot.runId, jobId: id, slotKey: slot.slotKey, status: 'running', agent, runnerId: text(input.runnerId, 120), jobRevision: job.revision, startedAt: new Date().toISOString(), finishedAt: null };
+    const run = { id: slot.runId, jobId: id, slotKey: slot.slotKey, status: 'running', agent, runnerId: text(input.runnerId, 120), jobRevision: job.revision, ...(manual ? { executionMode: 'manual-owner-request' } : {}), startedAt: new Date().toISOString(), finishedAt: null };
     tx.set(runRef, run);
     return { claimed: true, run, job };
   });
@@ -316,17 +323,23 @@ async function remove(input = {}) {
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
 
-// Verify only the existing scheduled lightweight Writer claim; no job mutations.
+// Verify a real scheduled claim or a distinct once-per-JST-day manual exception.
 function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
-  return !!run && !!job && run.jobId === 'tweets-draft-replenishment' &&
-    /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
-    run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs' &&
+  if (!run || !job || run.jobId !== 'tweets-draft-replenishment') return false;
+  const scheduled = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
+    run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs';
+  const manual = /^tweets-draft-replenishment--\d{8}--manual$/.test(run.id || '') &&
+    run.executionMode === 'manual-owner-request' && run.agent === 'chatgpt-manual-writer' &&
+    run.runnerId === 'chatgpt-interactive' && Number.isFinite(Date.parse(run.startedAt)) &&
+    run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--manual' &&
+    run.slotKey === jst(run.startedAt).day + '@manual';
+  return (scheduled || manual) &&
     run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
     Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
     nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
 }
 async function verifyTweetsWriterClaim(runId) {
-  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(runId)) return false;
+  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030|manual)$/.test(runId)) return false;
   const database = db();
   const [r,j] = await Promise.all([database.collection(RUNS).doc(runId).get(),database.collection(JOBS).doc('tweets-draft-replenishment').get()]);
   return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
