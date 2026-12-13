@@ -42,13 +42,19 @@ function currentView(context) {
  const {currentState,nextActions,...current}=context;
  return {...current,canonicalPosition:require('./improvementStore').position(context.improvement),legacyTextHistorical:true};
 }
-function clean(input={}) {
+function clean(input={},id='') {
  const title=txt(input.title,220);if(!title)throw new Error('Context title required');
  const projectIds=strings(input.projectIds,30,140);
  const domains=strings(input.domains,30,100);
  if(!projectIds.length&&!domains.length&&!input.scopeRefs?.length)throw new Error('A Context needs a scopeRef or domain (legacy projectId accepted during migration)');
+ let currentState=key(input.currentState);
+ if(id==='global-purpose-hierarchy'){
+   // A truncated JSON document would silently switch every consumer to fallback.
+   if(currentState.length>65536)throw Error('Purpose hierarchy exceeds 65536 characters');
+   require('./globalOverview').validateHierarchy(JSON.parse(currentState));
+ }else currentState=currentState.slice(0,6500);
  return {title,summary:txt(input.summary,2000),purpose:txt(input.purpose,2500),
-  decisions:txt(input.decisions,6500),currentState:txt(input.currentState,6500),
+  decisions:txt(input.decisions,6500),currentState,
   nextActions:txt(input.nextActions,3500),projectIds,domains,
   status:['active','paused','archived'].includes(input.status)?input.status:'active'};
 }
@@ -192,7 +198,7 @@ async function save(input={},options={}) {
  const id=txt(input.id,160);
  if(id&&!/^[a-z0-9A-Z][a-zA-Z0-9_-]{0,159}$/.test(id))throw new Error('Invalid context id');
  if(id===SELF_MODEL_CONTEXT)throw new Error('Use owner-authorized Self Model tools');
- const data=clean(input.context||{});
+ const data=clean(input.context||{},id);
  const conditionSet=projectConditions({...data,id});
  if(conditionSet?.status==='invalid')throw Error('Invalid current condition list: '+JSON.stringify(conditionSet.issues));
  if(conditionSet&&String(input.context?.decisions||'').trim().length>6500)throw Error('Condition list exceeds decisions limit');

@@ -198,3 +198,19 @@ test('primary research mount does not show a second current position for same ac
  const t=buildPurposeTree({groups:[{id:'creative',items:[c,d]}]});const out=treeText(t);
  assert.match(out,/文体干渉 ← イマココ/);assert.match(out,/実験・評価・承認版/);assert.doesNotMatch(out,/旧runの次操作/);
 });
+
+test('hierarchy writes preserve large configurations and reject invalid replacements',()=>{
+  const {clean}=require('../functions/contextRegistry');
+  const roots=configRoots();
+  roots[0].branches=Array.from({length:32},(_,i)=>({title:'目標'+i,note:'あ'.repeat(240),ids:['topic-'+i]}));
+  const currentState=JSON.stringify({schemaVersion:1,reviewAgeDays:14,roots});
+  const input={title:'目的階層',domains:['agent-navigation'],currentState};
+  const id='global-purpose-hierarchy';
+  const saved=clean(input,id);
+  assert.equal(saved.currentState,currentState);
+  assert.deepEqual(resolveHierarchy([{id,...saved}]).roots,roots);
+  assert.throws(()=>clean({...input,currentState:currentState.slice(0,6500)},id),SyntaxError);
+  assert.throws(()=>clean({...input,currentState:'{}'},id),/schemaVersion/);
+  assert.throws(()=>clean({...input,currentState:'x'.repeat(65537)},id),/65536/);
+  assert.equal(clean(input,'ordinary').currentState.length,6500);
+});
