@@ -158,3 +158,24 @@ test('Manual Writer grant is distinct from a scheduled claim and fails closed', 
   assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
   assert.equal(candidate({...job,id:run.jobId,slots:['04:30']},jst(now)),null);
 });
+
+test('Two owner-requested refills on the same date have independent idempotent claims', () => {
+  const {manualWriterSlot,isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-13T17:05:00Z'),local=jst(now);
+  const job={id:'tweets-draft-replenishment',status:'active',revision:66};
+  const agent='chatgpt-manual-writer',runnerId='chatgpt-interactive';
+  const slot=(key)=>manualWriterSlot(key,local,job,agent,runnerId);
+  const one=slot('2026-12-14@manualaa0001'),two=slot('2026-12-14@manualaa0002');
+  assert.notEqual(one.runId,two.runId);
+  assert.deepEqual(one,slot(one.slotKey));
+  for(const s of [one,two]){
+    const run={id:s.runId,slotKey:s.slotKey,jobId:job.id,agent,runnerId,executionMode:'manual-owner-request',status:'running',jobRevision:66,startedAt:new Date(now-1000).toISOString()};
+    assert.equal(isTweetsWriterClaim(run,job,now),true);
+    assert.equal(isTweetsWriterClaim({...run,status:'completed'},job,now),false);
+    assert.equal(isTweetsWriterClaim({...run,slotKey:'2026-12-14@manualzz0000'},job,now),false);
+  }
+  assert.throws(()=>slot('2026-12-13@manualaa0001'),/not authorized/);
+  assert.throws(()=>manualWriterSlot(one.slotKey,local,job,'other',runnerId),/not authorized/);
+  assert.equal(slot('2026-12-14@manualabc'),null);
+  assert.equal(candidate({...job,slots:['04:30']},local),null);
+});
