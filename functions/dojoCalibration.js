@@ -47,7 +47,7 @@ function measureCalibration(entries) {
 // Retrospective replay, never a rating or a release decision. At submission
 // time only strictly earlier human verdicts are available, including when a
 // batch was scored together or the order of submission and rating differs.
-function replayForecasts(trials = []) {
+function replayForecasts(trials = [], { includeExamples = false } = {}) {
   const rows = [];
   const ids = new Set();
   let excluded = 0;
@@ -62,7 +62,7 @@ function replayForecasts(trials = []) {
       continue;
     }
     ids.add(t.id);
-    rows.push({id:t.id, start, end, p, y:Number(t.verdict === 'pass'), band:Number(p >= 0.5)});
+    rows.push({trial:t, id:t.id, start, end, p, y:Number(t.verdict === 'pass'), band:Number(p >= 0.5)});
   }
   if (!rows.length) return null;
   const rated = [...rows].sort((a,b) => a.end-b.end || String(a.id).localeCompare(String(b.id)));
@@ -94,11 +94,28 @@ function replayForecasts(trials = []) {
     }
   }
   return {
+    ...(includeExamples && {
+      examples: [lastMiss, lastOvercall].filter(Boolean).map(({trial}) => replayExample(trial)),
+      usage: '既存評価の参照用。再採点不要。予測だけで採否を決めない。'
+    }),
     policy:'prior_verdicts_only_laplace_two_bands', advisoryOnly:true,
     scope:'mixed_versions_historical_replay', compared:n, coldStart:rows.length-n, excluded,
     forecastBrier:n ? round(raw/n) : null, priorBrier:n ? round(baseline/n) : null,
     twoBandBrier:n ? round(adjusted/n) : null, falsePositive, falseNegative,
     lastMissId:lastMiss?.id ?? null, lastOvercallId:lastOvercall?.id ?? null
+  };
+}
+// Only project the two selected rated records, after the historical simulation.
+function replayExample(t) {
+  const excerpt = (value, limit) => {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const chars = Array.from(value);
+    return { text: chars.slice(0, limit).join(''), truncated: chars.length > limit };
+  };
+  return {
+    id: t.id, predictedPass: t.predictedPass, verdict: t.verdict,
+    body: excerpt(t.body, 600), userWords: excerpt(t.userWords, 240),
+    ref: excerpt(t.ref, 200)
   };
 }
 module.exports={measureCalibration, replayForecasts};

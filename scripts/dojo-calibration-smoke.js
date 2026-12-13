@@ -89,3 +89,18 @@ test('prior-only threshold buckets differ from the global baseline',()=>{
  assert.equal(r.falseNegative,0);
  assert.equal(r.falsePositive,0);
 });
+
+test('review attaches only observed mistakes, preserving partial and absent comments',()=>{
+ const rows=[trial('seed',1,2,.2,'fail'),
+  {...trial('a',3,4,.2,'pass'),body:'😀'.repeat(601),reason:'AI guess'},
+  {...trial('b',5,6,.7,'partial'),userWords:'一部だけ',body:'本文'},
+  {...trial('c',7,8,.9,'fail'),status:'awaiting',body:'hidden'}];
+ const {examples,usage,...metrics}=replayForecasts(rows,{includeExamples:true});
+ assert.deepEqual(metrics,replayForecasts(rows));
+ assert.deepEqual(examples.map(e=>e.id),['a','b']);
+ assert.equal(examples[0].userWords,null);
+ assert.deepEqual(examples[0].body,{text:'😀'.repeat(600),truncated:true});
+ assert.equal(examples[1].verdict,'partial');
+ assert.deepEqual(examples[1].userWords,{text:'一部だけ',truncated:false});
+ assert.doesNotMatch(JSON.stringify(examples),/hidden|AI guess/);
+});
