@@ -106,7 +106,6 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
 
   const { measureCalibration, replayForecasts } = require('./dojoCalibration');
   const calibration = measureCalibration(entries);
-  const forecastReplay = replayForecasts(trials || []);
 
   // End-to-end efficiency, kept distinct from author self-scores:
   // candidate ideas screened internally vs ideas shown vs actual user passes.
@@ -150,19 +149,13 @@ function loopView({ trials, feedbackLog, base, hypotheses }) {
   const diagnosticRun = (base?.lastRuns || []).find((run) => run.failureAnalysisRecorded === true
     && run.finishedAt && lastRatedAt && String(run.finishedAt) >= String(lastRatedAt));
   const measurementMode = base?.outcome?.confirmedBy === 'measurement';
+  const forecastReplay = replayForecasts(trials || [], { includeExamples: !measurementMode });
   const researchDue = !measurementMode && failStreak >= LIMITS.failStreak && !diagnosticRun;
   // Historical withdrawn/rated samples must not require new human ratings in an evidence-led dojo.
   const usesTrials = !measurementMode && (trials || []).length > 0;
   const canRelease = !usesTrials || current.rated >= LIMITS.minRatedPerVersion;
 
   const nextActions = [];
-  if (!measurementMode && forecastReplay?.compared) {
-    const { lastMissId, lastOvercallId } = forecastReplay;
-    const examples = [lastMissId && '見落とした合格 ' + lastMissId,
-      lastOvercallId && '過大評価 ' + lastOvercallId].filter(Boolean);
-    if (examples.length) nextActions.push('再採点不要。' + examples.join('、') +
-      ' の原文と既存の本人評価を照合し、次の実物で差を検証。予測だけで採否を決めない。');
-  }
   if (!measurementMode && learning.status === 'contrast_ready') {
     if (negativeLearning.status === 'not_registered') nextActions.push('全道場共通: 本人の合格・不採用の原文を対照し、失敗しやすい条件の仮説を polarity=negative として登録する。次のrunでは正のtargetsとnegativeTargetsを同時に宣言する。');
     else if (negativeLearning.unreviewedRated > 0) nextActions.push('退屈化/失敗仮説を次のrunのnegativeTargetsで並走し、候補ごとのnegativeReviewを記録する。古い未検証稿は事後判定で合格にしない。');
