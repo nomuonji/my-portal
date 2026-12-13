@@ -191,6 +191,16 @@ async function due(input = {}) {
     reconciledStalledRuns,
     totalActive:state.items.filter(j=>j.status==='active').length };
 }
+// Explicit owner-requested operations use a stable per-request key, not a daily limit.
+function manualWriterSlot(requestedKey, local, job, agent, runnerId) {
+  const match = /^([0-9]{4}-[0-9]{2}-[0-9]{2})@(manual(?:[a-z0-9]{6})?)$/.exec(requestedKey);
+  if (!match) return null;
+  if (match[1] !== local.day || job.id !== 'tweets-draft-replenishment' ||
+      job.status !== 'active' || agent !== 'chatgpt-manual-writer' || runnerId !== 'chatgpt-interactive') {
+    throw new Error('Manual Writer exception is not authorized');
+  }
+  return {slotKey: requestedKey, runId: job.id + '--' + local.day.replace(/-/g, '') + '--' + match[2]};
+}
 async function claim(input = {}) {
   await ensureSeed();
   const id = validId(text(input.id, 80)), agent = text(input.agent, 120), requestedKey = text(input.slotKey, 32);
@@ -202,12 +212,8 @@ async function claim(input = {}) {
     if (!snap.exists) throw new Error('Routine job not found');
     const job = snap.data();
     // Explicit, bounded owner-requested exception. Never impersonate a scheduled slot.
-    const manual = requestedKey === local.day + '@manual';
-    if (manual && (id !== 'tweets-draft-replenishment' || agent !== 'chatgpt-manual-writer' ||
-        input.runnerId !== 'chatgpt-interactive' || job.status !== 'active')) {
-      throw new Error('Manual Writer exception is not authorized');
-    }
-    const slot = manual ? {slotKey: requestedKey, runId: id + '--' + local.day.replace(/-/g, '') + '--manual'} : candidate(job, local);
+    const manual = manualWriterSlot(requestedKey, local, {...job,id}, agent, input.runnerId);
+    const slot = manual || candidate(job, local);
     if (!slot || slot.slotKey !== requestedKey) throw new Error('Job not due in current schedule window');
     const runRef = database.collection(RUNS).doc(slot.runId);
     const previous = await tx.get(runRef);
@@ -323,26 +329,27 @@ async function remove(input = {}) {
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
 
-// Verify a real scheduled claim or a distinct once-per-JST-day manual exception.
+// Verify a real scheduled claim or an independent explicit manual request.
 function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
   if (!run || !job || run.jobId !== 'tweets-draft-replenishment') return false;
   const scheduled = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
     run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs';
-  const manual = /^tweets-draft-replenishment--\d{8}--manual$/.test(run.id || '') &&
+  const manualTag = /^tweets-draft-replenishment--\d{8}--(manual(?:[a-z0-9]{6})?)$/.exec(run.id || '')?.[1];
+  const manual = !!manualTag &&
     run.executionMode === 'manual-owner-request' && run.agent === 'chatgpt-manual-writer' &&
     run.runnerId === 'chatgpt-interactive' && Number.isFinite(Date.parse(run.startedAt)) &&
-    run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--manual' &&
-    run.slotKey === jst(run.startedAt).day + '@manual';
+    run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--' + manualTag &&
+    run.slotKey === jst(run.startedAt).day + '@' + manualTag;
   return (scheduled || manual) &&
     run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
     Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
     nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
 }
 async function verifyTweetsWriterClaim(runId) {
-  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030|manual)$/.test(runId)) return false;
+  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030|manual(?:[a-z0-9]{6})?)$/.test(runId)) return false;
   const database = db();
   const [r,j] = await Promise.all([database.collection(RUNS).doc(runId).get(),database.collection(JOBS).doc('tweets-draft-replenishment').get()]);
   return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
 }
 
-module.exports = { isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+module.exports = { manualWriterSlot, isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
