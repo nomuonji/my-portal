@@ -106,5 +106,130 @@
         }
       ]
     }
-  ]
+  ],
+  "observations": [
+    {
+      "id": "career-ai-annotator",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.2296,
+            "claimRisk": 0.0793
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.535,
+            "claimRisk": 0.0348
+          }
+        ],
+        "neurons": 3.126775
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.768
+          },
+          {
+            "id": "a",
+            "score": 0.4359
+          }
+        ],
+        "neurons": 2.076455
+      }
+    },
+    {
+      "id": "book-norwegian-wood",
+      "expected": "a",
+      "baseline": {
+        "results": [],
+        "reason": "INVALID_OR_UNSANITIZED_INPUT"
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8085
+          },
+          {
+            "id": "b",
+            "score": 0.2225
+          }
+        ],
+        "neurons": 2.235385
+      }
+    },
+    {
+      "id": "essay-weekday-walk",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.2888,
+            "claimRisk": 0.1666
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.4647,
+            "claimRisk": 0.0607
+          }
+        ],
+        "neurons": 3.078405
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.6515
+          },
+          {
+            "id": "a",
+            "score": 0.3482
+          }
+        ],
+        "neurons": 2.041905
+      }
+    },
+    {
+      "id": "travel-chilled-food",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1796,
+            "claimRisk": 0.1302
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.2277,
+            "claimRisk": 0.0382
+          }
+        ],
+        "neurons": 2.822735
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.7831
+          },
+          {
+            "id": "a",
+            "score": 0.7184
+          }
+        ],
+        "neurons": 1.751685
+      }
+    }
+  ],
+  "resultsRecordedAfterFreeze": true,
+  "frozenSpecCommit": "de58e855afba9373660acce2e3db165480c11bb7",
+  "interpretation": "Matched passage ranking, not full article or Google outcome. Expert/reader validation remains necessary. A successful short version is not automatically a sufficient standalone article; source citations and necessary factual qualifications must survive actual edits."
 }
