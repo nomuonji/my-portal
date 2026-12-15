@@ -57,8 +57,8 @@ function tokenRelevance(a,body){
 function relevance(query,body){
  return tokenRelevance(tokens(query),body);
 }
-function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=[]}){
-  const rated=trials.filter(t=>t.status==='rated'&&['pass','partial','fail'].includes(t.verdict)&&(t.body||t.imageUrl||t.mediaUrl||t.ref))
+function selectCasebook({base,items=[],trials=[],limit=4,topic='',hypothesisIds=[],textOnly=false}){
+  const rated=trials.filter(t=>t.status==='rated'&&['pass','partial','fail'].includes(t.verdict)&&(textOnly?typeof t.body==='string'&&t.body.trim():(t.body||t.imageUrl||t.mediaUrl||t.ref)))
     .sort((a,b)=>String(b.ratedAt||b.createdAt||'').localeCompare(String(a.ratedAt||a.createdAt||'')));
   const rules=base.ruleInventory?.methodVersion===base.method?.version?base.ruleInventory.entries||[]:[];
   const linked=new Map();
