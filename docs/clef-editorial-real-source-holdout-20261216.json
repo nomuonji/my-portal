@@ -109,5 +109,193 @@
         }
       ]
     }
-  ]
+  ],
+  "observations": [
+    {
+      "id": "philosophy-intermediate",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1692,
+            "claimRisk": 0.1981
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.2841,
+            "claimRisk": 0.0671
+          }
+        ],
+        "neurons": 2.898745
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8477
+          },
+          {
+            "id": "b",
+            "score": 0.2573
+          }
+        ],
+        "neurons": 1.85188
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8409
+          },
+          {
+            "id": "b",
+            "score": 0.1281
+          }
+        ],
+        "neurons": 1.876065
+      }
+    },
+    {
+      "id": "philosophy-general",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1585,
+            "claimRisk": 0.0749
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.186,
+            "claimRisk": 0.0192
+          }
+        ],
+        "neurons": 2.84001
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8757
+          },
+          {
+            "id": "a",
+            "score": 0.1798
+          }
+        ],
+        "neurons": 1.7966
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8393
+          },
+          {
+            "id": "a",
+            "score": 0.1497
+          }
+        ],
+        "neurons": 1.820785
+      }
+    },
+    {
+      "id": "career-game-day",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.6392,
+            "claimRisk": 0.1879
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.1004,
+            "claimRisk": 0.0376
+          }
+        ],
+        "neurons": 2.767455
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8681
+          },
+          {
+            "id": "a",
+            "score": 0.3764
+          }
+        ],
+        "neurons": 1.67913
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8639
+          },
+          {
+            "id": "a",
+            "score": 0.3213
+          }
+        ],
+        "neurons": 1.703315
+      }
+    },
+    {
+      "id": "travel-liquids",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1553,
+            "claimRisk": 0.3027
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.1805,
+            "claimRisk": 0.0748
+          }
+        ],
+        "neurons": 2.746725
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.5722
+          },
+          {
+            "id": "b",
+            "score": 0.2448
+          }
+        ],
+        "neurons": 1.682585
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.4627
+          },
+          {
+            "id": "b",
+            "score": 0.0746
+          }
+        ],
+        "neurons": 1.70677
+      }
+    }
+  ],
+  "frozenSpecCommit": "ed70d64e76ff1d2d4efb69d6979d76911c0592ae",
+  "resultsRecordedAfterFreeze": true
 }
