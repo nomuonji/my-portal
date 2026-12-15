@@ -1,0 +1,301 @@
+{
+  "schemaVersion": 1,
+  "method": "Second batch of four source-grounded contrasts, frozen before scoring. New source records/passages, but repeated domains and author-designed editorial labels; not independent human or Google labels. Test-only variants unpublished. Evaluate excerpts for their stated purpose, not entire pages. No score threshold.",
+  "experimental": {
+    "taskPrefix": "Evaluate each public excerpt for effective reader understanding. Intended audience: ",
+    "criterion": "The excerpt delivers a clear, specific and useful understanding appropriate to the intended reader, with necessary depth and no avoidable cognitive burden. It selects information naturally, avoids generic filler and unnecessary detail, and does not merely sound fluent."
+  },
+  "sufficiency": {
+    "taskPrefix": "Evaluate the sufficiency of necessary information, independently of ease of reading. Intended reader and purpose: ",
+    "criterion": "The excerpt preserves the topic-specific facts and conditions essential for the intended reader's purpose. A pleasant but vague answer that omits a consequential step, limitation, exception or defining detail does not qualify. Do not require peripheral information."
+  },
+  "groups": [
+    {
+      "id": "philosophy-intermediate",
+      "audience": "哲学の基礎を学んだ読者が、ハイデガー『存在と時間』の問いと構成を理解して読むか判断する。専門語も意味があれば必要。",
+      "expectedWinner": "a",
+      "reason": "現存在、世界内存在、有限性・時間性という作品固有の枠組みを落とさない。抽象的な人生論への置換を避ける。",
+      "source": {
+        "repo": "nomuonji/book-discovery",
+        "path": "src/data/categories/philosophy.json",
+        "blob": "fd491ecd95b8eb1d6a8562ca2b153f9463c656d4",
+        "record": "being-and-time",
+        "field": "descriptionJa"
+      },
+      "cases": [
+        {
+          "id": "a",
+          "description": "ハイデガーは、世界の外から対象を観察する主体を出発点にせず、すでに道具や他者との関わりの中にいる現存在（Dasein）から存在の問いを立て直す。1927年刊行の本文は当初の計画の一部で、第一篇は日常的な世界内存在、第二篇は有限性・時間性を中心に論じる。",
+          "origin": "existing field"
+        },
+        {
+          "id": "b",
+          "description": "ハイデガーの『存在と時間』は、人間が世界とどのように関わり、どう生きるのかを考える哲学書です。日常生活から人生の有限性まで幅広く扱い、人間のあり方について深く考えるきっかけになります。",
+          "origin": "test-only generic rewrite"
+        }
+      ]
+    },
+    {
+      "id": "philosophy-general",
+      "audience": "読書案内の一般読者。『贈与論』を読む前に、贈り物がどのような問題になるのかを具体的にイメージしたい。地域別の事例研究の概要ではない。",
+      "expectedWinner": "b",
+      "reason": "好意と社会的義務の違いを最初に伝え、贈り物を断ったり返したりする身近な問いへ接続。地域名の列挙はこの短い導入では不要。",
+      "source": {
+        "repo": "nomuonji/book-discovery",
+        "path": "src/data/categories/philosophy.json",
+        "blob": "fd491ecd95b8eb1d6a8562ca2b153f9463c656d4",
+        "record": "the-gift",
+        "field": "descriptionJa,whyReadJa"
+      },
+      "cases": [
+        {
+          "id": "a",
+          "description": "モースが贈り物を個人の好意だけでなく、社会的な義務や交換の関係から考察した論考。ポリネシア、メラネシア、北米北西部や古い法制度を取り上げ、贈与と返礼に名誉・関係・集団の秩序が関わることを論じる。",
+          "origin": "existing field"
+        },
+        {
+          "id": "b",
+          "description": "贈り物をもらうと、うれしい一方でお返しをしなければと感じることがある。『贈与論』は、こうした贈り物を単なる好意ではなく、人と人の関係をつくる義務や交換として考える本だ。",
+          "origin": "test-only rewrite from existing fields"
+        }
+      ]
+    },
+    {
+      "id": "career-game-day",
+      "audience": "職業図鑑でゲームプログラマーの仕事の一日を知りたい一般読者。作業の場面をイメージしたい。",
+      "expectedWinner": "b",
+      "reason": "朝会、実装、ビルド、バグ修正、他職種との調整という仕事内容に必要な具体性がある。",
+      "source": {
+        "repo": "nomuonji/job-world",
+        "path": "src/data/jobs/it.json",
+        "blob": "1a94053db1088b0b508de0388bad17b880ecf0bf",
+        "record": "game-programmer",
+        "field": "aDayJa"
+      },
+      "cases": [
+        {
+          "id": "a",
+          "description": "ゲームプログラマーはチームと連携して開発を進めます。作業の進捗を確認し、必要に応じて修正や調整を行い、品質向上を目指します。",
+          "origin": "test-only generic rewrite"
+        },
+        {
+          "id": "b",
+          "description": "朝会で進捗と担当を確認し、午前は実装に集中する。午後はビルドして動作確認し、バグを潰して企画・デザイナーと仕様をすり合わせる。マスター前は残業が増え、リリース後は不具合対応と振り返りに入る。",
+          "origin": "existing field"
+        }
+      ]
+    },
+    {
+      "id": "travel-liquids",
+      "audience": "International visitor taking a cabin-only flight from Japan who needs to know whether a liquid souvenir can be carried through security. The container limit and practical next step matter.",
+      "expectedWinner": "a",
+      "reason": "100 mL container limit and example of a partly empty oversized bottle are materially useful. This is a passage comparison, not independent verification of the current regulation.",
+      "source": {
+        "repo": "nomuonji/omiyage-blog",
+        "path": "src/content/blog/2026-08-11-tokyo-omiyage-that-survives.mdx",
+        "blob": "a8b344434beb886966c0058a31f761620280ad98",
+        "field": "liquids paragraph"
+      },
+      "cases": [
+        {
+          "id": "a",
+          "description": "On international flights departing Japan, ordinary liquids must be in containers of 100 ml or less, inside one transparent resealable bag of no more than one litre per passenger. A half-empty 150 ml bottle still exceeds the container limit.",
+          "origin": "existing sentences"
+        },
+        {
+          "id": "b",
+          "description": "Small liquids are usually easier to take through airport security. Choose a travel-friendly size, keep liquids together, and ask your airline if you are unsure.",
+          "origin": "test-only generic rewrite"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "id": "philosophy-intermediate",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1692,
+            "claimRisk": 0.1981
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.2841,
+            "claimRisk": 0.0671
+          }
+        ],
+        "neurons": 2.898745
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8477
+          },
+          {
+            "id": "b",
+            "score": 0.2573
+          }
+        ],
+        "neurons": 1.85188
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8409
+          },
+          {
+            "id": "b",
+            "score": 0.1281
+          }
+        ],
+        "neurons": 1.876065
+      }
+    },
+    {
+      "id": "philosophy-general",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1585,
+            "claimRisk": 0.0749
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.186,
+            "claimRisk": 0.0192
+          }
+        ],
+        "neurons": 2.84001
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8757
+          },
+          {
+            "id": "a",
+            "score": 0.1798
+          }
+        ],
+        "neurons": 1.7966
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8393
+          },
+          {
+            "id": "a",
+            "score": 0.1497
+          }
+        ],
+        "neurons": 1.820785
+      }
+    },
+    {
+      "id": "career-game-day",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.6392,
+            "claimRisk": 0.1879
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.1004,
+            "claimRisk": 0.0376
+          }
+        ],
+        "neurons": 2.767455
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8681
+          },
+          {
+            "id": "a",
+            "score": 0.3764
+          }
+        ],
+        "neurons": 1.67913
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.8639
+          },
+          {
+            "id": "a",
+            "score": 0.3213
+          }
+        ],
+        "neurons": 1.703315
+      }
+    },
+    {
+      "id": "travel-liquids",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1553,
+            "claimRisk": 0.3027
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.1805,
+            "claimRisk": 0.0748
+          }
+        ],
+        "neurons": 2.746725
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.5722
+          },
+          {
+            "id": "b",
+            "score": 0.2448
+          }
+        ],
+        "neurons": 1.682585
+      },
+      "sufficiency": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.4627
+          },
+          {
+            "id": "b",
+            "score": 0.0746
+          }
+        ],
+        "neurons": 1.70677
+      }
+    }
+  ],
+  "frozenSpecCommit": "ed70d64e76ff1d2d4efb69d6979d76911c0592ae",
+  "resultsRecordedAfterFreeze": true
+}

@@ -26,5 +26,5 @@ test('fixed two-risk editorial transport shares free guard and rejects arbitrary
  let calls=0;const deps={configProvider:()=>({account:'a'.repeat(32),token:'fixture'}),fetcher:async(url,opt)=>{
   calls++;const p=JSON.parse(opt.body);assert.equal(p.model,'clef-flash');assert.deepEqual(Object.keys(p.questions),['c0','c1']);assert.deepEqual(Object.keys(p.state),['page0']);return Response.json({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:.8},c1:{type:'noul',noul:.2}},usage:{input_tokens:200,output_tokens:0}}});}};
  for(const p of [{nonSensitive:false,excerpts:['public']},{nonSensitive:true,excerpts:['email x@example.com']},{nonSensitive:true,excerpts:['public'],model:'other'},{nonSensitive:true,excerpts:['x'.repeat(1801)]}])assert.equal((await editorialRank(p,deps)).mode,'unavailable');
- assert.equal(calls,0);const r=await editorialRank({nonSensitive:true,excerpts:['Public article excerpt']},deps);assert.deepEqual(r.results,[{valueRisk:.8,claimRisk:.2}]);assert.equal(calls,1);assert.equal(r.estimatedNeurons,.691);
+ assert.equal(calls,0);const r=await editorialRank({nonSensitive:true,excerpts:['Public article excerpt']},deps);assert.deepEqual(r.results,[{valueRisk:.2,claimRisk:.2}]);assert.equal(r.rubricVersion,'reader-value-v3');assert.equal(calls,1);assert.equal(r.estimatedNeurons,.691);
 });

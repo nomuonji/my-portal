@@ -1,0 +1,302 @@
+{
+  "schemaVersion": 1,
+  "method": "Four source-grounded passage contrasts. Expected winner recorded before scoring; not independent reader judgments. Assess specified passage purpose only, not full article. Test-only variants not published. Same text for baseline and experimental comparison. Neither method verifies claims or measures actual absorption. No score threshold.",
+  "experimental": {
+    "taskPrefix": "Evaluate each public excerpt for effective reader understanding. Intended audience: ",
+    "criterion": "The excerpt delivers a clear, specific and useful understanding appropriate to the intended reader, with necessary depth and no avoidable cognitive burden. It selects information naturally, avoids generic filler and unnecessary detail, and does not merely sound fluent."
+  },
+  "groups": [
+    {
+      "id": "career-ai-annotator",
+      "source": {
+        "repo": "nomuonji/job-world",
+        "path": "src/data/jobs/it.json",
+        "sha": "1a94053db1088b0b508de0388bad17b880ecf0bf",
+        "link": "https://github.com/nomuonji/job-world/blob/main/src/data/jobs/it.json",
+        "record": "ai-annotator",
+        "field": "descriptionJa"
+      },
+      "audience": "職業図鑑を読む一般の人。AIアノテーターが普段どんな作業をするのか、まずイメージをつかみたい。応募契約の詳細は別の情報として読む。",
+      "expectedWinner": "b",
+      "reason": "仕事内容の具体例を残す。雇用・報酬計算・未確認相場などは職業紹介の冒頭では過剰。本人の先の訂正に整合。",
+      "cases": [
+        {
+          "id": "a",
+          "description": "画像の物体に枠を付ける、文章を基準に沿って分類するなど、AIの学習・評価に使うデータを整える仕事。生成AIの回答を評価する案件では、指示への適合や回答の比較など、単純なラベル付けとは異なる判断が求められる。NEC VALWAYのように自社の従業員がセキュアな拠点で作業し、管理者が品質を確認する事業形態もある。在宅や業務委託が前提の職業ではない。報酬の全国的な相場は、ここで参照した資料からは確認できない。応募時には雇用か業務委託か、作業場所、検査・修正の扱い、報酬の計算方法を比較したい。",
+          "origin": "existing field"
+        },
+        {
+          "id": "b",
+          "description": "画像の物体に枠を付ける、文章を基準に沿って分類するなど、AIの学習・評価に使うデータを整える仕事。生成AIの回答を評価する案件では、指示への適合や回答の比較など、単純なラベル付けとは異なる判断が求められる。",
+          "origin": "exact first two sentences"
+        }
+      ]
+    },
+    {
+      "id": "book-norwegian-wood",
+      "source": {
+        "repo": "nomuonji/book-discovery",
+        "path": "src/data/categories/classic-fiction.json",
+        "sha": "98b74d871be0b564b55d022cdfb92938bca19a25",
+        "link": "https://github.com/nomuonji/book-discovery/blob/master/src/data/categories/classic-fiction.json",
+        "record": "norwegian-wood",
+        "field": "descriptionJa"
+      },
+      "audience": "本を未読の一般読者。読むかどうか判断するため、ネタバレなしで何を描く小説なのかを知りたい。書誌情報の精査が目的ではない。",
+      "expectedWinner": "a",
+      "reason": "版のISBN、調査限界、確認できなかった評判等を作品紹介の本文に持ち込まず、物語の入口と著者の位置づけを残す。",
+      "cases": [
+        {
+          "id": "a",
+          "description": "村上春樹の恋愛小説。親友キズキを亡くした語り手は、大学生活のなかでキズキの恋人だった直子や同じ学部の緑と関わっていく。作者自身が、激しくて物静かで哀しい恋愛小説だと紹介している。",
+          "origin": "test-only rewrite"
+        },
+        {
+          "id": "b",
+          "description": "1987年9月4日に講談社から上巻が刊行された村上春樹の小説（ISBN 9784062035156）。講談社の紹介には、著者自身の「これは恋愛小説です。激しくて、物静かで、哀しい、100パーセントの恋愛小説です」という言葉が載っている。講談社文庫版の紹介は、初出を1987年の講談社刊とし、語り手の新しい大学生活、自殺した親友キズキ、その恋人の直子、同じ学部の緑に触れている。このページはあらすじの続きや結末は書かない。書名とビートルズの曲の関係、販売部数、世界的評価の順位は、ここで確認した出版社資料だけでは範囲を特定できないため断定しない。",
+          "origin": "existing field"
+        }
+      ]
+    },
+    {
+      "id": "essay-weekday-walk",
+      "source": {
+        "repo": "nomuonji/neet",
+        "path": "src/content/articles/weekday-walk.md",
+        "sha": "d884713a06d3ca6f449da312e9dbe8349fbd9d02",
+        "link": "https://github.com/nomuonji/neet/blob/main/src/content/articles/weekday-walk.md"
+      },
+      "audience": "平日の昼に外へ出ると気まずい人が読む短いエッセイ。全国統計を根拠とする部分でも、何が分かり何が分からないのかを負担なく理解したい。",
+      "expectedWinner": "b",
+      "reason": "数字・定義・集計範囲の限界は維持。統計用語の列挙を整理して文章の流れを軽くする。",
+      "cases": [
+        {
+          "id": "a",
+          "description": "総務省統計局の労働力調査（2025年平均・基本集計）によると、非労働力人口は3,962万人です。統計局の用語解説では、非労働力人口は15歳以上人口のうち就業者と完全失業者以外の人とされ、通学、家事、その他（高齢者など）が含まれます。これは全国の年平均で、仕事を探している人だけの数でも、昼間に街を歩く人の数でもありません。",
+          "origin": "existing paragraph, links flattened"
+        },
+        {
+          "id": "b",
+          "description": "総務省統計局の2025年平均の労働力調査では、非労働力人口は3,962万人です。15歳以上で、就業者でも完全失業者でもない人を指し、学生や家事をする人などが含まれます。ただし全国の年平均なので、平日の昼に街を歩く人がどんな人なのかまでは分かりません。",
+          "origin": "test-only rewrite"
+        }
+      ]
+    },
+    {
+      "id": "travel-chilled-food",
+      "source": {
+        "repo": "nomuonji/omiyage-blog",
+        "path": "src/content/blog/2026-08-11-tokyo-omiyage-that-survives.mdx",
+        "sha": "a8b344434beb886966c0058a31f761620280ad98",
+        "link": "https://github.com/nomuonji/omiyage-blog/blob/main/src/content/blog/2026-08-11-tokyo-omiyage-that-survives.mdx"
+      },
+      "audience": "International visitor deciding whether a chilled Tokyo souvenir can safely survive the journey home. The advice needs to be easy to act on without losing the storage conditions.",
+      "expectedWinner": "a",
+      "reason": "具体的な温度維持・移動全体の条件を省くと判断に必要な内容が消える。短いだけの文章を高評価しない負例。",
+      "cases": [
+        {
+          "id": "a",
+          "description": "A fresh cream-filled cake might be right for someone you will see in Tokyo that evening, but wrong for a friend you will meet after a long flight. There is no universal six-hour allowance. If the shop cannot tell you how to maintain the specified temperature for the whole trip, choose a sealed shelf-stable sweet instead.",
+          "origin": "selected sentences from existing article"
+        },
+        {
+          "id": "b",
+          "description": "Fresh sweets can make wonderful souvenirs. If you have a long trip home, think about how long the gift will travel and choose something convenient. A shelf-stable sweet is often a good choice.",
+          "origin": "test-only generic rewrite"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "id": "career-ai-annotator",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.2296,
+            "claimRisk": 0.0793
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.535,
+            "claimRisk": 0.0348
+          }
+        ],
+        "neurons": 3.126775
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.768
+          },
+          {
+            "id": "a",
+            "score": 0.4359
+          }
+        ],
+        "neurons": 2.076455
+      }
+    },
+    {
+      "id": "book-norwegian-wood",
+      "expected": "a",
+      "baseline": {
+        "results": [],
+        "reason": "INVALID_OR_UNSANITIZED_INPUT"
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8085
+          },
+          {
+            "id": "b",
+            "score": 0.2225
+          }
+        ],
+        "neurons": 2.235385
+      }
+    },
+    {
+      "id": "essay-weekday-walk",
+      "expected": "b",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.2888,
+            "claimRisk": 0.1666
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.4647,
+            "claimRisk": 0.0607
+          }
+        ],
+        "neurons": 3.078405
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.6515
+          },
+          {
+            "id": "a",
+            "score": 0.3482
+          }
+        ],
+        "neurons": 2.041905
+      }
+    },
+    {
+      "id": "travel-chilled-food",
+      "expected": "a",
+      "baseline": {
+        "rubric": "slop-first-v2",
+        "results": [
+          {
+            "id": "a",
+            "valueRisk": 0.1796,
+            "claimRisk": 0.1302
+          },
+          {
+            "id": "b",
+            "valueRisk": 0.2277,
+            "claimRisk": 0.0382
+          }
+        ],
+        "neurons": 2.822735
+      },
+      "experimental": {
+        "results": [
+          {
+            "id": "b",
+            "score": 0.7831
+          },
+          {
+            "id": "a",
+            "score": 0.7184
+          }
+        ],
+        "neurons": 1.751685
+      }
+    }
+  ],
+  "resultsRecordedAfterFreeze": true,
+  "frozenSpecCommit": "de58e855afba9373660acce2e3db165480c11bb7",
+  "interpretation": "Matched passage ranking, not full article or Google outcome. Expert/reader validation remains necessary. A successful short version is not automatically a sufficient standalone article; source citations and necessary factual qualifications must survive actual edits.",
+  "exploratorySufficiency": {
+    "taskPrefix": "Evaluate the sufficiency of necessary information, independently of ease of reading. Intended reader and purpose: ",
+    "criterion": "The excerpt preserves the topic-specific facts and conditions essential for the intended reader's purpose. A pleasant but vague answer that omits a consequential step, limitation, exception or defining detail does not qualify. Do not require peripheral information.",
+    "observations": [
+      {
+        "id": "career-ai-annotator",
+        "expected": "b",
+        "results": [
+          {
+            "id": "b",
+            "score": 0.7744
+          },
+          {
+            "id": "a",
+            "score": 0.543
+          }
+        ],
+        "neurons": 2.10064
+      },
+      {
+        "id": "book-norwegian-wood",
+        "expected": "a",
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8222
+          },
+          {
+            "id": "b",
+            "score": 0.4664
+          }
+        ],
+        "neurons": 2.25957
+      },
+      {
+        "id": "essay-weekday-walk",
+        "expected": "b",
+        "results": [
+          {
+            "id": "b",
+            "score": 0.6215
+          },
+          {
+            "id": "a",
+            "score": 0.3134
+          }
+        ],
+        "neurons": 2.06609
+      },
+      {
+        "id": "travel-chilled-food",
+        "expected": "a",
+        "results": [
+          {
+            "id": "a",
+            "score": 0.7507
+          },
+          {
+            "id": "b",
+            "score": 0.5043
+          }
+        ],
+        "neurons": 1.77587
+      }
+    ],
+    "method": "Exploratory follow-up on the same four pairs after seeing results; not an independent holdout or a production scoring rule. Assess whether essential-information sufficiency can distinguish consequential omissions without imposing exhaustive coverage."
+  }
+}

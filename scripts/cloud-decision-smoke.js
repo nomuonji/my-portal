@@ -76,7 +76,7 @@ test('editorial immediate check validates risks, preserves excerpt order, and do
   assert.equal(body.state.page0,'Generic introduction and filler example for publication.');
   assert.equal(body.state.page1,'Concrete worked example with explicitly hypothetical dates.');
   assert.deepEqual(Object.keys(body.questions),['c0','c1','c2','c3']);
-  return response({success:true,result:{model:'clef-flash',answers:Object.fromEntries([.81,.23,.12,.07].map((n,i)=>['c'+i,{type:'noul',noul:n}])),usage:{input_tokens:412,output_tokens:0}}});
+  return response({success:true,result:{model:'clef-flash',answers:Object.fromEntries([.19,.23,.88,.07].map((n,i)=>['c'+i,{type:'noul',noul:n}])),usage:{input_tokens:412,output_tokens:0}}});
  }};
  for(const x of [{nonSensitive:false,excerpts:['example']},{nonSensitive:true,excerpts:['電話番号：0123456789']},{nonSensitive:true,excerpts:['a'.repeat(1801)]},{nonSensitive:true,excerpts:['example'],privateRecord:'forbidden'}]){
   assert.equal((await editorialRank(x,deps)).reason,'INVALID_OR_UNSANITIZED_INPUT');
@@ -101,14 +101,16 @@ test('cached-catalog compatibility calls the identical native editorial scorer a
   calls++;
   const body=JSON.parse(opt.body);
   assert.deepEqual(body.state,{page0:ex[0],page1:ex[1]});
-  assert.match(body.questions.c0.instructions,/PRIMARY editorial quality signal/);
+  assert.match(body.questions.c0.instructions,/PRIMARY editorial quality signal \(positive sufficiency\)/);
+  assert.match(body.questions.c0.instructions,/Do not require peripheral facts/);
+  assert.match(body.questions.c0.instructions,/consequential detail, step or limitation/);
   assert.match(body.questions.c1.instructions,/SECONDARY triage signal/);
   return response({success:true,result:{model:'clef-flash',answers:Object.fromEntries([.1,.4,.2,.3].map((n,i)=>['c'+i,{type:'noul',noul:n}])),usage:{input_tokens:400,output_tokens:0}}});
  }};
  const a=await rankMcp(args,deps);
  const b=await editorialRank({nonSensitive:true,excerpts:ex},deps);
- assert.equal(a.check,'editorial_quality_check');assert.equal(a.primaryRisk,'valueRisk');assert.equal(a.rubricVersion,'slop-first-v2');
- assert.deepEqual(a.results,b.results);assert.equal(calls,1);assert.equal(b.cached,true);
+ assert.equal(a.check,'editorial_quality_check');assert.equal(a.primaryRisk,'valueRisk');assert.equal(a.rubricVersion,'reader-value-v3');
+ assert.deepEqual(a.results,[{valueRisk:.9,claimRisk:.4},{valueRisk:.8,claimRisk:.3}]);assert.deepEqual(a.results,b.results);assert.equal(calls,1);assert.equal(b.cached,true);
  const generic=await rankMcp(input('compat-regression'),{configProvider,fetcher:async()=>response(good(.8,.2))});
  assert.equal(generic.results[0].id,'internal-id-a');assert.equal(generic.check,undefined);
  const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
