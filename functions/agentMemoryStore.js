@@ -72,6 +72,9 @@ async function list(input={},discovery={}){
   const budget=Number.isInteger(discovery.scanBudget)?Math.min(defaultBudget,Math.max(1,discovery.scanBudget)):defaultBudget;
   const terms=Array.isArray(discovery.matchTerms)?discovery.matchTerms.slice(0,20):[];
   const normalize=s=>String(s??'').normalize('NFKC').toLowerCase();
+  // Legacy metadata may predate the current save schema. Do not invent a
+  // domain from a scalar or let one malformed record abort the entire scan.
+  const stringArray=value=>Array.isArray(value)?value.filter(x=>typeof x==='string'):[];
   const items=[];
   let scanned=0, reads=0, exhausted=false;
   while(scanned<budget&&(scanTerms.length||items.length===0)){
@@ -85,10 +88,11 @@ async function list(input={},discovery={}){
       cursor=doc;scanned++;consumed++;
       const v=serialize(doc);
       if(knowledgeOnly&&!isKnowledgeMemory(v))continue;
-      const full=[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...v.domains,...(v.sourceUrls||[]),...(v.materialIds||[]),...(v.legacyEventIds||[])].join(' ');
+      const domains=stringArray(v.domains),sourceUrls=stringArray(v.sourceUrls),materialIds=stringArray(v.materialIds),legacyEventIds=stringArray(v.legacyEventIds);
+      const full=[v.id,v.title,v.observation,v.inference,v.counterexamples,v.application,v.validation,...domains,...sourceUrls,...materialIds,...legacyEventIds].join(' ');
       const hay=normalize(full);
-      if((!domain||v.domains.includes(domain))&&(!search||hay.includes(normalize(search)))&&(!scanTerms.length||(!['archived','rejected'].includes(v.status)&&scanTerms.some(t=>hay.includes(normalize(t)))))){
-        const {id,kind,title,domains,status,createdAt,materialIds,sourceUrls}=v;
+      if((!domain||domains.includes(domain))&&(!search||hay.includes(normalize(search)))&&(!scanTerms.length||(!['archived','rejected'].includes(v.status)&&scanTerms.some(t=>hay.includes(normalize(t)))))){
+        const {id,kind,title,status,createdAt}=v;
         items.push({id,kind,title,domains,status,createdAt,materialIds,sourceUrls,...(input.preview===true?{preview:{observation:String(v.observation||'').slice(0,360),inference:String(v.inference||'').slice(0,360),validation:String(v.validation||'').slice(0,320)}}:{}),...(terms.length?{matchedTerms:terms.filter(t=>hay.includes(normalize(t)))}:{})});
       }
       if(!scanTerms.length&&items.length===limit)break;
