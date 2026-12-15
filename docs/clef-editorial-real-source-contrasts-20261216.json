@@ -231,5 +231,72 @@
   ],
   "resultsRecordedAfterFreeze": true,
   "frozenSpecCommit": "de58e855afba9373660acce2e3db165480c11bb7",
-  "interpretation": "Matched passage ranking, not full article or Google outcome. Expert/reader validation remains necessary. A successful short version is not automatically a sufficient standalone article; source citations and necessary factual qualifications must survive actual edits."
+  "interpretation": "Matched passage ranking, not full article or Google outcome. Expert/reader validation remains necessary. A successful short version is not automatically a sufficient standalone article; source citations and necessary factual qualifications must survive actual edits.",
+  "exploratorySufficiency": {
+    "taskPrefix": "Evaluate the sufficiency of necessary information, independently of ease of reading. Intended reader and purpose: ",
+    "criterion": "The excerpt preserves the topic-specific facts and conditions essential for the intended reader's purpose. A pleasant but vague answer that omits a consequential step, limitation, exception or defining detail does not qualify. Do not require peripheral information.",
+    "observations": [
+      {
+        "id": "career-ai-annotator",
+        "expected": "b",
+        "results": [
+          {
+            "id": "b",
+            "score": 0.7744
+          },
+          {
+            "id": "a",
+            "score": 0.543
+          }
+        ],
+        "neurons": 2.10064
+      },
+      {
+        "id": "book-norwegian-wood",
+        "expected": "a",
+        "results": [
+          {
+            "id": "a",
+            "score": 0.8222
+          },
+          {
+            "id": "b",
+            "score": 0.4664
+          }
+        ],
+        "neurons": 2.25957
+      },
+      {
+        "id": "essay-weekday-walk",
+        "expected": "b",
+        "results": [
+          {
+            "id": "b",
+            "score": 0.6215
+          },
+          {
+            "id": "a",
+            "score": 0.3134
+          }
+        ],
+        "neurons": 2.06609
+      },
+      {
+        "id": "travel-chilled-food",
+        "expected": "a",
+        "results": [
+          {
+            "id": "a",
+            "score": 0.7507
+          },
+          {
+            "id": "b",
+            "score": 0.5043
+          }
+        ],
+        "neurons": 1.77587
+      }
+    ],
+    "method": "Exploratory follow-up on the same four pairs after seeing results; not an independent holdout or a production scoring rule. Assess whether essential-information sufficiency can distinguish consequential omissions without imposing exhaustive coverage."
+  }
 }
