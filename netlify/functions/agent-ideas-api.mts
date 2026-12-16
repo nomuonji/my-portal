@@ -24,6 +24,7 @@ const selfModelRelease: any = (selfModelReleaseImport as any).default ?? selfMod
 const selfModel: any = (selfModelImport as any).default ?? selfModelImport;
 import { initializeFirestore } from "firebase-admin/firestore";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
+import * as consumerModelAxesImport from "../../functions/consumerModelAxes.js";
 import * as storeImport from "../../functions/agentIdeasStoreAgentDb.js";
 import * as documentDbImport from "../../functions/documentDb.js";
 import * as contextStoreImport from "../../functions/contextStore.js";
@@ -386,7 +387,14 @@ export default async (request: Request) => {
         scanLimit: 1000,
       }));
       if (resource === "exploration_awaiting_trials") return json(await explorationBaseStore.awaitingTrials({ limit: Number(url.searchParams.get("limit")) || 60 }));
-      if (resource === "consumer_models") return json(await consumerModels.list());
+      if (resource === "consumer_models") {
+        const result = await consumerModels.list({limit:200});
+        if(url.searchParams.get("view")==="axes"){
+          const axes: any = (consumerModelAxesImport as any).default ?? consumerModelAxesImport;
+          return json({...result,...axes.projectAxes(result.items)});
+        }
+        return json(result);
+      }
       if (resource === "consumer_model") return json(await consumerModels.get({id:url.searchParams.get("id")||"",version:url.searchParams.get("version")||undefined}));
       if (resource === "dojo_dependency_audit") return json(await agentIntelligenceRegistry.dependencyAudit({}));
       if (resource === "dojo_cross_learning") return json(await agentIntelligenceRegistry.crossDojoLearning({
