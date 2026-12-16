@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Alert,Box,Button,CircularProgress,Stack,Typography} from '@mui/material';
+import ConsumerModelObservationMatrix from './ConsumerModelObservationMatrix';
 
 export default function ConsumerModelResearch({api,markets,onOpenMarket}){
  const [index,setIndex]=useState(null),[error,setError]=useState(''),[selected,setSelected]=useState(''),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState(''),[filter,setFilter]=useState(''),[reload,setReload]=useState(0);
@@ -18,6 +19,7 @@ export default function ConsumerModelResearch({api,markets,onOpenMarket}){
     <Typography variant="body2">登録用草案 {items.filter(r=>r.status==='REGISTRATION_PROPOSAL').length} 件 · 研究段階 {items.filter(r=>r.status==='RESEARCH').length} 件</Typography>
     <Button size="small" onClick={()=>{setFilter('');setReload(n=>n+1);}}>更新</Button>
    </Stack>
+   <ConsumerModelObservationMatrix api={api} index={index} markets={markets} onOpenMarket={onOpenMarket}/>
    <Box component="select" aria-label="関連市場テーマで草案を絞る" value={filter} onChange={e=>{setFilter(e.target.value);setSelected('');}} sx={{width:'100%',maxWidth:400,p:1,mb:1,color:'text.primary',bgcolor:'background.paper',border:'1px solid',borderColor:'divider',borderRadius:1}}>
     <option value="">すべての関連テーマ</option>{eligible.map(m=><option key={m.id} value={m.id}>{name(m)}</option>)}
    </Box>
