@@ -36,3 +36,19 @@ test('market entity search distinguishes same names, different models, and repor
  assert.throws(()=>searchMarketEntities(models,{query:'a'}),/exact/);
  assert.throws(()=>searchMarketEntities(models,{query:'abc',limit:101}),/limit/);
 });
+
+test('expanded search preserves case boundaries and separates source actions from other entity actions',()=>{
+ const model={id:'m',version:'0.1',revision:1,status:'active',definition:{marketGraph:{entities:[{id:'creator',name:'Example creator',type:'youtube_channel'},{id:'a',name:'Product A',type:'product'},{id:'b',name:'Product B',type:'product'}],cases:[{id:'one',order:'partial_order',sourceUrl:'https://example.invalid/private-source',steps:[{entity:'creator',action:'WATCH_REPORTED'},{entity:'a',action:'PURCHASE_REPORTED',detail:'private body'},{entity:'a',action:'PURCHASE_REPORTED'}]},{id:'two',order:'co_use_unordered',steps:[{entity:'creator',action:'WATCH_REPORTED'},{entity:'b',action:'DECLINE_REPORTED'}]},{id:'three',steps:[{entity:'a',action:'DECLINE_REPORTED'}]}]}}};
+ const all=searchMarketEntities([model],{query:'Example creator',match:'exact',includeRelatedActions:true});
+ assert.equal(all.items[0].caseCount,2);
+ assert.deepEqual(all.items[0].cases.map(c=>[c.caseId,c.order,c.related.map(r=>[r.entityId,r.action])]),[['one','partial_order',[['a','PURCHASE_REPORTED']]],['two','co_use_unordered',[['b','DECLINE_REPORTED']]]]);
+ const decline=searchMarketEntities([model],{query:'Example creator',match:'exact',relatedAction:'DECLINE_REPORTED'});
+ assert.equal(decline.items[0].caseCount,1);assert.equal(decline.items[0].cases[0].related[0].entityId,'b');
+ assert.equal(searchMarketEntities([model],{query:'Example creator',action:'PURCHASE_REPORTED'}).total,0);
+ assert.equal(searchMarketEntities([model],{query:'Example creator',relatedAction:'WATCH_REPORTED'}).total,0);
+ assert.equal(JSON.stringify(all).includes('private body'),false);assert.equal(JSON.stringify(all).includes('private-source'),false);
+ assert.throws(()=>searchMarketEntities([model],{query:'Example creator',includeRelatedActions:true,limit:11}),/limit/);
+ const g=model.definition.marketGraph;for(let i=0;i<15;i++){g.entities.push({id:'extra'+i,name:'extra'+i,type:'product'});g.cases[0].steps.push({entity:'extra'+i,action:'USE_REPORTED'});}
+ for(let i=0;i<5;i++)g.cases.push({id:'z'+i,steps:[{entity:'creator',action:'WATCH_REPORTED'}]});
+ const bounded=searchMarketEntities([model],{query:'Example creator',includeRelatedActions:true});assert.equal(bounded.items[0].cases.length,5);assert.equal(bounded.items[0].casesTruncated,true);assert.equal(bounded.items[0].cases[0].related.length,12);assert.equal(bounded.items[0].cases[0].relatedTruncated,true);
+});
