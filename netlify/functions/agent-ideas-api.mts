@@ -25,6 +25,7 @@ const selfModel: any = (selfModelImport as any).default ?? selfModelImport;
 import { initializeFirestore } from "firebase-admin/firestore";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
 import * as consumerModelAxesImport from "../../functions/consumerModelAxes.js";
+import * as consumerModelDraftsImport from "../../functions/consumerModelResearchDrafts.js";
 import * as storeImport from "../../functions/agentIdeasStoreAgentDb.js";
 import * as documentDbImport from "../../functions/documentDb.js";
 import * as contextStoreImport from "../../functions/contextStore.js";
@@ -387,6 +388,14 @@ export default async (request: Request) => {
         scanLimit: 1000,
       }));
       if (resource === "exploration_awaiting_trials") return json(await explorationBaseStore.awaitingTrials({ limit: Number(url.searchParams.get("limit")) || 60 }));
+      if (resource === "consumer_model_drafts" || resource === "consumer_model_draft") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        const drafts: any = (consumerModelDraftsImport as any).default ?? consumerModelDraftsImport;
+        if(resource === "consumer_model_draft") return json(await drafts.loadDraft(contextRegistry,{id:url.searchParams.get("id")||"",indexId:url.searchParams.get("indexId")||""}));
+        const axes: any = (consumerModelAxesImport as any).default ?? consumerModelAxesImport;
+        const result = await consumerModels.list({limit:200});
+        return json(await drafts.loadIndex(contextRegistry,result.items.filter((m:any)=>axes.roleOf(m.id)==="market").map((m:any)=>m.id)));
+      }
       if (resource === "consumer_models") {
         const result = await consumerModels.list({limit:200});
         if(url.searchParams.get("view")==="axes"){
