@@ -388,13 +388,18 @@ export default async (request: Request) => {
         scanLimit: 1000,
       }));
       if (resource === "exploration_awaiting_trials") return json(await explorationBaseStore.awaitingTrials({ limit: Number(url.searchParams.get("limit")) || 60 }));
+      if (resource === "consumer_model_draft_observation") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        const drafts: any = (consumerModelDraftsImport as any).default ?? consumerModelDraftsImport;
+        return json(await drafts.loadObservationSource(contextRegistry,{id:url.searchParams.get("id")||"",indexId:url.searchParams.get("indexId")||""}));
+      }
       if (resource === "consumer_model_drafts" || resource === "consumer_model_draft") {
         await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
         const drafts: any = (consumerModelDraftsImport as any).default ?? consumerModelDraftsImport;
         if(resource === "consumer_model_draft") return json(await drafts.loadDraft(contextRegistry,{id:url.searchParams.get("id")||"",indexId:url.searchParams.get("indexId")||""}));
         const axes: any = (consumerModelAxesImport as any).default ?? consumerModelAxesImport;
         const result = await consumerModels.list({limit:200});
-        return json(await drafts.loadIndex(contextRegistry,result.items.filter((m:any)=>axes.roleOf(m.id)==="market").map((m:any)=>m.id)));
+        return json(await drafts.loadComparison(contextRegistry,result.items.filter((m:any)=>axes.roleOf(m.id)==="market").map((m:any)=>({id:m.id,version:m.version}))));
       }
       if (resource === "consumer_models") {
         const result = await consumerModels.list({limit:200});
