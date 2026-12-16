@@ -59,3 +59,57 @@ test('draft identity and scope mismatch are rejected',async()=>{
   await assert.rejects(loadDraft(registry(event),{id:'H-EXAMPLE-01',indexId:idx}),/identity mismatch/);
  }
 });
+
+
+const {parseLedger,loadComparison,loadObservationSource}=require('../functions/consumerModelResearchDrafts');
+const ledgerId='d'.repeat(64),suppId='e'.repeat(64);
+const ledgerData={schema:1,personVersion:'v0.1-draft',marketSuffix:'-consumer',sourceLabel:'REPORTED_IN_SAVED_RESEARCH',population:'UNKNOWN',sourceEvents:{'H-EXAMPLE-01':e1},supplementalSourceEvents:{'H-EXAMPLE-01:C01':suppId},marketVersions:{'home-appliance':'0.1'},columns:['personId','caseId','marketBaseId','action','observation'],rows:[
+ ['H-EXAMPLE-01','C01','home-appliance','NONPURCHASE','検討後に見送り'],
+ ['H-EXAMPLE-01','C02','home-appliance','INTENT','購入を検討']
+]};
+const makeLedger=(data=ledgerData)=>({id:ledgerId,contextId,kind:'finding',detail:'限定研究\n'+JSON.stringify(data)});
+const currentMarkets=[model('home-appliance','0.1')];
+test('observations preserve nonpurchase, intention, supplemental provenance, and both version gates',()=>{
+ const index=parseIndex(draftIndex,currentMarkets.map(m=>m.id));
+ const obs=parseLedger(makeLedger(),index,currentMarkets);
+ assert.deepEqual(obs.map(o=>[o.action,o.sourceEventId,o.personStatus,o.marketStatus]),[['NONPURCHASE',suppId,'MATCH','MATCH'],['INTENT',e1,'MATCH','MATCH']]);
+ assert.equal(parseLedger(makeLedger(),index,[model('home-appliance','0.2')])[0].marketStatus,'STALE');
+ assert.equal(parseLedger(makeLedger(),index,[])[0].marketStatus,'UNAVAILABLE');
+ const revised=parseIndex({...draftIndex,detail:draftIndex.detail.replace('v0.1-draft','v0.2-draft')},[]);
+ assert.equal(parseLedger(makeLedger(),revised,currentMarkets)[0].personStatus,'STALE');
+ assert.equal(parseLedger(makeLedger(),{...index,items:index.items.map(r=>r.id==='H-EXAMPLE-01'?{...r,eventId:e2}:r)},currentMarkets)[0].personStatus,'STALE');
+ assert.throws(()=>parseLedger(makeLedger({...ledgerData,rows:[ledgerData.rows[0],ledgerData.rows[0]]}),index,currentMarkets),/Duplicate/);
+ assert.throws(()=>parseLedger(makeLedger({...ledgerData,rows:[['H-EXAMPLE-01','C01','home-appliance','GUESS','推測']]}),index,currentMarkets),/Invalid/);
+ assert.throws(()=>parseLedger({...makeLedger(),contextId:'elsewhere'},index,currentMarkets),/Invalid/);
+});
+function observationRegistry({badLedger=false,badSource=false}={}){
+ const calls=[];
+ return {calls,async get(args){calls.push(['get',args]);return {context:{nextActions:'参照索引 event '+idx+' から取得。対応台帳 event '+ledgerId+' を読む'}};},
+ async listEvents(args){calls.push(['list',args]);if(args.eventId===idx)return {items:[draftIndex]};
+ if(args.eventId===ledgerId)return {items:[badLedger?{...makeLedger(),detail:'broken'}:makeLedger()]};
+ if(args.eventId===suppId)return {items:[{id:suppId,contextId:badSource?'other':contextId,kind:'finding',summary:'補助資料',detail:'H-EXAMPLE-01 の事例 C01'}]};
+ throw Error('Unexpected event');}};
+}
+test('comparison reads only exact current pointers and fails closed on malformed ledger',async()=>{
+ const r=observationRegistry();
+ const result=await loadComparison(r,currentMarkets);
+ assert.equal(result.observations.length,2);
+ assert.deepEqual(result.observationWarnings,[]);
+ assert.deepEqual(r.calls.filter(c=>c[0]==='list').map(c=>c[1].eventId),[idx,ledgerId]);
+ const broken=await loadComparison(observationRegistry({badLedger:true}),currentMarkets);
+ assert.equal(broken.items.length,2);
+ assert.equal(broken.observations.length,0);
+ assert.equal(broken.observationWarnings.length,1);
+});
+test('observation source drilldown cannot fetch arbitrary events or use stale index',async()=>{
+ const r=observationRegistry();
+ const d=await loadObservationSource(r,{indexId:idx,id:ledgerId+':0'});
+ assert.equal(d.eventId,suppId);
+ assert.equal(d.caseId,'C01');
+ assert.deepEqual(r.calls.filter(c=>c[0]==='list').map(c=>c[1].eventId),[idx,ledgerId,suppId]);
+ r.calls.length=0;
+ await assert.rejects(loadObservationSource(r,{indexId:idx,id:suppId}),/not found/);
+ assert.deepEqual(r.calls.filter(c=>c[0]==='list').map(c=>c[1].eventId),[idx,ledgerId]);
+ await assert.rejects(loadObservationSource(r,{indexId:e2,id:ledgerId+':0'}),/更新/);
+ await assert.rejects(loadObservationSource(observationRegistry({badSource:true}),{indexId:idx,id:ledgerId+':0'}),/identity mismatch/);
+});
