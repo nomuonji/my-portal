@@ -549,6 +549,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "consumer_model_save") return structured(await consumerModels.save(args));
   if (name === "consumer_model_list") return structured(await consumerModels.list(args));
   if (name === "consumer_model_get") return structured(await consumerModels.get(args));
+  if (name === "consumer_market_entity_search") return structured(await consumerModels.searchEntities(args));
   if (name === "consumer_model_seed_files") return structured(await consumerModels.seedFiles(args));
   if (name === "consumer_model_migration_status") return structured(await consumerModels.migrationStatus(args));
   if (name === "consumer_model_import_keywords_snapshot") return structured(await consumerModels.importSnapshot(args));

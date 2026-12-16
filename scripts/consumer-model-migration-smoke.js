@@ -17,3 +17,22 @@ test('migration preserves nested evidence and immutable version, retries safely,
  await assert.rejects(copyExactly(d,[{path:rows[0].path,data:{id:'different'}}]),/conflict/);
  assert.deepEqual(d.map.get(rows[0].path),rows[0].data);
 });
+
+const {searchMarketEntities}=require('../functions/consumerMarketEntitySearch');
+test('market entity search distinguishes same names, different models, and reported actions',()=>{
+ const model=(id,name,status='active')=>({id,version:'0.1',revision:1,status,definition:{marketGraph:{entities:[{id:'channel',name,type:'youtube_channel'},{id:'item',name:'Example product',type:'product'}],cases:[{id:'case-1',sourceUrl:'https://example.invalid/private-source',steps:[{entity:'channel',action:'WATCH_REPORTED',detail:'never returned'},{entity:'item',action:'PURCHASE_REPORTED'}]},{id:'case-2',steps:[{entity:'channel',action:'SUBSCRIBE_REPORTED'}]}]}}});
+ const models=[model('a-model','ＡＢＣ'),model('b-model','abc'),model('c-model','ABC','paused'),{id:'other',status:'active'}];
+ const r=searchMarketEntities(models,{query:' abc ',match:'exact',action:'WATCH_REPORTED'});
+ assert.equal(r.coverage.graphCount,2);
+ assert.equal(r.total,2);
+ assert.deepEqual(r.items.map(x=>x.modelId),['a-model','b-model']);
+ assert.deepEqual(r.items[0].cases,[{caseId:'case-1',actions:['WATCH_REPORTED']}]);
+ assert.equal(r.items[0].version,'0.1');
+ assert.equal(JSON.stringify(r).includes('private-source'),false);
+ assert.equal(JSON.stringify(r).includes('never returned'),false);
+ assert.equal(searchMarketEntities(models,{query:'abc',action:'PURCHASE_REPORTED'}).total,0);
+ assert.equal(searchMarketEntities(models,{query:'abc',entityType:'product'}).total,0);
+ assert.equal(searchMarketEntities(models,{query:'ab',limit:1}).truncated,true);
+ assert.throws(()=>searchMarketEntities(models,{query:'a'}),/exact/);
+ assert.throws(()=>searchMarketEntities(models,{query:'abc',limit:101}),/limit/);
+});
