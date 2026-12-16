@@ -192,6 +192,10 @@ async function get(input={},database=db()){
   }
   return {model,versions:versions.docs.map(d=>({version:d.id,revision:d.data().revision,frozenAt:d.data().frozenAt,changeReason:d.data().changeReason})).sort((a,b)=>(b.revision||0)-(a.revision||0))};
 }
+async function searchEntities(input={},database=db()){
+  const snapshot=await database.collection(ROOT).get();
+  return require('./consumerMarketEntitySearch').searchMarketEntities(snapshot.docs.map(d=>({...d.data(),id:d.id})),input);
+}
 async function seedFiles(_input={},database=db()){
   const s=await database.collection(SEED_FILES).get();
   return {files:s.docs.map(d=>{const {rawJson,...metadata}=d.data();return metadata;}),note:'Repository seed material only; local SQLite state not yet verified.'};
@@ -259,4 +263,4 @@ async function recordLegacyWaiver(database=db()){
   });
 }
 
-module.exports={list,get,seedFiles,migrationStatus,importSnapshot,validateRecords,copyExactly,encode,loadSnapshot,save,registerFlappe,recordLegacyWaiver};
+module.exports={list,get,searchEntities,seedFiles,migrationStatus,importSnapshot,validateRecords,copyExactly,encode,loadSnapshot,save,registerFlappe,recordLegacyWaiver};
