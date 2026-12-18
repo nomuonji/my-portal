@@ -52,7 +52,7 @@ async function loadDraft(registry,{id,indexId}){
  return {indexId:index.indexId,id:row.id,version:row.version,summary:event.summary,detail:event.detail,sourceUrl:/^https:\/\//.test(event.sourceUrl||'')?event.sourceUrl:null,createdAt:event.createdAt};
 }
 
-const ACTIONS=new Set(['CONTRACT','PURCHASE','USE','ORDER','ACQUISITION','NONPURCHASE','BUSINESS_EXPENSE','GIFT_USE','INTENT','PARTICIPATION','MEDIA_USE','REPORTED_EXPENSE','CONTINUATION','BENEFIT_USE']);
+const ACTIONS=new Set(['CONTRACT','PURCHASE','USE','ORDER','ACQUISITION','NONPURCHASE','BUSINESS_EXPENSE','GIFT_USE','INTENT','PARTICIPATION','MEDIA_USE','REPORTED_EXPENSE','CONTINUATION','BENEFIT_USE','CANCELLATION','DISCONTINUATION']);
 const COLUMNS=['personId','caseId','marketBaseId','action','observation'];
 function parseLedger(event,index,markets=[]){
  if(!event||event.contextId!==CONTEXT_ID||event.kind!=='finding'||!EVENT.test(event.id))throw Error('Invalid observation ledger');

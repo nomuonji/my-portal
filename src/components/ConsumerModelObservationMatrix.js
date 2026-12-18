@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Alert,Box,Button,CircularProgress,Stack,Typography} from '@mui/material';
 
-const actionNames={CONTRACT:'契約',PURCHASE:'購入報告',USE:'利用',ORDER:'注文',ACQUISITION:'取得',NONPURCHASE:'非購入',BUSINESS_EXPENSE:'業務費',GIFT_USE:'贈答・利用',INTENT:'意向',PARTICIPATION:'参加',MEDIA_USE:'媒体接触',REPORTED_EXPENSE:'支出報告',CONTINUATION:'継続',BENEFIT_USE:'優待利用'};
+const actionNames={CONTRACT:'契約',PURCHASE:'購入報告',USE:'利用',ORDER:'注文',ACQUISITION:'取得',NONPURCHASE:'非購入',BUSINESS_EXPENSE:'業務費',GIFT_USE:'贈答・利用',INTENT:'意向',PARTICIPATION:'参加',MEDIA_USE:'媒体接触',REPORTED_EXPENSE:'支出報告',CONTINUATION:'継続',BENEFIT_USE:'優待利用',CANCELLATION:'解約報告',DISCONTINUATION:'利用中止報告'};
 const matrixSx={borderCollapse:'collapse',fontSize:12,width:'100%','& th,& td':{border:'1px solid',borderColor:'divider',p:.5,textAlign:'center'},'& th:first-of-type':{position:'sticky',left:0,bgcolor:'background.paper',minWidth:136,zIndex:1},'& button':{fontSize:11,textTransform:'none',lineHeight:1.4,minWidth:56}};
 export default function ConsumerModelObservationMatrix({api,index,markets,onOpenMarket}){
  const [group,setGroup]=useState('文化・娯楽'),[cell,setCell]=useState(null),[sourceId,setSourceId]=useState(''),[source,setSource]=useState(null),[sourceError,setSourceError]=useState('');
@@ -18,7 +18,7 @@ export default function ConsumerModelObservationMatrix({api,index,markets,onOpen
  const select=(p,m)=>{setCell({personId:p,marketId:m});setSourceId('');};
  return <Box sx={{mb:2}}>
   <Typography variant="subtitle1" fontWeight={600}>人物草案 × 市場：行動観測</Typography>
-  <Typography variant="body2" color="text.secondary" sx={{mb:1}}>保存研究に含まれる限定事例です。購入報告、利用、意向、非購入などを区別します。テーマ一致だけでは観測になりません。件数は市場規模・購買率・親和度ではありません。</Typography>
+  <Typography variant="body2" color="text.secondary" sx={{mb:1}}>保存研究に含まれる限定事例です。購入報告、利用、意向、非購入、解約報告、利用中止報告を区別します。解約の検討は意向であり、解約実績とは別です。テーマ一致だけでは観測になりません。件数は市場規模・購買率・親和度ではありません。</Typography>
   {(index.observationWarnings||[]).map(w=><Alert key={w} severity="warning" sx={{mb:1}}>{w} 未取得分は未確認です。</Alert>)}
   <Stack direction="row" sx={{gap:2,flexWrap:'wrap',mb:1}}>
    <Typography variant="body2">版一致 {matched.length} 観測</Typography>

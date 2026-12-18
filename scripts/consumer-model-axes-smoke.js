@@ -113,3 +113,14 @@ test('observation source drilldown cannot fetch arbitrary events or use stale in
  await assert.rejects(loadObservationSource(r,{indexId:e2,id:ledgerId+':0'}),/更新/);
  await assert.rejects(loadObservationSource(observationRegistry({badSource:true}),{indexId:idx,id:ledgerId+':0'}),/identity mismatch/);
 });
+
+test('actual cancellation and discontinued use remain distinct from nonpurchase and intent',()=>{
+ const index=parseIndex(draftIndex,currentMarkets.map(m=>m.id));
+ const extra=[['H-EXAMPLE-01','C02','home-appliance','CANCELLATION','契約を解約したとの報告'],['H-EXAMPLE-01','C02','home-appliance','DISCONTINUATION','利用をやめたが契約の有無は不明'],['H-EXAMPLE-01','C02','home-appliance','INTENT','解約を検討中']];
+ const observations=parseLedger(makeLedger({...ledgerData,rows:[...ledgerData.rows,...extra]}),index,currentMarkets);
+ assert.deepEqual(observations.map(o=>o.action),['NONPURCHASE','INTENT','CANCELLATION','DISCONTINUATION','INTENT']);
+ assert.ok(observations.every(o=>o.personStatus==='MATCH'&&o.marketStatus==='MATCH'));
+ assert.deepEqual(observations.slice(2).map(o=>o.sourceEventId),[e1,e1,e1]);
+ assert.throws(()=>parseLedger(makeLedger({...ledgerData,rows:[['H-EXAMPLE-01','C02','home-appliance','CANCELLED_OR_INTENT','曖昧な状態']]}),index,currentMarkets),/Invalid/);
+ assert.throws(()=>parseLedger(makeLedger({...ledgerData,rows:[extra[0],extra[0]]}),index,currentMarkets),/Duplicate/);
+});
