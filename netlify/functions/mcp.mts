@@ -3,7 +3,7 @@ const executionScopes:any=(executionScopesImport as any).default??executionScope
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as authConfigImport from "../../functions/mcpAuthConfig.js";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { initializeFirestore } from "firebase-admin/firestore";
+import { getFirestore, initializeFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import * as selfModelImport from "../../functions/selfModelStore.js";
 import * as marketRealityImport from "../../functions/marketRealityStore.js";
@@ -82,6 +82,8 @@ import * as worldMapToolsImport from "../../functions/worldMapToolSchemas.js";
 import * as knowledgeResolverImport from "../../functions/knowledgeResolver.js";
 import * as cloudDecisionImport from "../../functions/cloudDecision.js";
 const cloudDecision:any=(cloudDecisionImport as any).default??cloudDecisionImport;
+import * as fulltextWorkflowImport from "../../functions/editorialFulltextWorkflow.js";
+const fulltextWorkflow:any=(fulltextWorkflowImport as any).default??fulltextWorkflowImport;
 import * as editorialWorkflowAuthImport from "../../functions/editorialWorkflowAuth.js";
 const editorialWorkflowAuth:any=(editorialWorkflowAuthImport as any).default??editorialWorkflowAuthImport;
 import * as knowledgeVectorImport from "../../functions/knowledgeVectorStore.js";
@@ -1463,6 +1465,13 @@ export default async (request: Request) => {
       return json({authorized:true,runId:grant.runId,expiresAt:grant.exp});
     } catch { return json({error:"claim_unavailable"},503); }
   }
+  if (path === "/internal/editorial-fulltext-preflight" || path === "/internal/editorial-fulltext-preflight/receipt") {
+    return fulltextWorkflow.handle(request, {
+      mode: process.env.CLEF_FULLTEXT_PREFLIGHT_MODE,
+      allocationId: process.env.CLEF_FULLTEXT_ALLOCATION_ID,
+      getDb: () => { ensureFirebaseAdmin(); return getFirestore(); },
+    });
+  }
   if (path === "/internal/editorial-triage") return editorialWorkflowAuth.handle(request);
 
   if (
@@ -1578,6 +1587,8 @@ export const config = {
   path: [
     "/mcp",
     "/internal/editorial-triage",
+    "/internal/editorial-fulltext-preflight",
+    "/internal/editorial-fulltext-preflight/receipt",
     "/internal/tweets-writer-claim",
     "/mcp/health",
     "/health",

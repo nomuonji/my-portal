@@ -26,25 +26,25 @@ async function githubKey(kid,fetcher=globalThis.fetch,now=Date.now){
  const work=pending;await work;if(pending===work)pending=null;
  return now()<expires?cachedKeys.find(k=>k.kid===kid)??null:null;
 }
-function trustedClaims(p,now=Date.now()){
+function trustedClaims(p,now=Date.now(),{aud=AUD,workflow=WORKFLOW,events=['push','schedule','workflow_dispatch']}={}){
  const t=Math.floor(now/1000);
- return p&&p.iss===ISS&&p.aud===AUD&&
+ return p&&p.iss===ISS&&p.aud===aud&&
   p.repository==='nomuonji/keywords'&&p.repository_id===REPO&&p.repository_owner_id===OWNER&&
-  p.ref==='refs/heads/main'&&p.ref_type==='branch'&&p.workflow_ref===WORKFLOW&&
-  (!p.job_workflow_ref||p.job_workflow_ref===WORKFLOW)&&
+  p.ref==='refs/heads/main'&&p.ref_type==='branch'&&p.workflow_ref===workflow&&
+  (!p.job_workflow_ref||p.job_workflow_ref===workflow)&&
   p.runner_environment==='github-hosted'&&
-  ['push','schedule','workflow_dispatch'].includes(p.event_name)&&
+  events.includes(p.event_name)&&
   ['repo:nomuonji/keywords:ref:refs/heads/main','repo:nomuonji@'+OWNER+'/keywords@'+REPO+':ref:refs/heads/main'].includes(p.sub)&&
   /^\d{1,30}$/.test(p.run_id||'')&&/^\d{1,8}$/.test(p.run_attempt||'')&&
   [p.exp,p.iat,p.nbf].every(Number.isInteger)&&p.exp>t&&p.nbf<=t+30&&p.iat<=t+30&&p.iat>=t-900&&p.exp-p.iat<=900;
 }
-async function authenticate(token,{keyProvider=githubKey,now=Date.now}={}){
+async function authenticate(token,{keyProvider=githubKey,now=Date.now,scope}={}){
  try{
   if(typeof token!=='string'||token.length>MAX_TOKEN)return null;
   const parts=token.split('.');
   if(parts.length!==3||parts.some(s=>!s||!/^[A-Za-z0-9_-]+$/.test(s)))return null;
   const h=JSON.parse(Buffer.from(parts[0],'base64url')),p=JSON.parse(Buffer.from(parts[1],'base64url'));
-  if(h.alg!=='RS256'||typeof h.kid!=='string'||!/^[A-Za-z0-9_.-]{1,160}$/.test(h.kid)||!trustedClaims(p,now()))return null;
+  if(h.alg!=='RS256'||typeof h.kid!=='string'||!/^[A-Za-z0-9_.-]{1,160}$/.test(h.kid)||!trustedClaims(p,now(),scope))return null;
   const jwk=await keyProvider(h.kid);
   if(!jwk||jwk.kid!==h.kid||jwk.kty!=='RSA'||(jwk.alg&&jwk.alg!=='RS256')||(jwk.use&&jwk.use!=='sig'))return null;
   const key=createPublicKey({key:jwk,format:'jwk'});
@@ -52,12 +52,13 @@ async function authenticate(token,{keyProvider=githubKey,now=Date.now}={}){
   return p;
  }catch{return null;}
 }
-async function boundedJson(request){
- if(!request.body||Number(request.headers.get('content-length')||0)>MAX_BODY)throw Error('body_limit');
+async function boundedJson(request,limit=MAX_BODY,fatal=false){
+ if(!request.body||Number(request.headers.get('content-length')||0)>limit)throw Error('body_limit');
  const reader=request.body.getReader(),chunks=[];let bytes=0;
- try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>MAX_BODY)throw Error('body_limit');chunks.push(r.value);}}
+ try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>limit)throw Error('body_limit');chunks.push(r.value);}}
  finally{await reader.cancel().catch(()=>{});}
- return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ const body=Buffer.concat(chunks);
+ return JSON.parse(fatal?new TextDecoder('utf-8',{fatal:true}).decode(body):body.toString('utf8'));
 }
 // In-memory defense in depth per signed run; the caller also caps total bytes/requests.
 // This is not a distributed quota ledger.
@@ -80,4 +81,4 @@ async function handle(request,{auth=authenticate,rank=editorialRank,now=Date.now
  const result=await rank(args);
  return output(result,result.mode==='advisory'?200:result.reason==='INVALID_OR_UNSANITIZED_INPUT'||result.reason==='INPUT_LIMIT'?400:result.reason==='FREE_LIMIT_OR_RATE_LIMIT'?429:503);
 }
-module.exports={AUD,WORKFLOW,trustedClaims,authenticate,handle};
+module.exports={AUD,WORKFLOW,trustedClaims,authenticate,boundedJson,handle};
