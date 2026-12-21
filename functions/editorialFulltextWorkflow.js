@@ -10,7 +10,7 @@ const out=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'con
 const hold=(status,reason)=>out(status,{mode:'unavailable',check,releaseDecision:'hold',reason});
 const keys=['taskId','canonicalUrl','headSha','baseSha','renderTreeSha','fullSha','fullTextUtf8Bytes','rubricVersion','policyVersion','policyDigest','requestSha'];
 const exactKeys=(obj,allowed)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===allowed.length&&allowed.every(k=>Object.hasOwn(obj,k));
-async function handle(request,{mode,allocationId,getDb,
+async function handle(request,{mode,allocationId,getDb,readProofSources,sourceConfig,
  auth=bearer=>authenticate(bearer,{scope:{aud:AUD,workflow:WORKFLOW,events:['workflow_dispatch']}}),rank=fulltextEditorialRank}={}){
  if(!['score_only','qualified_gate'].includes(mode))return hold(503,'FULLTEXT_ROUTE_DISABLED');
  if(request.method!=='POST')return hold(405,'METHOD_NOT_ALLOWED');
@@ -26,7 +26,7 @@ async function handle(request,{mode,allocationId,getDb,
  const isReadback=path!==BASE;
  if(isReadback&&(!exactKeys(input,['receiptId','expected'])||!exactKeys(input.expected,keys)))return hold(400,'INVALID_RECEIPT_LOOKUP');
  try{
-  const port=buildFulltextFirestoreDraft({db:await getDb(),allocationId,decisionMode:mode,trustedCaller:{id:WORKFLOW}});
+  const port=buildFulltextFirestoreDraft({db:await getDb(),allocationId,decisionMode:mode,readProofSources,sourceConfig,trustedCaller:{id:WORKFLOW}});
   if(isReadback){
    const receipt=await port.readVerifiedReceipt(input.receiptId,input.expected);
    return receipt?out(200,{receipt}):hold(404,'RECEIPT_UNAVAILABLE');

@@ -4,6 +4,7 @@ const {handle,AUD,WORKFLOW,BASE}=require('../functions/editorialFulltextWorkflow
 const {trustedClaims}=require('../functions/editorialWorkflowAuth');
 const {policyDigestOf}=require('../functions/fulltextEditorialFirestoreDraft');
 const {fulltextEditorialRank}=require('../functions/cloudDecision');
+const {resolveEvidence}=require('../functions/fulltextEditorialProofWriter');
 const {localInputTokensUpperBound}=require('../functions/fulltextProviderCoverage');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fixtures=()=>{const data=new Map(),snap=k=>({exists:data.has(k),data:()=>data.get(k)});
@@ -17,20 +18,36 @@ const signedScope={aud:AUD,workflow:WORKFLOW,events:['workflow_dispatch']};
 const now=Math.floor(Date.now()/1000);
 const claims={iss:'https://token.actions.githubusercontent.com',aud:AUD,repository:'nomuonji/keywords',repository_id:'1082746444',repository_owner_id:'63096515',ref:'refs/heads/main',ref_type:'branch',workflow_ref:WORKFLOW,runner_environment:'github-hosted',event_name:'workflow_dispatch',sub:'repo:nomuonji/keywords:ref:refs/heads/main',run_id:'1001',run_attempt:'1',exp:now+200,iat:now,nbf:now};
 const req=(body,{path=BASE,authorization='Bearer synthetic.token',method='POST'}={})=>new Request('https://service.invalid'+path,{method,headers:{authorization,'content-type':'application/json'},body:method==='POST'?JSON.stringify(body):undefined});
-function setup(mode='score_only',patch={}){
+function setup(mode='score_only',patch={},opts={}){
  const {data,db}=fixtures(),id=identity(fullText),input={...id,fullText,nonSensitive:true};
  const a={state:'approved',freeOnly:true,isolation:'owner_reserved_disjoint_daily_lane',approvalRef:'fixture-only',dailyLaneIsolationEvidence:'fixture-only',providerMaxTokensIndependentlyBounded:true,callerId:WORKFLOW,policyVersion:'fixture-policy',rubricVersion,dailyReservedInputTokens:33000,maximumProviderInputTokensPerCall:15000,decisionMode:mode,
   ...(mode==='qualified_gate'?{coveragePolicy:'accept_exact_request_with_conservative_bound',calibrationRef:'SYNTHETIC TEST ONLY',maximumReaderValueRisk:.2}:{}),validUntilMs:Date.now()+600000,...patch};
  const pin=policyDigestOf(allocationId,a),pkey='my46FulltextPreviewProof/'+hash(JSON.stringify(Object.values(id)));
  data.set('my46FulltextAllocation/'+allocationId,a);
- data.set(pkey,{state:'approved_exact_preview',callerId:WORKFLOW,identity:id,policyVersion:a.policyVersion,policyDigest:pin,rubricVersion,publicationIntended:true,verifiedNonSensitive:true,validUntilMs:a.validUntilMs});
- let calls=0, wire;
- const deps={mode,allocationId,auth:async b=>b==='synthetic.token'?claims:null,getDb:()=>db,
+ const sourceConfig={taskAuthorityId:'fixture-sites',captureIssuerId:'fixture-renderer',approvalIssuerId:'fixture-editor'};
+ const until=a.validUntilMs,target={taskId:id.taskId,canonicalUrl:id.canonicalUrl,taskRevision:7};
+ const canonical={authorityId:sourceConfig.taskAuthorityId,id:id.taskId,revision:7,eligible:true,repository:'nomuonji/fixture',
+ headSha:id.headSha,baseSha:id.baseSha,targetUrls:[id.canonicalUrl],validUntilMs:until};
+ const capture={issuerId:sourceConfig.captureIssuerId,protectedExactBuild:true,captureId:'cap1',repository:canonical.repository,taskRevision:7,
+ identity:id,renderedHtmlSha:'f'.repeat(64),validUntilMs:until};
+ const approval={issuerId:sourceConfig.approvalIssuerId,approvalId:'review1',status:'approved_external_clef_full_draft',
+ privacyReviewCompleted:true,verifiedNonSensitive:true,publicationIntended:true,repository:canonical.repository,taskRevision:7,
+ captureId:capture.captureId,renderedHtmlSha:capture.renderedHtmlSha,identity:id,policyDigest:pin,validUntilMs:until};
+ const sources={task:canonical,capture,approval};
+ const buildProof=()=>resolveEvidence({...target,taskRevision:sources.task.revision},sources.task,sources.capture,sources.approval,
+ {callerId:WORKFLOW,policyVersion:a.policyVersion,rubricVersion,policyDigest:pin,validUntilMs:until},
+ {...sourceConfig,scoringCallerId:WORKFLOW},Date.now());
+ const fresh=buildProof(); if(fresh)data.set(pkey,opts.oldProof?{
+ state:'approved_exact_preview',callerId:WORKFLOW,identity:id,policyVersion:a.policyVersion,policyDigest:pin,rubricVersion,
+ publicationIntended:true,verifiedNonSensitive:true,validUntilMs:until}:fresh);
+ let calls=0,wire,reads=0;
+ const readProofSources=async()=>{reads++;opts.beforeRead?.(reads,sources,()=>data.set(pkey,buildProof()));return sources;};
+ const deps={mode,allocationId,sourceConfig,readProofSources:opts.unwired?undefined:readProofSources,auth:async b=>b==='synthetic.token'?claims:null,getDb:()=>db,
   rank:(args,port)=>fulltextEditorialRank(args,{...port,configProvider:()=>({account:'fake-account',token:'fake-token'}),fetcher:async(_url,r)=>{
    calls++;wire=JSON.parse(r.body);
    assert.equal(wire.state.article,fullText);assert.equal(r.redirect,'error');
    return {ok:true,json:async()=>({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:.85},c1:{type:'noul',noul:.4}},usage:{input_tokens:600,output_tokens:0}}})};}})};
- return {deps,data,id,input,a,pkey,calls:()=>calls,wire:()=>wire};
+ return {deps,data,id,input,a,pkey,sources,calls:()=>calls,wire:()=>wire,reads:()=>reads};
 }
 const expectFields=['taskId','canonicalUrl','headSha','baseSha','renderTreeSha','fullSha','fullTextUtf8Bytes','rubricVersion','policyVersion','policyDigest','requestSha'];
 const lookup=receipt=>({receiptId:receipt.id,expected:Object.fromEntries(expectFields.map(k=>[k,receipt[k]]))});
@@ -70,5 +87,28 @@ const lookup=receipt=>({receiptId:receipt.id,expected:Object.fromEntries(expectF
  const noCalibration=setup('qualified_gate',{calibrationRef:''});assert.equal((await handle(req(noCalibration.input),noCalibration.deps)).status,503);assert.equal(noCalibration.calls(),0);
  const insufficient=setup('score_only',{maximumProviderInputTokensPerCall:500});assert.equal((await handle(req(insufficient.input),insufficient.deps)).status,429);assert.equal(insufficient.calls(),0);
  const strict=setup('qualified_gate',{maximumReaderValueRisk:.05});assert.equal((await (await handle(req(strict.input),strict.deps)).json()).releaseDecision,'hold');
+ const old=setup('score_only',{}, {oldProof:true});
+ assert.equal((await handle(req(old.input),old.deps)).status,503); assert.equal(old.calls(),0);assert.equal(old.reads(),0);
+ const unwired=setup('score_only',{}, {unwired:true});
+ assert.equal((await handle(req(unwired.input),unwired.deps)).status,503); assert.equal(unwired.calls(),0);
+ for(const [when,change,providerCalls] of [
+  [2,s=>{s.task={...s.task,revision:8};},0],
+  [3,s=>{s.capture={...s.capture,protectedExactBuild:false};},0],
+  [4,s=>{s.approval={...s.approval,verifiedNonSensitive:false};},1],
+  [5,s=>{s.approval={...s.approval,approvalId:'revoked-after-write'};},1]
+ ]){
+  const stale=setup('score_only',{}, {beforeRead:(n,s)=>{if(n===when)change(s);}});
+  const response=await handle(req(stale.input),stale.deps);
+  assert.notEqual(response.status,200,'changed sources at stage '+when);
+  assert.equal(stale.calls(),providerCalls);
+ }
+ const after=setup(), scored=await(await handle(req(after.input),after.deps)).json();
+ after.sources.task={...after.sources.task,revision:8};
+ assert.equal((await handle(req(lookup(scored.receipt),{path:BASE+'/receipt'}),after.deps)).status,404);
+ const rotate=setup('score_only',{}, {beforeRead:(n,x,refresh)=>{if(n===3){
+  x.task={...x.task,revision:8};x.capture={...x.capture,taskRevision:8};x.approval={...x.approval,taskRevision:8};refresh();
+ }}});
+ assert.notEqual((await handle(req(rotate.input),rotate.deps)).status,200);
+ assert.equal(rotate.calls(),0);
  console.log('Fulltext route checks passed: distinct identity, hard bounds, exact draft, quota, scoring, explicit qualification, dedupe, policy invalidation and readback');
 })().catch(e=>{console.error(e);process.exitCode=1;});

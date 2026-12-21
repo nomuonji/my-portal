@@ -164,7 +164,7 @@ async function fulltextEditorialRank(args,deps={}) {
  let authority;try{authority=await deps.resolveApprovedInput(identity);}catch{return unavail('APPROVAL_UNAVAILABLE');}
  if(!authority||authority.callerAuthorized!==true||authority.publicationIntended!==true||
    authority.verifiedNonSensitive!==true||authority.rubricVersion!==rubric||
-   typeof authority.policyVersion!=='string'||!authority.policyVersion.trim()||!digest.test(authority.policyDigest??'')||
+   typeof authority.policyVersion!=='string'||!authority.policyVersion.trim()||!digest.test(authority.policyDigest??'')||!digest.test(authority.previewProofDigest??'')||
    !['score_only','qualified_gate'].includes(authority.decisionMode)||
    (authority.decisionMode==='qualified_gate'&&(!unit(authority.maximumReaderValueRisk)||
      authority.coveragePolicy!=='accept_exact_request_with_conservative_bound'||!authority.calibrationRef))||!identity||Object.keys(identity).some(k=>identity[k]!==authority.identity?.[k]))
@@ -178,7 +178,8 @@ async function fulltextEditorialRank(args,deps={}) {
  const localUpper=localInputTokensUpperBound(payload);
  if(localUpper===null)return unavail('INPUT_LIMIT');
  const requestSha=h(wire);
- const binding={...identity,rubricVersion:rubric,policyVersion:authority.policyVersion,policyDigest:authority.policyDigest,requestSha};
+ const evidenceBinding={...identity,rubricVersion:rubric,policyVersion:authority.policyVersion,policyDigest:authority.policyDigest,requestSha};
+ const binding={...evidenceBinding,previewProofDigest:authority.previewProofDigest};
  let reservation;
  try{reservation=await deps.reserveSharedFreeBudget(binding,{boundedWireBytes:Buffer.byteLength(wire),localInputTokensUpperBound:localUpper,model:MODEL});}catch{return unavail('FREE_RESERVATION_UNAVAILABLE');}
  if(!reservation||reservation.accepted!==true||reservation.freeOnly!==true||reservation.requestSha!==requestSha||reservation.policyDigest!==binding.policyDigest||
@@ -190,7 +191,7 @@ async function fulltextEditorialRank(args,deps={}) {
    return unavail(scored.reason||'INVALID_OR_OVER_BUDGET_PROVIDER_RESPONSE');
  const valueRisk=1-scored.scores[0],claimRisk=scored.scores[1];
  const decision=authority.decisionMode==='qualified_gate'&&valueRisk<=authority.maximumReaderValueRisk?'pass':'hold';
- const evidence={...binding,model:MODEL,submittedUtf8Bytes:identity.fullTextUtf8Bytes,localInputTokensUpperBound:localUpper,
+ const evidence={...evidenceBinding,model:MODEL,submittedUtf8Bytes:identity.fullTextUtf8Bytes,localInputTokensUpperBound:localUpper,
    valueRisk,claimRisk,inputTokens:scored.inputTokens,reservationId:reservation.id,decision,
    coverageProof:'exact_request_sent_provider_state_unattested'};
  const evidenceSha=h(JSON.stringify(evidence));
