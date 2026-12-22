@@ -95,7 +95,7 @@ test('editorial immediate check validates risks, preserves excerpt order, and do
 
 test('editorial workflow admits different substantive editions, not automatic retries or approval',async()=>{
  const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
- for(const guard of ['each completed revision once','genuinely improved new version','Never resend an assessed excerpt','402/429','no substantive improvement','not approval','paid fallback'])assert.ok(description.includes(guard),guard);
+ for(const guard of ['each completed revision once','genuinely improved new version','until the site or owner target is met','available free budget','Never resend an assessed excerpt','402/429','no substantive improvement','not approval','paid fallback'])assert.ok(description.includes(guard),guard);
  assert.doesNotMatch(description,/optionally recheck once/);
  let calls=0;
  const deps={configProvider,fetcher:async()=>{calls++;return calls===4?{ok:false,status:402}:response(good(.85,.1));}};
