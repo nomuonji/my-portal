@@ -93,6 +93,21 @@ test('editorial immediate check validates risks, preserves excerpt order, and do
  assert.equal(unavailable.reason,'FREE_LIMIT_OR_RATE_LIMIT');assert.deepEqual(unavailable.results,[]);
 });
 
+test('editorial workflow admits different substantive editions, not automatic retries or approval',async()=>{
+ const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
+ for(const guard of ['each completed revision once','genuinely improved new version','until the site or owner target is met','available free budget','Never resend an assessed excerpt','402/429','no substantive improvement','not approval','paid fallback'])assert.ok(description.includes(guard),guard);
+ assert.doesNotMatch(description,/optionally recheck once/);
+ let calls=0;
+ const deps={configProvider,fetcher:async()=>{calls++;return calls===4?{ok:false,status:402}:response(good(.85,.1));}};
+ const check=text=>editorialRank({nonSensitive:true,excerpts:[text]},deps);
+ const originals=['A shop offers collection after noon.','Collection closes at four; later arrivals can choose delivery.','Friday collections close at three. Compare both options before booking.'];
+ for(const text of originals){const r=await check(text);assert.equal(r.mode,'advisory');assert.equal(r.advisoryOnly,true);}
+ assert.equal(calls,3);
+ const cached=await check(originals[2]);assert.equal(cached.cached,true);assert.equal(calls,3);
+ const stop=await check('Holiday collection follows separate hours; check the dated timetable.');
+ assert.equal(stop.reason,'FREE_LIMIT_OR_RATE_LIMIT');assert.deepEqual(stop.results,[]);assert.equal(calls,4);
+});
+
 test('cached-catalog compatibility calls the identical native editorial scorer and preserves generic ranking',async()=>{
  let calls=0;
  const ex=['Reader guide: compare three plans; costs and cancellation deadlines differ.','A useful worked example.'];
