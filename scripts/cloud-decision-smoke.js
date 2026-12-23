@@ -93,6 +93,20 @@ test('editorial immediate check validates risks, preserves excerpt order, and do
  assert.equal(unavailable.reason,'FREE_LIMIT_OR_RATE_LIMIT');assert.deepEqual(unavailable.results,[]);
 });
 
+
+test('editorial sanitizer accepts checksum-valid, labeled public ISBNs but still blocks unlabeled 13-digit numbers',async()=>{
+ let calls=0;const deps={configProvider,fetcher:async(url,opt)=>{
+  calls++;const body=JSON.parse(opt.body);
+  assert.equal(body.state.page0,'書誌の ISBN は ISBN「9784823607509」です。');
+  return response({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:.84},c1:{type:'noul',noul:.07}},usage:{input_tokens:220,output_tokens:0}}});
+ }};
+ assert.equal((await editorialRank({nonSensitive:true,excerpts:['掲載番号 9784823607509']},deps)).reason,'INVALID_OR_UNSANITIZED_INPUT');
+ const result=await editorialRank({nonSensitive:true,excerpts:['書誌の ISBN は ISBN「9784823607509」です。']},deps);
+ assert.equal(result.check,'editorial_quality_check');
+ assert.deepEqual(result.results,[{valueRisk:.16,claimRisk:.07}]);
+ assert.equal(calls,1);
+});
+
 test('editorial workflow admits different substantive editions, not automatic retries or approval',async()=>{
  const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
  for(const guard of ['each completed revision once','genuinely improved new version','until the site or owner target is met','available free budget','Never resend an assessed excerpt','402/429','no substantive improvement','not approval','paid fallback'])assert.ok(description.includes(guard),guard);
