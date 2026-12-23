@@ -107,6 +107,16 @@ test('editorial sanitizer accepts checksum-valid, labeled public ISBNs but still
  assert.equal(calls,1);
 });
 
+test('editorial sanitizer accepts ISBN labels used in Traditional and Simplified Chinese',async()=>{
+ let captured='';const deps={configProvider,fetcher:async(url,opt)=>{
+  captured=JSON.parse(opt.body).state.page0;
+  return response(good(.84,.07));
+ }};
+ const result=await editorialRank({nonSensitive:true,excerpts:['ISBN為「9784065415238」']},deps);
+ assert.equal(result.check,'editorial_quality_check');
+ assert.equal(captured,'ISBN為「9784065415238」');
+});
+
 test('editorial workflow admits different substantive editions, not automatic retries or approval',async()=>{
  const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
  for(const guard of ['each completed revision once','genuinely improved new version','until the site or owner target is met','available free budget','Never resend an assessed excerpt','402/429','no substantive improvement','not approval','paid fallback'])assert.ok(description.includes(guard),guard);
