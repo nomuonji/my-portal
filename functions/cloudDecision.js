@@ -8,6 +8,12 @@ const fallback=reason=>({mode:'unavailable',reason,model:MODEL,advisoryOnly:true
 const textOk=(s,n)=>typeof s==='string'&&s.trim().length>0&&Array.from(s).length<=n;
 // This is a last-resort credential guard, NOT an anonymizer.
 const sensitive=s=>/(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~-]{12,}|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^\s]+[?&](?:token|key|secret|password)=)/i.test(s);
+const stripVerifiedPublicIsbns=s=>s.replace(/\bISBN(?:-13)?[\s:：#「『(（-]*([0-9][0-9 -]{11,23}[0-9])/gi,(whole,raw)=>{
+ const digits=raw.replace(/\D/g,'');
+ if(digits.length!==13||!/^97[89]/.test(digits))return whole;
+ let sum=0;for(let i=0;i<12;i++)sum+=Number(digits[i])*(i%2?3:1);
+ return (10-sum%10)%10===Number(digits[12])?whole.replace(raw,'PUBLIC_ISBN_IDENTIFIER'):whole;
+});
 const rankSchema={type:'object',additionalProperties:false,properties:{
  nonSensitive:{type:'boolean',enum:[true],description:'Explicitly attest that task, criterion and candidate descriptions contain only non-sensitive generic/public text. Never send private source records or credentials.'},
  task:{type:'string',minLength:1,maxLength:500},
@@ -90,7 +96,7 @@ async function rank(args,deps={}){
 // Restricted operation shared by the authenticated public workflow and owner MCP editorial check.
 // This is not a general prompt/model proxy and never reads Portal records.
 async function editorialRank(args,deps={}){
- if(!args||args.nonSensitive!==true||Object.keys(args).some(k=>!['nonSensitive','excerpts'].includes(k))||!Array.isArray(args.excerpts)||args.excerpts.length<1||args.excerpts.length>4||args.excerpts.some(t=>!textOk(t,1800)||sensitive(t)||/(?:api[_ -]?key|password|access[_ -]?token|マイナンバー|電話番号|生年月日|住所|本名|病歴|患者氏名)\s*[:：]|\b(?:\d[ -]?){13,19}\b/i.test(t)))return fallback('INVALID_OR_UNSANITIZED_INPUT');
+ if(!args||args.nonSensitive!==true||Object.keys(args).some(k=>!['nonSensitive','excerpts'].includes(k))||!Array.isArray(args.excerpts)||args.excerpts.length<1||args.excerpts.length>4||args.excerpts.some(t=>!textOk(t,1800)||sensitive(t)||/(?:api[_ -]?key|password|access[_ -]?token|マイナンバー|電話番号|生年月日|住所|本名|病歴|患者氏名)\s*[:：]/i.test(t)||/\b(?:\d[ -]?){13,19}\b/i.test(stripVerifiedPublicIsbns(t))))return fallback('INVALID_OR_UNSANITIZED_INPUT');
  const state={},questions={};
  args.excerpts.forEach((t,i)=>{
   state['page'+i]=t;
