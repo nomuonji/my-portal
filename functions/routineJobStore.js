@@ -177,7 +177,9 @@ async function due(input = {}) {
     console.error('[Routine Jobs] stale run reconciliation failed:', error);
   }
   const local = jst(now), state = await list();
-  const candidates = state.items.map(job=>({job,slot:candidate(job,local)})).filter(item=>item.slot);
+  // Tweets scheduled execution belongs to the dedicated GitHub Relay. Keep
+  // it out of ChatGPT's shared due list; explicit manual claims still work.
+  const candidates = state.items.filter(job=>job.id!=='tweets-draft-replenishment').map(job=>({job,slot:candidate(job,local)})).filter(item=>item.slot);
   // Fetch slot claims concurrently; ordering by priority avoids starving stock refills
   // or once-daily tasks when multiple jobs are eligible.
   const claims = await Promise.all(candidates.map(({slot})=>db().collection(RUNS).doc(slot.runId).get()));
@@ -213,6 +215,10 @@ async function claim(input = {}) {
     const job = snap.data();
     // Explicit, bounded owner-requested exception. Never impersonate a scheduled slot.
     const manual = manualWriterSlot(requestedKey, local, {...job,id}, agent, input.runnerId);
+    if (id==='tweets-draft-replenishment' && !manual &&
+        (agent!=='github-actions-writer' || input.runnerId!=='tweets-buzz-harness-relay')) {
+      throw new Error('Scheduled Tweets refill is owned by the GitHub Relay');
+    }
     const slot = manual || candidate(job, local);
     if (!slot || slot.slotKey !== requestedKey) throw new Error('Job not due in current schedule window');
     const runRef = database.collection(RUNS).doc(slot.runId);
