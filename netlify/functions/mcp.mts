@@ -1,4 +1,5 @@
-import * as tweetsWriterWorkflowAuth from "../../functions/tweetsWriterWorkflowAuth.js";
+import * as tweetsWriterWorkflowAuthImport from "../../functions/tweetsWriterWorkflowAuth.js";
+const tweetsWriterWorkflowAuth:any=(tweetsWriterWorkflowAuthImport as any).default??tweetsWriterWorkflowAuthImport;
 import * as executionScopesImport from "../../functions/executionScopes.js";
 const executionScopes:any=(executionScopesImport as any).default??executionScopesImport;
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -1606,6 +1607,7 @@ export const config = {
     "/mcp",
     "/internal/editorial-triage",
     "/internal/tweets-writer-claim",
+    "/internal/tweets-writer-run",
     "/mcp/health",
     "/health",
     "/oauth/register",
