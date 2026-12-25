@@ -177,8 +177,7 @@ async function due(input = {}) {
     console.error('[Routine Jobs] stale run reconciliation failed:', error);
   }
   const local = jst(now), state = await list();
-  // Tweets scheduled execution belongs to the dedicated GitHub Relay. Keep
-  // it out of ChatGPT's shared due list; explicit manual claims still work.
+  // Tweets has its own ChatGPT scheduled task; do not duplicate it in the shared wake-up.
   const candidates = state.items.filter(job=>job.id!=='tweets-draft-replenishment').map(job=>({job,slot:candidate(job,local)})).filter(item=>item.slot);
   // Fetch slot claims concurrently; ordering by priority avoids starving stock refills
   // or once-daily tasks when multiple jobs are eligible.
@@ -216,8 +215,8 @@ async function claim(input = {}) {
     // Explicit, bounded owner-requested exception. Never impersonate a scheduled slot.
     const manual = manualWriterSlot(requestedKey, local, {...job,id}, agent, input.runnerId);
     if (id==='tweets-draft-replenishment' && !manual &&
-        (agent!=='github-actions-writer' || input.runnerId!=='tweets-buzz-harness-relay')) {
-      throw new Error('Scheduled Tweets refill is owned by the GitHub Relay');
+        !isScheduledTweetsWriter(agent,input.runnerId)) {
+      throw new Error('Scheduled Tweets refill is owned by the ChatGPT task');
     }
     const slot = manual || candidate(job, local);
     if (!slot || slot.slotKey !== requestedKey) throw new Error('Job not due in current schedule window');
@@ -335,20 +334,21 @@ async function remove(input = {}) {
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
 
+function isScheduledTweetsWriter(agent, runnerId) {
+  return agent === 'chatgpt-routine-worker' && runnerId === 'chatgpt-scheduled-routine-jobs';
+}
 // Verify a real scheduled claim or an independent explicit manual request.
 function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
   if (!run || !job || run.jobId !== 'tweets-draft-replenishment') return false;
   const scheduled = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
-    run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs';
-  const workflow = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
-    run.agent === 'github-actions-writer' && run.runnerId === 'tweets-buzz-harness-relay';
+    isScheduledTweetsWriter(run.agent,run.runnerId);
   const manualTag = /^tweets-draft-replenishment--\d{8}--(manual(?:[a-z0-9]{6})?)$/.exec(run.id || '')?.[1];
   const manual = !!manualTag &&
     run.executionMode === 'manual-owner-request' && run.agent === 'chatgpt-manual-writer' &&
     run.runnerId === 'chatgpt-interactive' && Number.isFinite(Date.parse(run.startedAt)) &&
     run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--' + manualTag &&
     run.slotKey === jst(run.startedAt).day + '@' + manualTag;
-  return (scheduled || workflow || manual) &&
+  return (scheduled || manual) &&
     run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
     Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
     nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
@@ -360,4 +360,4 @@ async function verifyTweetsWriterClaim(runId) {
   return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
 }
 
-module.exports = { manualWriterSlot, isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+module.exports = { manualWriterSlot, isScheduledTweetsWriter, isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
