@@ -1,3 +1,4 @@
+import * as tweetsWriterWorkflowAuth from "../../functions/tweetsWriterWorkflowAuth.js";
 import * as executionScopesImport from "../../functions/executionScopes.js";
 const executionScopes:any=(executionScopesImport as any).default??executionScopesImport;
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -1451,6 +1452,32 @@ export default async (request: Request) => {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const base = origin(request);
 
+  if (path === "/internal/tweets-writer-run") {
+    if (request.method !== "POST") return json({error:"method_not_allowed"},405);
+    const bearer=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
+    if (!await tweetsWriterWorkflowAuth.authenticate(bearer)) return json({error:"unauthorized"},401);
+    let body:any;
+    try {
+      const raw=await request.text();
+      if (raw.length>32000) return json({error:"body_limit"},413);
+      body=JSON.parse(raw);
+    } catch { return json({error:"invalid_body"},400); }
+    try {
+      ensureFirebaseAdmin();
+      const agent="github-actions-writer";
+      if (body.action==="claim") {
+        const result=await routineStore.claim({id:"tweets-draft-replenishment",slotKey:body.slotKey,agent,runnerId:"tweets-buzz-harness-relay"});
+        if (!result.claimed) return json({claimed:false,runId:result.run.id});
+        if (!routineStore.isTweetsWriterClaim(result.run,result.job)) return json({error:"invalid_claim"},403);
+        return json({claimed:true,runId:result.run.id,writerGrant:sign("tweets-writer-grant",{runId:result.run.id,aud:"tweets-operator:lightweight-stage:v1"})});
+      }
+      if (body.action==="finish" && typeof body.runId==="string" &&
+          /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(body.runId)) {
+        return json(await routineStore.finish({runId:body.runId,agent,status:body.status,resultSummary:body.resultSummary,validation:body.validation,result:body.result}));
+      }
+      return json({error:"invalid_action"},400);
+    } catch { return json({error:"writer_run_unavailable"},503); }
+  }
   if (path === "/internal/tweets-writer-claim") {
     if (request.method !== "POST") return json({error:"method_not_allowed"},405);
     const token = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];

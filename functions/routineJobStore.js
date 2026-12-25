@@ -334,13 +334,15 @@ function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
   if (!run || !job || run.jobId !== 'tweets-draft-replenishment') return false;
   const scheduled = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
     run.agent === 'chatgpt-routine-worker' && run.runnerId === 'chatgpt-scheduled-routine-jobs';
+  const workflow = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
+    run.agent === 'github-actions-writer' && run.runnerId === 'tweets-buzz-harness-relay';
   const manualTag = /^tweets-draft-replenishment--\d{8}--(manual(?:[a-z0-9]{6})?)$/.exec(run.id || '')?.[1];
   const manual = !!manualTag &&
     run.executionMode === 'manual-owner-request' && run.agent === 'chatgpt-manual-writer' &&
     run.runnerId === 'chatgpt-interactive' && Number.isFinite(Date.parse(run.startedAt)) &&
     run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--' + manualTag &&
     run.slotKey === jst(run.startedAt).day + '@' + manualTag;
-  return (scheduled || manual) &&
+  return (scheduled || workflow || manual) &&
     run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
     Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
     nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
