@@ -179,3 +179,19 @@ test('Two owner-requested refills on the same date have independent idempotent c
   assert.equal(slot('2026-12-14@manualabc'),null);
   assert.equal(candidate({...job,slots:['04:30']},local),null);
 });
+
+test('scheduled Tweets generation belongs only to the ChatGPT task, not the GitHub Relay', () => {
+  const {isScheduledTweetsWriter,isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-25T05:31:00Z');
+  const job={id:'tweets-draft-replenishment',status:'active',revision:81};
+  const run={id:'tweets-draft-replenishment--20261225--1430',jobId:job.id,
+    agent:'chatgpt-routine-worker',runnerId:'chatgpt-scheduled-routine-jobs',
+    status:'running',jobRevision:81,startedAt:new Date(now-1000).toISOString()};
+  assert.equal(isScheduledTweetsWriter(run.agent,run.runnerId),true);
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  const relay={...run,agent:'github-actions-writer',runnerId:'tweets-buzz-harness-relay'};
+  assert.equal(isScheduledTweetsWriter(relay.agent,relay.runnerId),false);
+  assert.equal(isTweetsWriterClaim(relay,job,now),false);
+  assert.equal(isTweetsWriterClaim({...run,runnerId:relay.runnerId},job,now),false);
+  assert.equal(isTweetsWriterClaim({...run,startedAt:new Date(now-300000).toISOString()},job,now),false);
+});
