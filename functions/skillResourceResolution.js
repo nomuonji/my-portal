@@ -10,6 +10,11 @@ async function resolveSkillResources(input={}){
   const selectedId=String(input.consumerModelId||'').trim();
   const selectedVersion=String(input.consumerModelVersion||'').trim();
   if(selectedVersion&&!selectedId)throw Error('consumerModelId required when specifying a consumer model version');
+  const {validateHandoff,buildConsumerHandoff}=require('./consumerModelHandoff');
+  if(input.consumerModelHandoff!==undefined){
+    if(!selectedId)throw Error('consumerModelId required for handoff');
+    validateHandoff(input.consumerModelHandoff,selectedVersion);
+  }
   const resources=[];
   let activeConsumerModel=null;
   for(const [sourceSkillId,policy] of policies){
@@ -52,7 +57,11 @@ async function resolveSkillResources(input={}){
       resources.push(entry);
     }
   }
+  if(input.consumerModelHandoff!==undefined&&!activeConsumerModel)
+    throw Error('An active Skill consumer model resource is required for handoff');
   return {resources,selectedConsumerModel:activeConsumerModel?.model||null,
+    ...(input.consumerModelHandoff!==undefined?{consumerModelHandoff:
+      buildConsumerHandoff(activeConsumerModel.model,input.consumerModelHandoff,selectedVersion)}:{}),
     requiredMissing:resources.filter(r=>r.active&&r.requiredness==='required'
       &&!['resolved_in_my_portal','model_data_available_via_server_resolver'].includes(r.loadState))
       .map(r=>({sourceSkillId:r.sourceSkillId,kind:r.kind,id:r.id,

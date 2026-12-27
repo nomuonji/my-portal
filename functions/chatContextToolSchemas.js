@@ -1,4 +1,5 @@
 const { EDITS_SCHEMA } = require('./textEdits');
+const {DESTINATIONS}=require('./consumerModelHandoff');
 const string=(description,maxLength)=>({type:'string',description,maxLength});
 const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const skillFields={
@@ -22,6 +23,9 @@ const tools=[
   referencesOnly:{type:'boolean',description:'Return only Skill revision and its reference manifest; no Skill body or dependencies.'},
   referencePaths:{type:'array',maxItems:8,items:string('Exact references/name.ext path',180),description:'Explicitly fetch selected reference texts for the selected approved or draft Skill version; never auto-load all reference bodies.'},
   consumerModelId:string('Explicitly selected consumer model ID (no guessing from the Skill title).',64),
+  consumerModelHandoff:obj({destination:{type:'string',enum:DESTINATIONS},
+    caseIds:{type:'array',minItems:1,maxItems:5,items:string('Source-local case ID',80)}},
+    ['destination','caseIds']),
   topic:string('Current production task or material for relevance-ranked qualitative examples.',500),hypothesisIds:{type:'array',maxItems:8,items:{type:'string',maxLength:20}},
   consumerModelVersion:string('Optional frozen consumer model version for reproducible evaluation.',12)},['id']),annotations:{readOnlyHint:true}},
  {name:'chat_skill_upsert',description:'Create or update the canonical full ChatGPT Skill text in My Portal DB; revision-checked, keeps immutable version snapshots. Does not install it in ChatGPT. If an improvement research record (exploration base) owns the approval gate for this skill, execution keeps using the approved version: the result carries dojoNotice, and the new version must be released there (exploration_method_version_set) with its evidence before jobs use it. New skills need id, title and body. For a small change to an existing skill pass bodyEdits instead of the whole body.',

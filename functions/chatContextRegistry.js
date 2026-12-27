@@ -133,6 +133,7 @@ async function readCurrentSkill(input) {
  return skillData(snap);
 }
 async function getSkill(input) {
+ if(input.consumerModelHandoff!==undefined)throw new Error('Consumer model handoff is available in execution mode only');
  const skill=await readCurrentSkill(input);
  const id=skill.id;
  const dojos=await dojosFor(id);
@@ -155,6 +156,8 @@ async function skillVersionGet(input={}) {
 // Public execution view always contains the newest approved body.
 // Editing must opt into getSkill, which retains the Registry draft and revision.
 async function getExecutableSkill(input={}) {
+ if(input.consumerModelHandoff!==undefined&&(input.referencesOnly===true||input.includeRelations===false))
+   throw new Error('Consumer model handoff requires execution with relations enabled');
  const current=await readCurrentSkill(input);
  // Execution always checks the authoritative release, and does not swallow errors.
  const dojos=await require('./explorationBaseStore').trainersOf({kind:'chat_skill',id:current.id});
@@ -201,6 +204,7 @@ async function resolveExecutableSkillRelations(executable,input={},loaded=new Ma
  const resources=await require('./skillResourceResolution').resolveSkillResources({
    policies:resolved.policyById,rootSkillId:executable.id,intent:input.intent,
    consumerModelId:input.consumerModelId,consumerModelVersion:input.consumerModelVersion,
+   consumerModelHandoff:input.consumerModelHandoff,
  });
  if(!resolved.skillRelations.length&&!resources.resources.length) return executable;
  return {...executable,
@@ -213,6 +217,7 @@ async function resolveExecutableSkillRelations(executable,input={},loaded=new Ma
    ...(resources.resources.length?{
      resourceDependencies:resources.resources,
      selectedConsumerModel:resources.selectedConsumerModel,
+     ...(resources.consumerModelHandoff?{consumerModelHandoff:resources.consumerModelHandoff}:{}),
      requiredResourcesNotYetUsed:resources.requiredMissing,
      resourcePolicyNote:resources.note,
    }:{}),
