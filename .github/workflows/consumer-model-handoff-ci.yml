@@ -1,0 +1,34 @@
+name: Consumer model handoff checks
+on:
+  pull_request:
+    paths:
+      - 'functions/consumerModelHandoff.js'
+      - 'functions/consumerModelStore.js'
+      - 'functions/consumerModelToolSchemas.js'
+      - 'functions/chatContextRegistry.js'
+      - 'functions/chatContextToolSchemas.js'
+      - 'functions/skillResourceResolution.js'
+      - 'scripts/consumer-model-handoff-smoke.js'
+      - '.github/workflows/consumer-model-handoff-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'functions/consumerModelHandoff.js'
+      - 'functions/consumerModelStore.js'
+      - 'functions/consumerModelToolSchemas.js'
+      - 'functions/chatContextRegistry.js'
+      - 'functions/chatContextToolSchemas.js'
+      - 'functions/skillResourceResolution.js'
+      - 'scripts/consumer-model-handoff-smoke.js'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/consumer-model-handoff-smoke.js
