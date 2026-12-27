@@ -1,7 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {rank,rankMcp,validate,requestBody,parse,TOOLS,editorialRank}=require('../functions/cloudDecision');
+const {createHash}=require('node:crypto');
+const {rank,rankMcp,validate,requestBody,parse,TOOLS,editorialPayload,editorialRank}=require('../functions/cloudDecision');
+const editorialPayloadContract=require('../docs/clef-editorial-payload-contract-v1.json');
 const configProvider=()=>({account:'a'.repeat(32),token:'fixture-token'});
 const input=(suffix='')=>({nonSensitive:true,task:'Resolve concurrent duplicate database records '+suffix,criterion:'Directly fixes the root cause',candidates:[{id:'internal-id-a',description:'Unique constraint plus atomic transaction'},{id:'internal-id-b',description:'Rephrase a headline'}]});
 const good=(a=.91,b=.08)=>({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:a},c1:{type:'noul',noul:b}},usage:{input_tokens:350,output_tokens:0}}});
@@ -173,4 +175,75 @@ test('legacy compatibility refuses partial markers, missing attestation, out of 
  ])assert.equal((await rankMcp(x,deps)).reason,'INVALID_OR_UNSANITIZED_INPUT');
  assert.equal((await rankMcp(a,{...deps,configProvider:()=>null})).reason,'FREE_CONFIGURATION_REQUIRED');
  assert.equal(calls,0);
+});
+
+const contractHash=s=>createHash('sha256').update(s,'utf8').digest('hex');
+const escapedTextBytes=excerpts=>excerpts.reduce((n,t)=>n+Buffer.byteLength(JSON.stringify(t),'utf8')-2,0);
+const contractGood=count=>({success:true,result:{model:'clef-flash',answers:Object.fromEntries(Array.from({length:count*2},(_,i)=>['c'+i,{type:'noul',noul:.5}])),usage:{input_tokens:100,output_tokens:0}}});
+test('current Clef native editorial JSON contract matches the pre-extraction fingerprints and actual transport',async()=>{
+ const c=editorialPayloadContract;
+ assert.equal(c.contractVersion,'clef-reader-value-v3-json-v1');
+ assert.equal(c.rubricVersion,'reader-value-v3');
+ assert.equal(c.providerModel,'clef-flash');
+ assert.equal(c.maxExpandedProviderJsonBytes,16000);
+ assert.equal(c.maxWorkflowJsonBytes,16000);
+ const tool=TOOLS.find(t=>t.name==='editorial_quality_check');
+ assert.equal(tool.inputSchema.properties.excerpts.items.maxLength,c.maxExcerptCodePoints);
+ assert.equal(tool.inputSchema.properties.excerpts.maxItems,c.maxExcerpts);
+ assert.equal(TOOLS.some(t=>t.name==='editorialPayload'),false);
+ let calls=0;
+ for(const fixture of c.canonicalPrefixFixtures){
+  const excerpts=c.canonicalExcerpts.slice(0,fixture.cardinality),args={nonSensitive:true,excerpts};
+  const workflow=JSON.stringify(args),provider=JSON.stringify(editorialPayload(excerpts));
+  assert.equal(contractHash(provider),fixture.providerSha256);
+  assert.equal(Buffer.byteLength(provider),fixture.expandedBytes);
+  assert.equal(Buffer.byteLength(provider)-escapedTextBytes(excerpts),c.expandedOverheadByCardinality[fixture.cardinality-1]);
+  assert.equal(contractHash(workflow),fixture.workflowBodySha256);
+  assert.equal(Buffer.byteLength(workflow),fixture.workflowBytes);
+  assert.equal(Buffer.byteLength(workflow)-escapedTextBytes(excerpts),c.workflowOverheadByCardinality[fixture.cardinality-1]);
+  const out=await editorialRank(args,{configProvider:()=>({account:'fixture-editorial-contract',token:'fixture-token'}),fetcher:async(_url,opt)=>{
+   calls++;assert.equal(opt.body,provider);assert.deepEqual(Object.values(JSON.parse(opt.body).state),excerpts);
+   return response(contractGood(excerpts.length));
+  }});
+  assert.equal(out.rubricVersion,c.rubricVersion);assert.equal(out.cached,false);
+  assert.equal(out.results.length,fixture.cardinality);
+ }
+ assert.equal(calls,c.maxExcerpts);
+});
+test('expanded editorial envelope counts Unicode JSON bytes and does not exceed its existing provider gate',async()=>{
+ const c=editorialPayloadContract;
+ const cases=['日'.repeat(1800),'😀'.repeat(1800),('"\\').repeat(900),'U\u2028line\u2029paragraph'];
+ for(const t of cases){
+  assert.equal(Array.from(t).length<=c.maxExcerptCodePoints,true);
+  const body=JSON.stringify(editorialPayload([t]));
+  assert.equal(Buffer.byteLength(body),escapedTextBytes([t])+c.expandedOverheadByCardinality[0]);
+  assert.deepEqual(Object.values(JSON.parse(body).state),[t]);
+ }
+ let calls=0;
+ for(const extra of [253,254,255]){
+  const excerpts=['x'.repeat(1800),'日'.repeat(1800),'a'.repeat(1800),'b'.repeat(1800-extra)+'é'.repeat(extra)];
+  const provider=JSON.stringify(editorialPayload(excerpts));
+  assert.equal(Buffer.byteLength(provider),15746+extra);
+  assert.ok(Buffer.byteLength(JSON.stringify({nonSensitive:true,excerpts}))<c.maxWorkflowJsonBytes);
+  const result=await editorialRank({nonSensitive:true,excerpts},{configProvider:()=>({account:'fixture-editorial-edge',token:'fixture-token'}),fetcher:async(_url,opt)=>{
+   calls++;assert.equal(opt.body,provider);return response(contractGood(excerpts.length));
+  }});
+  if(extra<255){assert.equal(result.mode,'advisory');assert.equal(result.cached,false);}
+  else {assert.equal(result.reason,'INPUT_LIMIT');assert.deepEqual(result.results,[]);}
+ }
+ assert.equal(calls,2);
+});
+test('identical editorial request bytes still use existing cache; no new sample policy field is accepted',async()=>{
+ let calls=0;
+ const args={nonSensitive:true,excerpts:['Unique contract cache fixture — text with exact identity.']};
+ const deps={configProvider:()=>({account:'fixture-editorial-cache-contract',token:'fixture-token'}),fetcher:async(_url,opt)=>{
+  calls++;assert.equal(opt.body,JSON.stringify(editorialPayload(args.excerpts)));return response(contractGood(1));
+ }};
+ const first=await editorialRank(args,deps),second=await editorialRank(args,deps);
+ assert.equal(first.cached,false);assert.equal(first.inputTokens,100);
+ assert.equal(second.cached,true);assert.equal(second.inputTokens,0);assert.equal(second.estimatedNeurons,0);
+ assert.deepEqual(second.results,first.results);
+ const unknown=await editorialRank({...args,samplePolicyVersion:'full-if-fits-balanced-v2'},deps);
+ assert.equal(unknown.reason,'INVALID_OR_UNSANITIZED_INPUT');
+ assert.equal(calls,1);
 });
