@@ -28,3 +28,38 @@ test('fixed two-risk editorial transport shares free guard and rejects arbitrary
  for(const p of [{nonSensitive:false,excerpts:['public']},{nonSensitive:true,excerpts:['email x@example.com']},{nonSensitive:true,excerpts:['public'],model:'other'},{nonSensitive:true,excerpts:['x'.repeat(1801)]}])assert.equal((await editorialRank(p,deps)).mode,'unavailable');
  assert.equal(calls,0);const r=await editorialRank({nonSensitive:true,excerpts:['Public article excerpt']},deps);assert.deepEqual(r.results,[{valueRisk:.2,claimRisk:.2}]);assert.equal(r.rubricVersion,'reader-value-v3');assert.equal(calls,1);assert.equal(r.estimatedNeurons,.691);
 });
+
+test('authenticated full policy uses unchanged provider and wire caps; old requests are not silently expanded',async()=>{
+ let calls=0;
+ const body='A complete normalized public body with a concrete example. '.repeat(100).trim();
+ const rank=async args=>editorialRank(args,{configProvider:()=>({account:'fixture-workflow-v3',token:'fixture'}),fetcher:async(_url,opt)=>{
+  calls++;assert.deepEqual(JSON.parse(opt.body).state,{page0:body});return Response.json({success:true,result:{model:'clef-flash',answers:{c0:{type:'noul',noul:.8},c1:{type:'noul',noul:.2}},usage:{input_tokens:200,output_tokens:0}}});
+ }});
+ const req=args=>new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer '+token(),'content-type':'application/json'},body:JSON.stringify(args)});
+ const args={nonSensitive:true,excerpts:[body],samplePolicyVersion:'full-article-if-fits-v3'};
+ const opts={auth:async()=>({...claims,run_id:'124'}),rank};
+ const blocked=await handle(req({...args,excerpts:['日'.repeat(6000)]}),opts);assert.equal(blocked.status,400);
+ const legacy=await handle(req({nonSensitive:true,excerpts:[body]}),opts);assert.equal(legacy.status,400);
+ const unknown=await handle(req({...args,samplePolicyVersion:'unknown'}),opts);assert.equal(unknown.status,400);
+ const boundary=await handle(req({...args,excerpts:['日'.repeat(4910)]}),opts);assert.equal(boundary.status,400);
+ const unauthorized=await handle(req(args),{...opts,auth:async()=>null});assert.equal(unauthorized.status,401);
+ assert.equal(calls,0);
+ const response=await handle(req(args),opts);assert.equal(response.status,200);const result=await response.json();
+ assert.equal(result.samplePolicyVersion,args.samplePolicyVersion);assert.equal(result.inputTokens,200);assert.equal(calls,1);
+});
+
+test('full marker counts in original per-run 64 request / 500000 byte guards, before scoring',async()=>{
+ const req=args=>new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer '+token(),'content-type':'application/json'},body:JSON.stringify(args)});
+ let calls=0;const rank=async()=>{calls++;return {mode:'advisory',results:[{valueRisk:.2,claimRisk:.2}],samplePolicyVersion:'full-article-if-fits-v3'};};
+ const args=text=>({nonSensitive:true,excerpts:[text],samplePolicyVersion:'full-article-if-fits-v3'});
+ const large=args('x'.repeat(10000)),size=Buffer.byteLength(JSON.stringify(large));
+ assert.equal(size,10085);
+ const bytesOpts={auth:async()=>({...claims,run_id:'125'}),rank};
+ const n=Math.floor(500000/size);
+ for(let i=0;i<n;i++)assert.equal((await handle(req(large),bytesOpts)).status,200);
+ assert.equal((await handle(req(large),bytesOpts)).status,429);assert.equal(calls,n);
+ const countOpts={auth:async()=>({...claims,run_id:'126'}),rank};
+ const small=args('Short complete body.');
+ for(let i=0;i<64;i++)assert.equal((await handle(req(small),countOpts)).status,200);
+ assert.equal((await handle(req(small),countOpts)).status,429);assert.equal(calls,n+64);
+});
