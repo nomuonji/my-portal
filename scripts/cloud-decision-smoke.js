@@ -188,7 +188,11 @@ test('current Clef native editorial JSON contract matches the pre-extraction fin
  assert.equal(c.maxExpandedProviderJsonBytes,16000);
  assert.equal(c.maxWorkflowJsonBytes,16000);
  const tool=TOOLS.find(t=>t.name==='editorial_quality_check');
- assert.equal(tool.inputSchema.properties.excerpts.items.maxLength,c.maxExcerptCodePoints);
+ assert.equal(tool.inputSchema.else.properties.excerpts.items.maxLength,c.maxExcerptCodePoints);
+ assert.equal(tool.inputSchema.properties.excerpts.items.maxLength,14729);
+ assert.deepEqual(tool.inputSchema.if.required,['samplePolicyVersion']);
+ assert.equal(tool.inputSchema.then.properties.excerpts.maxItems,1);
+ assert.deepEqual(tool.inputSchema.properties.samplePolicyVersion.enum,['full-article-if-fits-v3']);
  assert.equal(tool.inputSchema.properties.excerpts.maxItems,c.maxExcerpts);
  assert.equal(TOOLS.some(t=>t.name==='editorialPayload'),false);
  let calls=0;
@@ -233,7 +237,7 @@ test('expanded editorial envelope counts Unicode JSON bytes and does not exceed 
  }
  assert.equal(calls,2);
 });
-test('identical editorial request bytes still use existing cache; no new sample policy field is accepted',async()=>{
+test('identical editorial request bytes still use existing cache; unknown sample policy fields are rejected',async()=>{
  let calls=0;
  const args={nonSensitive:true,excerpts:['Unique contract cache fixture — text with exact identity.']};
  const deps={configProvider:()=>({account:'fixture-editorial-cache-contract',token:'fixture-token'}),fetcher:async(_url,opt)=>{
@@ -246,4 +250,66 @@ test('identical editorial request bytes still use existing cache; no new sample 
  const unknown=await editorialRank({...args,samplePolicyVersion:'full-if-fits-balanced-v2'},deps);
  assert.equal(unknown.reason,'INVALID_OR_UNSANITIZED_INPUT');
  assert.equal(calls,1);
+});
+
+const fullPolicy='full-article-if-fits-v3';
+const fullArgs=text=>({nonSensitive:true,excerpts:[text],samplePolicyVersion:fullPolicy});
+test('explicit full body preserves complete content, provider prompt and exact result/meter; no marker in old schema results',async()=>{
+ const text=Array.from({length:55},(_,i)=>'Section '+(i+1)+': an example with a concrete constraint and comparison.').join(' ');
+ assert.ok(Array.from(text).length>1800);
+ let calls=0;const deps={configProvider:()=>({account:'fixture-editorial-v3-full',token:'fixture-token'}),fetcher:async(_url,opt)=>{
+  calls++;assert.equal(opt.body,JSON.stringify(editorialPayload([text])));assert.deepEqual(JSON.parse(opt.body).state,{page0:text});assert.equal(JSON.parse(opt.body).samplePolicyVersion,undefined);
+  return response(contractGood(1));
+ }};
+ const old=await editorialRank({nonSensitive:true,excerpts:[text]},deps);assert.equal(old.reason,'INVALID_OR_UNSANITIZED_INPUT');assert.equal(calls,0);
+ const result=await editorialRank(fullArgs(text),deps);
+ assert.deepEqual(result,{mode:'advisory',model:'@cf/cloudflare/clef-flash',advisoryOnly:true,cached:false,inputTokens:100,estimatedNeurons:.3455,check:'editorial_quality_check',rubricVersion:'reader-value-v3',primaryRisk:'valueRisk',samplePolicyVersion:fullPolicy,results:[{valueRisk:.5,claimRisk:.5}]});
+ assert.equal(calls,1);
+});
+test('full marker is exact, singleton, normalized and whole-body privacy guarded before inference',async()=>{
+ let calls=0;const deps={configProvider:()=>({account:'fixture-v3-negative',token:'fixture-token'}),fetcher:async()=>{calls++;return response(contractGood(1));}};
+ const text='A public article with its complete body.';
+ const bad=[
+  {...fullArgs(text),samplePolicyVersion:undefined},{...fullArgs(text),samplePolicyVersion:null},
+  {...fullArgs(text),samplePolicyVersion:'bounded-excerpt-v1'},{...fullArgs(text),samplePolicyVersion:'full-if-fits-balanced-v2'},
+  {...fullArgs(text),samplePolicyVersion:'FULL-ARTICLE-IF-FITS-V3'}, {...fullArgs(text),excerpts:[text,text]},
+  {...fullArgs(text),excerpts:[]},{...fullArgs(text),excerpts:new Array(1)},{...fullArgs(text),excerpts:[null]},
+  {...fullArgs(text),nonSensitive:false},{...fullArgs(text),model:'other'},{...fullArgs(text),chunks:[text]},
+  fullArgs(' '+text),fullArgs(text+' '),fullArgs(text+'\n'+text),fullArgs(text+'  '+text),
+  fullArgs('bad unicode \uD800'),fullArgs('bad unicode \uDC00'),
+  fullArgs('ordinary public text '.repeat(101)+'email: somebody@example.com'),
+  fullArgs('ordinary public text '.repeat(101)+'電話番号：01234567890'),
+  fullArgs('ordinary public text '.repeat(101)+'number 1234567890123456'),
+  fullArgs('ordinary public text '.repeat(101)+'Bearer abcdefghijklmnopqrst'),
+ ];
+ for(const args of bad){const result=await editorialRank(args,deps);assert.equal(result.reason,'INVALID_OR_UNSANITIZED_INPUT');assert.equal(result.samplePolicyVersion,undefined);}
+ assert.equal(calls,0);
+});
+test('full expanded UTF8 JSON boundary is exact; excessive text never calls provider or silently falls back',async()=>{
+ let calls=0;const deps={configProvider:()=>({account:'fixture-v3-boundary',token:'fixture-token'}),fetcher:async(_url,opt)=>{
+  calls++;assert.ok(Buffer.byteLength(opt.body)<=16000);return response(contractGood(1));
+ }};
+ const accepted=['x'.repeat(14729),'日'.repeat(4909)+'ab','😀'.repeat(3682)+'a',('"\\').repeat(3682)+'a'];
+ for(const text of accepted){assert.equal(Buffer.byteLength(JSON.stringify(editorialPayload([text]))),16000);const r=await editorialRank(fullArgs(text),deps);assert.equal(r.mode,'advisory');assert.equal(r.samplePolicyVersion,fullPolicy);}
+ for(const text of [accepted[0]+'x',accepted[1]+'x',accepted[2]+'x',accepted[3]+'x']){
+  assert.equal(Buffer.byteLength(JSON.stringify(editorialPayload([text]))),16001);
+  const r=await editorialRank(fullArgs(text),deps);assert.equal(r.mode,'unavailable');assert.ok(['INPUT_LIMIT','INVALID_OR_UNSANITIZED_INPUT'].includes(r.reason));assert.deepEqual(r.results,[]);assert.equal(r.samplePolicyVersion,undefined);
+ }
+ assert.equal(calls,4);
+});
+test('identical provider bytes share historical cache in both directions; new marker does not bypass free/rate limits',async()=>{
+ let calls=0;const deps={configProvider:()=>({account:'fixture-v3-cache',token:'fixture-token'}),fetcher:async()=>{calls++;return response(contractGood(1));}};
+ const a='An unchanged complete short public text with a specific purpose.';
+ const b='Another unchanged complete short public text with a specific purpose.';
+ const old1=await editorialRank({nonSensitive:true,excerpts:[a]},deps),new1=await editorialRank(fullArgs(a),deps);
+ const new2=await editorialRank(fullArgs(b),deps),old2=await editorialRank({nonSensitive:true,excerpts:[b]},deps);
+ assert.equal(calls,2);assert.equal(old1.cached,false);assert.equal(new1.cached,true);assert.equal(new2.cached,false);assert.equal(old2.cached,true);
+ assert.equal(new1.samplePolicyVersion,fullPolicy);assert.equal(old1.samplePolicyVersion,undefined);assert.equal(old2.samplePolicyVersion,undefined);
+ for(const cached of [new1,old2]){assert.equal(cached.inputTokens,0);assert.equal(cached.estimatedNeurons,0);}
+ const unavailable=await editorialRank(fullArgs('Different complete body'),{...deps,configProvider:()=>null});assert.equal(unavailable.reason,'FREE_CONFIGURATION_REQUIRED');
+ for(const status of [402,429]){
+  const r=await editorialRank(fullArgs('Different complete body'),{...deps,fetcher:async()=>{calls++;return {ok:false,status};}});
+  assert.equal(r.reason,'FREE_LIMIT_OR_RATE_LIMIT');assert.equal(r.samplePolicyVersion,undefined);assert.deepEqual(r.results,[]);
+ }
+ assert.equal(calls,4);
 });

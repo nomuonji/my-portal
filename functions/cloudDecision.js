@@ -20,14 +20,22 @@ const rankSchema={type:'object',additionalProperties:false,properties:{
  criterion:{type:'string',minLength:1,maxLength:300},
  candidates:{type:'array',minItems:1,maxItems:8,items:{type:'object',additionalProperties:false,properties:{id:{type:'string',minLength:1,maxLength:100},description:{type:'string',minLength:1,maxLength:350}},required:['id','description']}}
 },required:['nonSensitive','task','criterion','candidates']};
+// Full-body mode is explicit and singleton-only; the ordinary excerpt schema remains bounded.
+const EDITORIAL_FULL_POLICY='full-article-if-fits-v3';
+const EDITORIAL_FULL_MAX_CODEPOINTS=14729; // 16000 provider bytes - 1271 exact singleton overhead.
 const editorialSchema={type:'object',additionalProperties:false,properties:{
  nonSensitive:{type:'boolean',enum:[true],description:'Attest excerpts are non-sensitive material intended for public publication; never send private source records, personal data, credentials, confidential drafts or internal notes.'},
- excerpts:{type:'array',minItems:1,maxItems:4,items:{type:'string',minLength:1,maxLength:1800}}
-},required:['nonSensitive','excerpts']};
+ excerpts:{type:'array',minItems:1,maxItems:4,items:{type:'string',minLength:1,maxLength:EDITORIAL_FULL_MAX_CODEPOINTS}},
+ samplePolicyVersion:{type:'string',enum:[EDITORIAL_FULL_POLICY],description:'Optional exact marker for one complete normalized public article body, only if the unchanged expanded provider JSON fits 16000 UTF-8 bytes. No automatic fallback or regrading.'}
+},required:['nonSensitive','excerpts'],
+ if:{required:['samplePolicyVersion']},
+ then:{properties:{excerpts:{maxItems:1}}},
+ else:{properties:{excerpts:{items:{maxLength:1800}}}}
+};
 const EDITORIAL_COMPAT_TASK='editorial_quality_check';
 const EDITORIAL_COMPAT_CRITERION='public-excerpt-v1';
 const EDITORIAL_RUBRIC='reader-value-v3';
-const TOOLS=[{name:'decision_rank',description:'Optional Workers AI advisory scoring of up to eight generic/public candidate descriptions against a task and criterion. Use after ordinary knowledge discovery, not as authority, final approval, or a substitute for canonical reads. Existing free-only configuration is required. Never send private source text or personal facts; supply sanitized abstractions explicitly. Scores are uncalibrated model outputs. For stale MCP catalogs only, task=editorial_quality_check, criterion=public-excerpt-v1 and candidates with ordered IDs p0.0, p0.1, p1.0 etc carry explicitly non-sensitive publication excerpts (350 characters per chunk, 8 chunks total). This calls the same editorial checker, not generic ranking.',inputSchema:rankSchema,annotations:{readOnlyHint:true}},{name:'editorial_quality_check',description:'Immediate Clef advisory check during article editing, prioritizing Slop/reader-value risk (valueRisk); claimRisk is only a source-check hint, not factual verification or a Google classification. Send only explicitly non-sensitive, publication-intended excerpts (up to four, each at most 1800 characters); never send private source records, personal data, confidential drafts or credentials. Results retain input order: valueRisk and claimRisk. Check each completed revision once. After a miss, read the full article and sources; only check a genuinely improved new version with a different standard excerpt. Within the available free budget, repeat until the site or owner target is met or a stop condition applies. Never resend an assessed excerpt or rephrase to chase a score. Stop on 402/429, unavailable, exhausted free budget, or no substantive improvement. Scores are not approval. No automatic retries, publication, or paid fallback.',inputSchema:editorialSchema,annotations:{readOnlyHint:true}}];
+const TOOLS=[{name:'decision_rank',description:'Optional Workers AI advisory scoring of up to eight generic/public candidate descriptions against a task and criterion. Use after ordinary knowledge discovery, not as authority, final approval, or a substitute for canonical reads. Existing free-only configuration is required. Never send private source text or personal facts; supply sanitized abstractions explicitly. Scores are uncalibrated model outputs. For stale MCP catalogs only, task=editorial_quality_check, criterion=public-excerpt-v1 and candidates with ordered IDs p0.0, p0.1, p1.0 etc carry explicitly non-sensitive publication excerpts (350 characters per chunk, 8 chunks total). This calls the same editorial checker, not generic ranking.',inputSchema:rankSchema,annotations:{readOnlyHint:true}},{name:'editorial_quality_check',description:'Immediate Clef advisory check during article editing, prioritizing Slop/reader-value risk (valueRisk); claimRisk is only a source-check hint, not factual verification or a Google classification. Send only explicitly non-sensitive, publication-intended excerpts (up to four, each at most 1800 characters), or one complete normalized public article body with samplePolicyVersion=full-article-if-fits-v3 if the expanded provider JSON fits 16000 UTF-8 bytes; never send private source records, personal data, confidential drafts or credentials. Results retain input order: valueRisk and claimRisk. Check each completed revision once. After a miss, read the full article and sources; only check a genuinely improved new version with a different standard sample (excerpt or complete body). Within the available free budget, repeat until the site or owner target is met or a stop condition applies. Never resend an assessed excerpt or body or rephrase to chase a score. Stop on 402/429, unavailable, exhausted free budget, or no substantive improvement. Scores are not approval. No automatic retries, publication, or paid fallback.',inputSchema:editorialSchema,annotations:{readOnlyHint:true}}];
 function validate(args){
  if(!args||args.nonSensitive!==true||!textOk(args.task,500)||!textOk(args.criterion,300)||!Array.isArray(args.candidates)||!args.candidates.length||args.candidates.length>8) return false;
  if(Object.keys(args).some(k=>!['nonSensitive','task','criterion','candidates'].includes(k)))return false;
@@ -107,11 +115,21 @@ function editorialPayload(excerpts){
 // Restricted operation shared by the authenticated public workflow and owner MCP editorial check.
 // This is not a general prompt/model proxy and never reads Portal records.
 async function editorialRank(args,deps={}){
- if(!args||args.nonSensitive!==true||Object.keys(args).some(k=>!['nonSensitive','excerpts'].includes(k))||!Array.isArray(args.excerpts)||args.excerpts.length<1||args.excerpts.length>4||args.excerpts.some(t=>!textOk(t,1800)||sensitive(t)||/(?:api[_ -]?key|password|access[_ -]?token|マイナンバー|電話番号|生年月日|住所|本名|病歴|患者氏名)\s*[:：]/i.test(t)||/\b(?:\d[ -]?){13,19}\b/i.test(stripVerifiedPublicIsbns(t))))return fallback('INVALID_OR_UNSANITIZED_INPUT');
- const r=await scorePayload(editorialPayload(args.excerpts),args.excerpts.length*2,deps);
+ if(!args||args.nonSensitive!==true||Object.keys(args).some(k=>!['nonSensitive','excerpts','samplePolicyVersion'].includes(k)))return fallback('INVALID_OR_UNSANITIZED_INPUT');
+ const hasPolicy=Object.prototype.hasOwnProperty.call(args,'samplePolicyVersion');
+ const full=hasPolicy&&args.samplePolicyVersion===EDITORIAL_FULL_POLICY;
+ if((hasPolicy&&!full)||!Array.isArray(args.excerpts)||args.excerpts.length<1||args.excerpts.length>(full?1:4))return fallback('INVALID_OR_UNSANITIZED_INPUT');
+ // A full body must already be normalized by the caller. Do not silently repair or trim it.
+ if(full&&(!textOk(args.excerpts[0],EDITORIAL_FULL_MAX_CODEPOINTS)||args.excerpts[0].replace(/\s+/g,' ').trim()!==args.excerpts[0]||/[\uD800-\uDFFF]/u.test(args.excerpts[0])))return fallback('INVALID_OR_UNSANITIZED_INPUT');
+ if(args.excerpts.some(t=>!textOk(t,full?EDITORIAL_FULL_MAX_CODEPOINTS:1800)||sensitive(t)||/(?:api[_ -]?key|password|access[_ -]?token|マイナンバー|電話番号|生年月日|住所|本名|病歴|患者氏名)\s*[:：]/i.test(t)||/\b(?:\d[ -]?){13,19}\b/i.test(stripVerifiedPublicIsbns(t))))return fallback('INVALID_OR_UNSANITIZED_INPUT');
+ const body=editorialPayload(args.excerpts);
+ // The full policy cannot exceed either existing transport cap. Keep the provider payload and
+ // cache identity unmodified, including cache hits from the identical historical payload.
+ if(full&&(Buffer.byteLength(JSON.stringify(body),'utf8')>16000||Buffer.byteLength(JSON.stringify(args),'utf8')>16000))return fallback('INPUT_LIMIT');
+ const r=await scorePayload(body,args.excerpts.length*2,deps);
  if(r.mode!=='advisory')return r;
  const {scores,...meta}=r;
- return {...meta,check:'editorial_quality_check',rubricVersion:EDITORIAL_RUBRIC,primaryRisk:'valueRisk',results:args.excerpts.map((_,i)=>({valueRisk:Math.round((1-scores[2*i])*10000)/10000,claimRisk:scores[2*i+1]}))};
+ return {...meta,check:'editorial_quality_check',rubricVersion:EDITORIAL_RUBRIC,primaryRisk:'valueRisk',...(full?{samplePolicyVersion:EDITORIAL_FULL_POLICY}:{}),results:args.excerpts.map((_,i)=>({valueRisk:Math.round((1-scores[2*i])*10000)/10000,claimRisk:scores[2*i+1]}))};
 }
 // Compatibility for an already-authorized MCP client with an old tool catalog.
 // Accept exactly the legacy rank schema, no extra permissions or general model proxy.
