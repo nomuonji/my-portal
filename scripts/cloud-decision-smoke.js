@@ -313,3 +313,10 @@ test('identical provider bytes share historical cache in both directions; new ma
  }
  assert.equal(calls,4);
 });
+
+test('owner-approved published V1 failure migration is a narrow exception to ordinary no-retry guidance',()=>{
+ const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
+ const doc=fs.readFileSync(require.resolve('../docs/clef-editorial-full-article-contract-v3.md'),'utf8');
+ for(const phrase of ['One owner-approved migration exception','currently published article','exact current bounded-excerpt-v1 failure','one full-article-if-fits-v3 assessment','distinct, previously unassessed sample','existing holds, refusals, ownership','a prior pass, a private draft, an already assessed V3 version, or an identical provider payload','Never resend an assessed excerpt or body','No automatic retries, publication, or paid fallback'])assert.ok(description.includes(phrase),phrase);
+ for(const phrase of ['single owner-approved migration exception','exact current bounded-excerpt-v1 failure','prior V1 result is retained as history','no previous V3 assessment or identical assessed provider payload','Prior passes, unpublishable or private drafts','existing normal budget and formal record'])assert.ok(doc.includes(phrase),phrase);
+});
