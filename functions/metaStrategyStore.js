@@ -31,7 +31,7 @@ function sources(value) {
 }
 function serialize(doc) {
   const data = typeof doc.data === 'function' ? doc.data() : doc;
-  return { ...data, id: doc.id, lens: normalizeLens(data.lens), createdAt: timestamp(data.createdAt),
+  return { ...data, isTodo: isTodo(data), phase: phase(data), id: doc.id, lens: normalizeLens(data.lens), createdAt: timestamp(data.createdAt),
     updatedAt: timestamp(data.updatedAt), lastSeenAt: timestamp(data.lastSeenAt) };
 }
 async function list(args = {}) {
@@ -39,8 +39,10 @@ async function list(args = {}) {
   const status = clean(args.status, 30);
   if (status && !STATES.has(status)) throw new Error('Unknown proposal status');
   // Sorted on the server; no full-history read on every scheduled run.
-  const snapshot = await db().collection(COLLECTION).orderBy('updatedAt', 'desc').limit(limit).get();
-  const items = snapshot.docs.map(serialize).filter(p => !status || p.status === status);
+  const ref = db().collection(COLLECTION);
+  const snapshot = await (status ? ref.where('status','==',status) : ref.orderBy('updatedAt','desc').limit(limit)).get();
+  const items = snapshot.docs.map(serialize).filter(p => !status || p.status === status)
+    .sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,limit);
   return { items, count: items.length, sourceOfTruth: COLLECTION,
     limitations: 'Recent window only; unavailable chat history is not automatically visible.' };
 }
@@ -98,11 +100,73 @@ async function feedback(args = {}) {
     if (!snap.exists) throw new Error('Proposal not found');
     const old = snap.data();
     if (Number(old.revision) !== expectedRevision) throw new Error('Proposal revision conflict; refresh first');
+    if (isTodo(old) && phase(old) === 'running' && old.status !== status)
+      throw Error('担当が作業中です。解放後に変更してください');
     tx.update(ref, {
-      status, feedback: clean(args.feedback, 1800),
+      ...(isTodo(old) && old.status !== status ? {execution:null} : {}),
+      status, feedback: clean(args.feedback ?? old.feedback, 1800),
       revision: expectedRevision + 1, updatedAt: FieldValue.serverTimestamp(),
     });
   });
   return get({ id });
 }
-module.exports = { COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };
+function isTodo(p) {
+  return ['todo','todo-human'].includes(p.category) || p.origin === '全体タスク候補の整理';
+}
+function phase(p) {
+  if (!isTodo(p)) return null;
+  if (p.status !== 'accepted') return p.status;
+  if (p.execution?.state === 'running')
+    return Date.parse(p.execution.until) > Date.now() ? 'running' : 'expired';
+  if (p.execution?.state === 'blocked') return 'blocked';
+  return p.category === 'todo-human' || (p.context || []).includes('MY-48') && p.origin === '全体タスク候補の整理' ? 'human' : 'ready';
+}
+async function board() {
+  const ref = db().collection(COLLECTION);
+  const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
+    .map(([field,value]) => ref.where(field,'==',value).get()));
+  const rows = [...new Map(groups.flatMap(g=>g.docs.map(d=>[d.id,serialize(d)]))).values()];
+  const rank = ['ready','running','expired','blocked','human','new','considering','done','rejected'];
+  const priority = [...PRIORITIES];
+  rows.sort((a,b)=>rank.indexOf(a.phase)-rank.indexOf(b.phase) ||
+    priority.indexOf(a.priority)-priority.indexOf(b.priority) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const next = rows.find(p=>p.phase==='ready');
+  const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
+  return {nextId:next?.id || null, needsCandidates:!next && !candidates.length, candidates:candidates.length,
+    guidance:next ? '担当重複・現況を確認し、着手前に claim。' : candidates.length ?
+      '候補を本人に提示。保留の解除条件と期限切れの実成果も確認。' :
+      '担当正本と既存成果から次の有限タスクを発見し、重複を除き meta_proposal_create で提案。',
+    items:rows.filter(p=>!['done','rejected'].includes(p.phase)).concat(
+      rows.filter(p=>['done','rejected'].includes(p.phase)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,10))};
+}
+async function advance({id,expectedRevision,actor,action,note}) {
+  if (!/^meta-[a-f0-9]{30}$/.test(id) || !Number.isInteger(expectedRevision) || !clean(actor,100))
+    throw Error('id, expectedRevision and a unique actor required');
+  const ref=db().collection(COLLECTION).doc(id);
+  const owner=clean(actor,100);
+  await db().runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    const old=snap.exists && snap.data();
+    if (!old || old.revision!==expectedRevision || !isTodo(old) || old.status!=='accepted')
+      throw Error('Refresh board: stale revision or not an adopted TODO');
+    const state=phase(old);
+    const prior=old.execution || {};
+    const reason=clean(note,1600);
+    if (action==='claim') {
+      if (state!=='ready') throw Error('Not available');
+    } else if (action==='resume') {
+      if (!['expired','blocked'].includes(state) || !reason) throw Error('Verify previous result or cleared blocker first');
+    } else if (!['heartbeat','release','block','finish'].includes(action) ||
+        state!=='running' || prior.owner!==owner || (action!=='heartbeat' && !reason)) {
+      throw Error('Active owner and progress, blocker or completion evidence required');
+    }
+    const running=['claim','heartbeat'].includes(action);
+    tx.update(ref,{revision:old.revision+1,updatedAt:FieldValue.serverTimestamp(),
+      status:action==='finish'?'done':'accepted',
+      execution:{state:running?'running':action==='block'?'blocked':action==='finish'?'done':'ready',
+        owner:running?owner:'',lastActor:owner,until:running?new Date(Date.now()+30*60000).toISOString():null,
+        note:reason || prior.note || ''}});
+  });
+  return get({id});
+}
+module.exports = { board, advance, COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };

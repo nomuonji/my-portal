@@ -439,6 +439,7 @@ export default async (request: Request) => {
       if (resource === "submarine_variants") return json(await submarineExecution.list({submarineId:url.searchParams.get("id")||""}));
       if (resource === "submarine_executions") return json(await submarineExecution.runs({submarineId:url.searchParams.get("id")||"",limit:Number(url.searchParams.get("limit"))||30}));
       if (resource === "submarine_haul") return json(await submarineStore.haulList({ status: url.searchParams.get("status") || undefined, submarineId: url.searchParams.get("sub") || undefined, cursor: url.searchParams.get("cursor") || undefined, limit: Number(url.searchParams.get("limit")) || 15 }));
+      if (resource === "todo_board") return json(await metaStore.board());
       if (resource === "meta_proposals") return json(await metaStore.list({limit: Math.min(Math.max(Number(url.searchParams.get("limit")) || 150, 1), 200), status: url.searchParams.get("status") || undefined}));
       if (resource === "meta_proposal") return json(await metaStore.get({ id: url.searchParams.get("id") || "" }));
       if (resource === "ideas") {
