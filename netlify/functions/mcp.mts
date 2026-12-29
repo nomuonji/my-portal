@@ -34,6 +34,7 @@ import * as jobOpportunityStoreImport from "../../functions/jobOpportunityStore.
 import * as jobOpportunityToolsImport from "../../functions/jobOpportunityToolSchemas.js";
 import * as metaStoreImport from "../../functions/metaStrategyStore.js";
 import * as taskIntakeImport from "../../functions/taskIntake.js";
+import * as taskScopeImport from "../../functions/taskScope.js";
 import * as roomGlobalImport from "../../functions/roomGlobalView.js";
 import * as personalFeedImport from "../../functions/personalFeedStore.js";
 import * as personalFeedToolsImport from "../../functions/personalFeedToolSchemas.js";
@@ -115,6 +116,7 @@ const routineStore: any = (routineStoreImport as any).default ?? routineStoreImp
 const routineTools: any = (routineToolsImport as any).default ?? routineToolsImport;
 const metaTools: any = (metaToolsImport as any).default ?? metaToolsImport;
 const taskIntake: any = (taskIntakeImport as any).default ?? taskIntakeImport;
+const taskScope: any = (taskScopeImport as any).default ?? taskScopeImport;
 const characterImageStore: any = (characterImageStoreImport as any).default ?? characterImageStoreImport;
 const characterImageToolsModule: any = (characterImageToolsImport as any).default ?? characterImageToolsImport;
 const publicCmsStore: any = (publicCmsStoreImport as any).default ?? publicCmsStoreImport;
@@ -505,6 +507,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "task_intake_pending") return structured(await taskIntake.pending({limit:args.limit}));
   if (name === "task_intake_review") return structured(await taskIntake.review(args));
   if (name === "task_intake_resolve") return structured(await metaStore.resolveIntake(args));
+  if (name === "task_scope_review") return structured(await taskScope.review(args));
   if (name === "todo_advance") return structured(await metaStore.advance(args));
   if (name === "meta_proposal_list") return structured(await metaStore.list(args));
   if (name === "meta_proposal_get") return structured(await metaStore.get(args));

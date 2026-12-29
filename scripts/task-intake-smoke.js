@@ -46,6 +46,7 @@ stub('contextRegistry',{listEvents:async ({eventId,limit})=>{
 }});
 const intake=require('../functions/taskIntake');
 const store=require('../functions/metaStrategyStore');
+const scope=require('../functions/taskScope');
 const item={ideaKey:'source-review',title:'依頼された企画の仕入先を比較する',
   outcome:'利用可能な仕入先を比較し、企画に適した出典を選ぶ。',
   firstStep:'候補の出典と利用条件を取得する。',finish:'比較結果と選定理由が保存される。',
@@ -67,10 +68,21 @@ async function main(){
   assert.equal((await intake.pending()).count,1);
   assert.equal(table('taskIntakeInbox').get('user-1').state,'reviewed');
   assert.equal((await intake.review({sourceType:'workspace_user_event',eventId:'user-1',items:[item]})).outcome,'already_reviewed');
+  assert.ok((await store.board()).needsScopeReviewIds.includes(id));
+  const basis=[
+    {type:'user_request',observation:'仕入先の比較を依頼',ref:'依頼記録'},
+    {type:'artifact',observation:'比較結果の保存先に結果がない',ref:'成果台帳'}
+  ];
+  const review={id,expectedRevision:1,verdict:'standalone',goal:'仕入先を選ぶ',
+    boundary:'比較と選定理由まで',alternative:'出典確認だけでは選定できない',reason:'比較結果が未作成',basis};
+  await assert.rejects(scope.review({...review,basis:[basis[0]]}),/intent and actual/);
+  const reviewed=await scope.review(review);
+  assert.equal(reviewed.revision,2);
   assert.equal((await store.board()).recommendedIds[0],id);
+  await assert.rejects(scope.review(review),/unchanged/);
   await intake.review({sourceType:'workspace_user_event',eventId:'user-2',items:[],noTaskReason:'conversation_only'});
   assert.equal((await intake.pending()).count,0);
-  await store.feedback({id,status:'rejected',expectedRevision:1,feedback:'見送り'});
+  await store.feedback({id,status:'rejected',expectedRevision:2,feedback:'見送り'});
   const repeat=await intake.review({sourceType:'current_user',requestSummary:'同じ比較について質問した',items:[item]});
   assert.equal(repeat.results[0].proposal.status,'rejected');
   assert.equal(repeat.results[0].proposal.feedback,'見送り');
@@ -93,6 +105,25 @@ async function main(){
     items:[{...item,ideaKey:'human-action',title:'本人の手続きに必要な資料を確認する',kind:'human'}]});
   assert.ok((await store.board()).decisionIds.includes(human.proposalIds[0]));
   assert.ok(!(await store.board()).recommendedIds.includes(human.proposalIds[0]));
+  const parent=(await store.create({ideaKey:'parent',title:'結果をまとめて比較する',summary:'複数の結果を比較し判断できる資料を作る。',reason:'依頼がある',nextStep:'資料を作成する',category:'todo',priority:'now',evidence:[
+    {label:'必要性',observation:'比較が必要',checkedAt:new Date().toISOString()},
+    {label:'現状',observation:'資料がない',checkedAt:new Date().toISOString()}]})).proposal;
+  await scope.review({...review,id:parent.id});
+  const child=(await store.create({ideaKey:'child',title:'比較のために資料を一件読む',summary:'比較に必要な資料を確認し、出典と利用条件を整理する。',reason:'比較の準備',nextStep:'資料を読む',category:'todo'})).proposal;
+  await scope.review({...review,id:child.id,verdict:'covered',parentId:parent.id,parentRevision:2});
+  let board=await store.board();
+  assert.equal(board.items.find(p=>p.id===child.id).scopeState,'covered');
+  assert.ok(!board.recommendedIds.includes(child.id));
+  await store.feedback({id:parent.id,status:'rejected',expectedRevision:2});
+  board=await store.board();
+  assert.equal(board.items.find(p=>p.id===child.id).scopeState,'unreviewed');
+  await assert.rejects(scope.review({...review,id:child.id,expectedRevision:2,verdict:'out_of_scope',
+    basis:[basis[1],{type:'owner_state',observation:'未完了',ref:'台帳'}]}),/explicit user/);
+  await scope.review({...review,id:child.id,expectedRevision:2,refinement:{
+    title:'比較資料の候補を評価する',summary:'比較に必要な資料の出典と利用条件を整理する。',
+    reason:'比較に必要な資料が不足している',nextStep:'資料を比較し、使用条件を記録する。'}});
+  assert.equal((await store.get({id:child.id})).scopeReview.previous.title,'比較のために資料を一件読む');
+  await assert.rejects(scope.review({...review,id,expectedRevision:3}),/unchanged/);
   console.log('task intake: source, queue, dedupe, decision and resolution contracts OK');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

@@ -155,17 +155,22 @@ async function recordMeta(args,addEvent){return roomMeta.record(db(),args,addEve
 async function board() {
   const issues=roomMeta.load(db()).catch(()=>null);
   const intake=require('./taskIntake').pending({limit:10,includeText:false}).catch(()=>null);
+  const scope=require('./taskScope');
   const ref = db().collection(COLLECTION);
   const readings = require('./roomSignals').load(db());
   const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
     .map(([field,value]) => ref.where(field,'==',value).get()));
   const rows = [...new Map(groups.flatMap(g=>g.docs.map(d=>[d.id,serialize(d)]))).values()];
+  const byId=new Map(rows.map(p=>[p.id,p]));
   const rank = ['ready','running','expired','blocked','human','new','considering','done','rejected'];
   const priority = [...PRIORITIES];
   rows.sort((a,b)=>rank.indexOf(a.phase)-rank.indexOf(b.phase) ||
     priority.indexOf(a.priority)-priority.indexOf(b.priority) || String(a.createdAt).localeCompare(String(b.createdAt)));
-  for (const p of rows) p.focus = focusOf(p);
   const now = Date.now();
+  for (const p of rows) {
+    p.focus=focusOf(p);
+    p.scopeState=scope.state(p,byId,now);
+  }
   const signals=await readings;
   const related=id=>(signals||[]).find(s=>s.taskId===id);
   const seen=new Set();
@@ -177,7 +182,9 @@ async function board() {
   }
   const score=p=>position.get(p.id)??100;
   const requested=p=>Number(Boolean(freshEvidence(p,'本人依頼',now)));
-  const recommended = rows.filter(p => hasRecentBasis(p, now) && (!related(p.id)||position.has(p.id)))
+  const eligible=rows.filter(p=>hasRecentBasis(p,now) && (!related(p.id)||position.has(p.id)));
+  const needsScopeReviewIds=eligible.filter(p=>p.scopeState==='unreviewed').map(p=>p.id);
+  const recommended = eligible.filter(p => p.scopeState==='standalone')
     .sort((a,b) => requested(b)-requested(a)||priority.indexOf(a.priority)-priority.indexOf(b.priority)||score(a)-score(b) ||
       String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
   const recommendedIds = recommended.map(p=>p.id);
@@ -189,8 +196,9 @@ async function board() {
   const recheck=attention.filter(s=>s.stale||s.state==='blocked').map(s=>s.scope);
   const guidance = (recheck.length?'再確認が必要。'+recheck.join('、')+'。待ちを全体に広げない。':'')+(operational ? '既存担当の進行・権限を照合。'+operational.followup+' 改善も併走。'+operational.fix+' '+operational.verify+' 単発候補の採用とは別。' : '');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
-    guidance:guidance+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
+  return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds,needsScopeReviewIds,
+    needsCandidates:!next && !recommended.length && !needsScopeReviewIds.length, candidates:candidates.length,
+    guidance:guidance+(needsScopeReviewIds.length ? '推薦前の粒度確認が必要。needsScopeReviewIdsの依頼原文・現況・既存候補を照合し、task_scope_reviewで記録。' : '')+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
       'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
     items:rows.filter(p=>!['done','rejected','resolved'].includes(p.phase)).concat(

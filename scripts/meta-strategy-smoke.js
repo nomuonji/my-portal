@@ -90,7 +90,12 @@ async function main() {
   assert.equal((await store.board()).nextId,null);
   const checkedAt=new Date().toISOString();
   const evidence=[{label:'必要性',observation:'requested fix',checkedAt},{label:'現状',observation:'reproduced error',checkedAt}];
-  const candidate=(ideaKey,overrides={})=>store.create({...sample,category:'todo',context:['MY-47'],priority:'now',ideaKey,evidence,...overrides});
+  const candidate=async(ideaKey,overrides={})=>{
+    const result=await store.create({...sample,category:'todo',context:['MY-47'],priority:'now',ideaKey,evidence,...overrides});
+    // Ranking fixtures already passed a semantic scope review.
+    storage.get(result.proposal.id).scopeReview={verdict:'standalone',proposalRevision:1,reviewedAt:checkedAt};
+    return result;
+  };
   await candidate('old',{evidence:[evidence[0],{...evidence[1],checkedAt:'2001-01-01'}]});
   await candidate('self',{category:'todo-human'});
   await candidate('unverified',{context:['MY-48'],evidence:[]});

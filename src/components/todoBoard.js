@@ -106,6 +106,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
     list.replaceChildren();
     if (tab === 2) list.append(el('div','hint','直近の完了・見送り・解決（最大10件）'));
     if (tab===1 && data.intake?.count) list.append(el('div','barHint','未整理の連絡 '+data.intake.count+'件。チゲが依頼を候補に整理するのを待っています。'));
+    if (tab===1 && data.needsScopeReviewIds?.length) list.append(el('div','barHint','依頼と成果の粒度を確認する候補 '+data.needsScopeReviewIds.length+'件。確認後におすすめへ反映します。'));
     if (ranked && !q) {
       const strip = el('div','barHint');
       strip.style.cssText='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0 0 12px';
@@ -133,6 +134,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       if (tab === 1) line.append(el('span','hint',human ? '本人の作業' : 'AIの作業'));
       if (p.focus) line.append(el('span','hint',p.focus));
       else if (open && p.context?.length) line.append(el('span','hint',p.context.slice(0,2).join(' · ')));
+      if (['covered','out_of_scope','needs_context','unreviewed'].includes(p.scopeState)) line.append(el('span','hint',({covered:'他候補に含む',out_of_scope:'依頼範囲外',needs_context:'要確認',unreviewed:'粒度未確認'})[p.scopeState]));
       head.append(line,el('span','',p.title),el('span','arrow',open ? '−' : '＋'));
       row.append(head); list.append(row);
       if (!open) return;
@@ -164,6 +166,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
         }
       }
       field(more,'関連項目',p.context?.join(' · '));
+      if(p.scopeReview){field(more,'依頼の目的',p.scopeReview.goal);field(more,'成果の範囲',p.scopeReview.boundary);field(more,'比較した切り方',p.scopeReview.alternative);field(more,'粒度の判断理由',p.scopeReview.reason);if(p.scopeReview.parentId)field(more,'含まれる候補',p.scopeReview.parentId);}
       field(more,'タスクID',p.id);
       if(p.intakeResolution) field(more,'解決を確認した根拠',p.intakeResolution.evidence);
       const note = el('textarea');
