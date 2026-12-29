@@ -33,6 +33,7 @@ import * as portalToolsImport from "../../functions/portalMcpTools.js";
 import * as jobOpportunityStoreImport from "../../functions/jobOpportunityStore.js";
 import * as jobOpportunityToolsImport from "../../functions/jobOpportunityToolSchemas.js";
 import * as metaStoreImport from "../../functions/metaStrategyStore.js";
+import * as roomGlobalImport from "../../functions/roomGlobalView.js";
 import * as personalFeedImport from "../../functions/personalFeedStore.js";
 import * as personalFeedToolsImport from "../../functions/personalFeedToolSchemas.js";
 import * as discoverReaderImport from "../../functions/discoverReaderStore.js";
@@ -99,6 +100,7 @@ const portalToolsModule: any = (portalToolsImport as any).default ?? portalTools
 const jobOpportunityStore: any = (jobOpportunityStoreImport as any).default ?? jobOpportunityStoreImport;
 const jobOpportunityToolsModule: any = (jobOpportunityToolsImport as any).default ?? jobOpportunityToolsImport;
 const metaStore: any = (metaStoreImport as any).default ?? metaStoreImport;
+const roomGlobal: any = (roomGlobalImport as any).default ?? roomGlobalImport;
 const personalFeed: any = (personalFeedImport as any).default ?? personalFeedImport;
 const personalFeedTools: any = (personalFeedToolsImport as any).default ?? personalFeedToolsImport;
 const discoverReader: any = (discoverReaderImport as any).default ?? discoverReaderImport;
@@ -491,6 +493,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     return structured(updated);
   }
   // Existing MCP Apps connections may predate todo_board. Keep reads on the established surface.
+  if (name === "portal_workspace_contexts" && args.projectId === "room:global") return structured(await roomGlobal.load());
   if (name === "portal_workspace_contexts" && args.projectId === "room:todos") return structured(await metaStore.board());
   if (name === "portal_workspace_contexts" && args.projectId === "room:mail") return structured(await contextRegistry.listEvents({contextId:"chige-room-inbox",limit:100}));
   if (name === "context_event_create" && args.contextId === "chige-room-inbox" && args.source === "room-meta") return structured(await metaStore.recordMeta(args, contextRegistry.addEvent));
