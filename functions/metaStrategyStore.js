@@ -82,6 +82,7 @@ async function create(args = {}) {
       context: unique(args.context, 14, 160),
       status: 'new', feedback: '', revision: 1,
       origin: clean(args.origin || 'meta-strategist', 80),
+      ...(args.origin === 'request-intake' && args.intake ? {intake:args.intake} : {}),
       lastSeenAt: FieldValue.serverTimestamp(),
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
@@ -119,6 +120,7 @@ function humanStep(p) {
 }
 function phase(p) {
   if (!isTodo(p)) return null;
+  if (p.status==='new' && p.intakeResolution) return 'resolved';
   if (p.status !== 'accepted') return p.status;
   if (p.execution?.state === 'running')
     return Date.parse(p.execution.until) > Date.now() ? 'running' : 'expired';
@@ -152,6 +154,7 @@ const roomMeta=require('./roomMeta');
 async function recordMeta(args,addEvent){return roomMeta.record(db(),args,addEvent)}
 async function board() {
   const issues=roomMeta.load(db()).catch(()=>null);
+  const intake=require('./taskIntake').pending({limit:10,includeText:false}).catch(()=>null);
   const ref = db().collection(COLLECTION);
   const readings = require('./roomSignals').load(db());
   const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
@@ -186,12 +189,39 @@ async function board() {
   const recheck=attention.filter(s=>s.stale||s.state==='blocked').map(s=>s.scope);
   const guidance = (recheck.length?'再確認が必要。'+recheck.join('、')+'。待ちを全体に広げない。':'')+(operational ? '既存担当の進行・権限を照合。'+operational.followup+' 改善も併走。'+operational.fix+' '+operational.verify+' 単発候補の採用とは別。' : '');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {room:roomMeta.routes,metaIssues:await issues,signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
+  return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
     guidance:guidance+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
       'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
-    items:rows.filter(p=>!['done','rejected'].includes(p.phase)).concat(
-      rows.filter(p=>['done','rejected'].includes(p.phase)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,10))};
+    items:rows.filter(p=>!['done','rejected','resolved'].includes(p.phase)).concat(
+      rows.filter(p=>['done','rejected','resolved'].includes(p.phase)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,10))};
+}
+async function refreshIntake(id, item) {
+  const ref=db().collection(COLLECTION).doc(id);
+  await db().runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    const old=snap.exists && snap.data();
+    // Never overwrite a human decision, existing work, or a resolved proposal.
+    if (!old || old.origin!=='request-intake' || old.status!=='new' || old.intakeResolution) return;
+    tx.update(ref,{evidence:sources(item.evidence),intake:item.intake,
+      revision:old.revision+1,updatedAt:FieldValue.serverTimestamp()});
+  });
+  return get({id});
+}
+async function resolveIntake({id,expectedRevision,kind,evidence,sourceRef}) {
+  if (!/^meta-[a-f0-9]{30}$/.test(id||'') || !Number.isInteger(expectedRevision) ||
+      !['completed','withdrawn','superseded'].includes(kind) || !clean(evidence,1200) || !clean(sourceRef,1000))
+    throw Error('ID, revision, resolution and verified source are required');
+  const ref=db().collection(COLLECTION).doc(id);
+  await db().runTransaction(async tx=>{
+    const snap=await tx.get(ref);
+    const old=snap.exists && snap.data();
+    if (!old || old.revision!==expectedRevision || old.origin!=='request-intake' ||
+        old.status!=='new' || old.intakeResolution) throw Error('Refresh: only undecided intake proposals can be resolved');
+    tx.update(ref,{intakeResolution:{kind,evidence:clean(evidence,1200),sourceRef:clean(sourceRef,1000),
+      checkedAt:new Date().toISOString()},revision:expectedRevision+1,updatedAt:FieldValue.serverTimestamp()});
+  });
+  return get({id});
 }
 async function advance({id,expectedRevision,actor,action,note}) {
   if (!/^meta-[a-f0-9]{30}$/.test(id) || !Number.isInteger(expectedRevision) || !clean(actor,100))
@@ -223,4 +253,4 @@ async function advance({id,expectedRevision,actor,action,note}) {
   });
   return get({id});
 }
-module.exports = { recordMeta, board, advance, COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };
+module.exports = { recordMeta, board, advance, refreshIntake, resolveIntake, COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };

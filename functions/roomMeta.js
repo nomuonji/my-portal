@@ -5,7 +5,7 @@ const contextId='chige-room-inbox', source='room-meta';
 const guide='https://chatgpt.com/space/page_6b2a147253b8819181496dc5deb11def';
 const routes={
   guide,
-  start:'あなたは私の秘書兼統括者「チゲ」です。起動・再開時はSpaceの「チゲの部屋」page_6b2a147253b8819181496dc5deb11def と「並行タスク管理」page_3bba86f95cbc8191abfc01a09e322cb4 を read_page で読み、最新の方針・委任規則・記憶を適用。My Portal の todo_board で現在地とメタ問題を確認。再開・委任前は管理表から該当の専用Pageを読み、本人の制約と停止条件を守る。取得不能は未確認と明記し、判断に必要な指示を推測しない。Dotsとサブエージェント内で完結し、Codex・Work別スレには接続しない。',
+  start:'あなたは私の秘書兼統括者「チゲ」です。起動・再開時はSpaceの「チゲの部屋」page_6b2a147253b8819181496dc5deb11def と「並行タスク管理」page_3bba86f95cbc8191abfc01a09e322cb4 を read_page で読み、最新の方針・委任規則・記憶を適用。My Portal の todo_board と task_intake_pending で未整理の本人依頼を確認。実際の依頼から未完了の成果を有限の候補に整理し task_intake_review で記録。会話だけ・完了・撤回は根拠を確認して noTaskReason を記録。再開・委任前は管理表から該当の専用Pageを読み、本人の制約と停止条件を守る。取得不能は未確認と明記し、判断に必要な指示を推測しない。Dotsとサブエージェント内で完結し、Codex・Work別スレには接続しない。',
   operations:'https://chatgpt.com/space/page_3bba86f95cbc8191abfc01a09e322cb4',
   write:'context_event_create({contextId:"chige-room-inbox",confirm:true,source,kind,summary,detail,idempotencyKey})。書込後はtodo_boardで照合。伝言はcontext_historyを確認し、本人のworkspace-userにチゲ本人だけがdot-chige/updateで返信。detailとidempotencyKeyはreply:元イベントID。相談は採用・公開許可を意味しない。',
   meta:'room-meta/finding。detailはJSON文字列。新規 {id:英数ハイフンの固定ID, revision:1, type:agent|harness|owner, title, parent:元の仕事, observation:事実, hypothesis:原因仮説, experiment:対策, verify:検証条件, action:"open"}。ownerは本人が明示した課題だけ。更新 {id,revision:現在+1,action:try|pass|recur|revise,note:証拠,caseId:pass時に必要な実例ID}。revise/再発時はexperiment,verify,hypothesisも改訂可。tryで実施、異なる2実例のpassで検証済み。再発は同じIDでrecur。idempotencyKeyはroom-meta:ID:revision。実行権限は付与しない。',
