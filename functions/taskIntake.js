@@ -121,6 +121,18 @@ function makeIntake(deps = {}) {
     }
     return {outcome:'reviewed',...result,results};
   }
-  return {pending,review};
+  // Older MCP clients may not discover newly added tools until reconnecting.
+  // The established Context write tool can route this explicit envelope.
+  async function fromEvent(input) {
+    if (input.confirm!==true || input.contextId!==CONTEXT || input.source!=='task-intake-review' ||
+        input.kind!=='finding' || typeof input.detail!=='string' || input.detail.length>5000)
+      throw Error('Invalid task intake envelope');
+    let payload;
+    try { payload=JSON.parse(input.detail); } catch { throw Error('Invalid task intake JSON'); }
+    if (payload.operation==='review') return review(payload.args);
+    if (payload.operation==='resolve') return store().resolveIntake(payload.args);
+    throw Error('Unknown task intake operation');
+  }
+  return {pending,review,fromEvent};
 }
 module.exports = { ...makeIntake(), makeIntake, normalizeItem };

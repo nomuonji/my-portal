@@ -53,6 +53,8 @@ const item={ideaKey:'source-review',title:'依頼された企画の仕入先を�
   priority:'soon',kind:'agent',context:['new-project']};
 async function main(){
   assert.equal((await intake.pending()).count,2);
+  await assert.rejects(intake.fromEvent({contextId:'chige-room-inbox',source:'task-intake-review',
+    kind:'finding',confirm:true,detail:'not json'}),/Invalid task intake JSON/);
   table('taskIntakeInbox').set('user-1',{eventId:'user-1',state:'pending'});
   assert.equal((await intake.pending()).count,2);
   await assert.rejects(intake.review({sourceType:'workspace_user_event',eventId:'agent-1',items:[item]}),/not a user/);
@@ -75,7 +77,15 @@ async function main(){
   const b=await intake.review({sourceType:'current_user',requestSummary:'異なる分野の校正も依頼した。',
     items:[{...item,ideaKey:'unrelated-edit',title:'別分野の文章の校正を完了する'}]});
   const second=b.proposalIds[0];
-  await store.resolveIntake({id:second,expectedRevision:1,kind:'completed',evidence:'原稿の校正済みを確認',sourceRef:'editorial record 12'});
+  const bridge=await intake.fromEvent({contextId:'chige-room-inbox',source:'task-intake-review',
+    kind:'finding',confirm:true,detail:JSON.stringify({operation:'review',args:{
+      sourceType:'current_user',requestSummary:'異なる分野の校正も依頼した。',
+      items:[{...item,ideaKey:'unrelated-edit',title:'別分野の文章の校正を完了する'}]
+    }})});
+  assert.equal(bridge.proposalIds[0],second);
+  await intake.fromEvent({contextId:'chige-room-inbox',source:'task-intake-review',kind:'finding',confirm:true,
+    detail:JSON.stringify({operation:'resolve',args:{id:second,expectedRevision:2,kind:'completed',
+      evidence:'原稿の校正済みを確認',sourceRef:'editorial record 12'}})});
   assert.ok(!(await store.board()).recommendedIds.includes(second));
   assert.equal((await store.get({id:second})).status,'new');
   await assert.rejects(store.resolveIntake({id:second,expectedRevision:1,kind:'completed',evidence:'old',sourceRef:'record'}),/only undecided/);
