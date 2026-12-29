@@ -104,6 +104,19 @@ async function main() {
   assert.equal(b.nextId,null);
   await store.feedback({id:pick.id,status:'rejected',expectedRevision:1});
   assert.deepEqual((await store.board()).recommendedIds,[]);
+  const {project}=require('../functions/roomSignals');
+  const observation={area:'SNS',scope:'one',metric:'empty',unit:'count',goal:'avoid empty',progress:'empty',evidence:'snapshot',priority:'high',state:'active',at:'2026-12-29T03:00Z',value:4,target:0,concern:'stalled',fix:'repair',next:'verify',verify:'inventory'};
+  const event=overrides=>({contextId:'chige-room-inbox',source:'room-signal',kind:'finding',detail:JSON.stringify({...observation,...overrides})});
+  const clock=Date.parse('2026-12-29T04:00Z');
+  const reports=project([event({at:'2026-12-29T02:00Z'}),event({}),event({scope:'two',state:'blocked',priority:'critical'}),{...event({}),source:'workspace-user'},event({at:'2026-12-31'}),{...event({}),detail:'{' }],clock);
+  assert.equal(reports.length,2);
+  assert.equal(reports[0].trend,'横ばい');assert.equal(reports[0].problem,true);
+  assert.equal(reports[1].previous,null);
+  assert.equal(project([event({})],clock+86400000)[0].stale,true);
+  assert.equal(project([event({}),event({at:'2026-12-29T03:50Z',value:0,state:'resolved'})],clock)[0].trend,'改善');
+  const input=await candidate('needsInput',{origin:'dot-chige',nextStep:'本人が選ぶ'});
+  await store.feedback({id:input.proposal.id,status:'accepted',expectedRevision:1});
+  assert.equal((await store.board()).nextId,null);
   console.log('meta strategy: rejection/dedupe/revision contract OK');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

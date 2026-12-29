@@ -113,13 +113,17 @@ async function feedback(args = {}) {
 function isTodo(p) {
   return ['todo','todo-human'].includes(p.category) || p.origin === '全体タスク候補の整理';
 }
+function humanStep(p) {
+  return p.category==='todo-human'||(p.origin==='dot-chige'&&/^本人が/.test(p.nextStep||''))||
+    ((p.context||[]).includes('MY-48')&&p.origin==='全体タスク候補の整理');
+}
 function phase(p) {
   if (!isTodo(p)) return null;
   if (p.status !== 'accepted') return p.status;
   if (p.execution?.state === 'running')
     return Date.parse(p.execution.until) > Date.now() ? 'running' : 'expired';
   if (p.execution?.state === 'blocked') return 'blocked';
-  return p.category === 'todo-human' || (p.context || []).includes('MY-48') && p.origin === '全体タスク候補の整理' ? 'human' : 'ready';
+  return humanStep(p) ? 'human' : 'ready';
 }
 // Presentation only. Never change adoption, assignment or user feedback.
 function focusOf(p) {
@@ -131,7 +135,7 @@ function focusOf(p) {
   return [sns && 'SNS運用',sites && 'サイト運用',!sns && !sites && revenue && 'エッジ錬金',improvement && '自己改善'].filter(Boolean).join(' × ');
 }
 function hasRecentBasis(p, now) {
-  if (!p.focus) return false;
+  if (!p.focus || humanStep(p)) return false;
   if (p.category !== 'todo' || !['now','soon'].includes(p.priority) || p.phase !== 'new') return false;
   const evidence = p.evidence || [];
   const current = label => evidence.find(e => {
@@ -143,6 +147,7 @@ function hasRecentBasis(p, now) {
 }
 async function board() {
   const ref = db().collection(COLLECTION);
+  const readings = require('./roomSignals').load(db());
   const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
     .map(([field,value]) => ref.where(field,'==',value).get()));
   const rows = [...new Map(groups.flatMap(g=>g.docs.map(d=>[d.id,serialize(d)]))).values()];
@@ -152,16 +157,32 @@ async function board() {
     priority.indexOf(a.priority)-priority.indexOf(b.priority) || String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const p of rows) p.focus = focusOf(p);
   const now = Date.now();
-  const recommended = rows.filter(p => hasRecentBasis(p, now))
-    .sort((a,b) => priority.indexOf(a.priority)-priority.indexOf(b.priority) ||
+  const signals=await readings;
+  const related=id=>(signals||[]).find(s=>s.taskId===id);
+  const seen=new Set();
+  const position=new Map();
+  for(const s of signals||[]){
+    if(!s.taskId||seen.has(s.taskId))continue;
+    seen.add(s.taskId);
+    if(s.state==='active'&&!s.stale)position.set(s.taskId,position.size);
+  }
+  const score=p=>position.get(p.id)??100;
+  const recommended = rows.filter(p => hasRecentBasis(p, now) && (!related(p.id)||position.has(p.id)))
+    .sort((a,b) => score(a)-score(b)||priority.indexOf(a.priority)-priority.indexOf(b.priority) ||
       String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
   const recommendedIds = recommended.map(p=>p.id);
-  const next = rows.find(p=>p.phase==='ready');
+  const next = rows.filter(p=>p.phase==='ready').sort((a,b)=>score(a)-score(b))[0];
+  const decisionIds=rows.filter(p=>['new','considering','human'].includes(p.phase)&&
+    (p.category==='todo-human'||(p.origin==='dot-chige'&&/^本人が/.test(p.nextStep||'')))).map(p=>p.id);
+  const attention=(signals||[]).filter(s=>s.state!=='resolved');
+  const operational=attention.find(s=>s.state==='active'&&!s.stale);
+  const recheck=attention.filter(s=>s.stale||s.state==='blocked').map(s=>s.scope);
+  const guidance = (recheck.length?'再確認が必要。'+recheck.join('、')+'。待ちを全体に広げない。':'')+(operational ? '既存担当の進行・権限を照合。'+operational.followup+' 改善も併走。'+operational.fix+' '+operational.verify+' 単発候補の採用とは別。' : '');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
-    guidance:next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
+  return {signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
+    guidance:guidance+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
-      'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。',
+      'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
     items:rows.filter(p=>!['done','rejected'].includes(p.phase)).concat(
       rows.filter(p=>['done','rejected'].includes(p.phase)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,10))};
 }

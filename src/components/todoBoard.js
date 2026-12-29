@@ -127,7 +127,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       const head = button('',()=>{opened = open ? null : p.id; render(); list.querySelectorAll('.head')[rows.indexOf(p)].focus();},'head');
       head.setAttribute('aria-expanded',String(open));
       const line = el('span','line');
-      const human = p.category === 'todo-human' || (p.origin === '全体タスク候補の整理' && p.context?.includes('MY-48'));
+      const human = data.decisionIds?.includes(p.id) || p.category === 'todo-human' || (p.origin === '全体タスク候補の整理' && p.context?.includes('MY-48'));
       line.append(el('span','tag' + (['expired','blocked','human'].includes(p.phase) ? ' warn' : ''), p.id === data.nextId ? '次に着手' : p.phase === 'new' ? (ranked ? (ids.includes(p.id) ? (ids[0]===p.id ? 'おすすめ' : '次の候補') : '参考') : priorities[p.priority] || '候補') : phases[p.phase]));
       if (tab === 1) line.append(el('span','hint',human ? '本人の作業' : 'AIの作業'));
       if (p.focus) line.append(el('span','hint',p.focus));
@@ -200,7 +200,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
     msg.textContent = '読み込み中…';
     try {
       data = await read();
-      if (onBoard) onBoard(data, (index,id) => { tabs[index].click(); opened = id; render(); (list.querySelector('.open') || bar).scrollIntoView({block:'start'}); });
+      if (onBoard) onBoard(data, (index,id) => { if(index===1 && !data.recommendedIds?.includes(id))expanded=true; tabs[index].click(); opened = id; render(); (list.querySelector('.open') || bar).scrollIntoView({block:'start'}); });
       msg.textContent = message || '';
       render(); bar.hidden = false; list.hidden = false;
       if (message && tab !== 0 && data.items.some(t=>group(t)===0)) msg.append(button('採用済みを見る',()=>{msg.replaceChildren();tabs[0].click();}));
