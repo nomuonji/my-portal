@@ -88,6 +88,20 @@ async function main() {
   const human=(await store.create({...sample,category:'todo-human',ideaKey:'human'})).proposal;
   await store.feedback({id:human.id,status:'accepted',expectedRevision:1});
   assert.equal((await store.board()).nextId,null);
+  const checkedAt=new Date().toISOString();
+  const evidence=[{label:'必要性',observation:'requested fix',checkedAt},{label:'現状',observation:'reproduced error',checkedAt}];
+  const candidate=(ideaKey,overrides={})=>store.create({...sample,category:'todo',priority:'now',ideaKey,evidence,...overrides});
+  await candidate('old',{evidence:[evidence[0],{...evidence[1],checkedAt:'2001-01-01'}]});
+  await candidate('self',{category:'todo-human'});
+  await candidate('missing',{evidence:[evidence[0]]});
+  assert.equal((await store.board()).needsCandidates,true);
+  const {proposal:pick}=await candidate('concrete');
+  const b=await store.board();
+  assert.deepEqual(b.recommendedIds,[pick.id]);
+  assert.equal(b.candidates,4);
+  assert.equal(b.nextId,null);
+  await store.feedback({id:pick.id,status:'rejected',expectedRevision:1});
+  assert.deepEqual((await store.board()).recommendedIds,[]);
   console.log('meta strategy: rejection/dedupe/revision contract OK');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
