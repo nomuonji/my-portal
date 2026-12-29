@@ -1,3 +1,4 @@
+import mountTodo from './todoBoard';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { auth } from '../firebase';
 import {
@@ -5,7 +6,7 @@ import {
   MenuItem, Paper, Select, Stack, TextField, Typography,
 } from '@mui/material';
 import {
-  AutoAwesomeOutlined as SparkIcon, CheckCircleOutline as AcceptIcon,
+  CheckCircleOutline as AcceptIcon,
   CloseOutlined as RejectIcon, RefreshOutlined as RefreshIcon,
   NorthEast as LinkIcon, TipsAndUpdatesOutlined as IdeaIcon,
 } from '@mui/icons-material';
@@ -65,10 +66,7 @@ function ProposalCard({ proposal, onSaved }) {
         <Typography variant="caption" color="text.secondary">{formatDate(proposal.createdAt)}</Typography>
       </Stack>
       <Typography variant="h6" component="h2" sx={{ fontWeight: 800, fontSize: '1.09rem', lineHeight: 1.4 }}>{proposal.title}</Typography>
-      {proposal.isTodo && <Box sx={{my:1}}>
-        <Chip color={proposal.phase==='ready'?'primary':'default'} label={({ready:'着手可',human:'本人の作業',expired:'期限切れ・成果確認',running:'着手中',blocked:'保留',new:'候補'})[proposal.phase] || STATUS[proposal.status]} />
-        <Typography variant="body2">{[proposal.execution?.owner,proposal.execution?.until,proposal.execution?.note].filter(Boolean).join(' · ')}</Typography>
-      </Box>}
+
       <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.78, whiteSpace: 'pre-wrap' }}>{proposal.summary}</Typography>
       <Paper variant="outlined" sx={{ mt: 1.7, p: 1.6, borderRadius: 1.8, bgcolor: 'action.hover' }}>
         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>なぜ提案するのか</Typography>
@@ -120,58 +118,53 @@ function ProposalCard({ proposal, onSaved }) {
 }
 
 export default function MetaStrategy() {
+  const root = React.useRef(null);
+  const [general, showGeneral] = useState(false);
+  const [version, reload] = useState(0);
+  useEffect(() => {
+    mountTodo(root.current, () => request('?resource=todo_board'),
+      args => request('', {action:'meta_proposal_feedback', ...args}));
+  }, [version]);
+  return <Box sx={{maxWidth:980,mx:'auto',pb:8}}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={2}>
+      <Typography variant="h5" component="h1" sx={{fontWeight:800}}>{general ? 'その他の提案' : '今やること'}</Typography>
+      <Stack direction="row" gap={1}>
+        <Button onClick={()=>showGeneral(!general)}>{general ? '今やることに戻る' : 'その他の提案'}</Button>
+        {!general && <Button onClick={()=>reload(v=>v+1)} startIcon={<RefreshIcon />} variant="outlined">更新</Button>}
+      </Stack>
+    </Stack>
+    <div hidden={general} ref={root} />
+    {general && <GeneralIdeas />}
+  </Box>;
+}
+function GeneralIdeas() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('todo');
+  const [filter, setFilter] = useState('active');
   const [lens, setLens] = useState('all');
   const [query, setQuery] = useState('');
   const reload = useCallback(async () => {
     setLoading(true); setError('');
-    try { const [data, board] = await Promise.all([request('?resource=meta_proposals&limit=200'),request('?resource=todo_board')]);
-      setItems([...board.items,...data.items.filter(p=>!p.isTodo)]); }
+    try { const data = await request('?resource=meta_proposals&limit=200');
+      setItems(data.items.filter(p=>!p.isTodo)); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { reload(); }, [reload]);
-  const counts = useMemo(() => ({
-    waiting: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && ['new','considering'].includes(p.status)).length,
-    adopted: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && p.status === 'accepted').length,
-    rejected: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && p.status === 'rejected').length,
-  }), [items]);
   const visible = useMemo(() => items.filter(p => {
-    if (filter === 'todo' && (!p.isTodo || ['done','rejected'].includes(p.status))) return false;
-    if (!p.isTodo && !['projects','cross-cutting'].includes(p.lens)) return false;
+    if (!['projects','cross-cutting'].includes(p.lens)) return false;
     if (filter === 'active' && !['new','considering'].includes(p.status)) return false;
     if (lens !== 'all' && getLens(p) !== lens) return false;
-    if (filter !== 'todo' && filter !== 'all' && filter !== 'active' && p.status !== filter) return false;
+    if (filter !== 'all' && filter !== 'active' && p.status !== filter) return false;
     const q = query.trim().toLocaleLowerCase();
     return !q || [p.title, p.summary, p.reason, p.category, ...(p.context || [])]
       .join(' ').toLocaleLowerCase().includes(q);
-  }).sort((a,b) => filter === 'todo' ? 0 : Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0)), [items, filter, lens, query]);
-  const updateOne = proposal => proposal.isTodo ? reload() : setItems(current => current.map(p => p.id === proposal.id ? proposal : p));
+  }).sort((a,b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0)), [items, filter, lens, query]);
+  const updateOne = proposal => setItems(current => current.map(p => p.id === proposal.id ? proposal : p));
   return (
     <Box sx={{ maxWidth: 1480, mx: 'auto', pb: 8 }}>
-      <Paper elevation={0} sx={{ borderRadius: 3, p: { xs: 2.4, md: 4 }, border: '1px solid', borderColor: 'divider',
-        bgcolor: 'background.paper' }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} gap={2}>
-          <Box>
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <SparkIcon color="primary" />
-              <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: '.15em', fontWeight: 800 }}>PROJECTS / STRATEGY</Typography>
-            </Stack>
-            <Typography variant="h4" component="h1" sx={{ fontWeight: 900, letterSpacing: '-.045em', mt: .5 }}>今やること・候補</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 760, lineHeight: 1.8 }}>
-              採用した仕事を優先順に表示します。候補を開いて採用すると、Workspace と Dots からも同じ仕事を確認できます。
-            </Typography>
-          </Box>
-          <Button onClick={reload} disabled={loading} startIcon={<RefreshIcon />} variant="outlined">更新</Button>
-        </Stack>
-        <Stack direction="row" flexWrap="wrap" gap={3} sx={{ mt: 3 }}>
-          {[['未判断・検討中',counts.waiting],['採用',counts.adopted],['見送り',counts.rejected]].map(([label,value]) =>
-            <Box key={label}><Typography variant="h5" sx={{ fontWeight: 900 }}>{value}</Typography><Typography variant="caption" color="text.secondary">{label}</Typography></Box>)}
-        </Stack>
-      </Paper>
+      <Button onClick={reload} disabled={loading} startIcon={<RefreshIcon />}>提案を更新</Button>
       <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 2 }} aria-label="提案の領域を選ぶ">
         {Object.entries(LENSES).map(([key, label]) => <Chip key={key} clickable
           label={label + (key === 'all' ? '' : ' · ' + items.filter(p => getLens(p) === key).length)}
@@ -183,7 +176,7 @@ export default function MetaStrategy() {
         <TextField size="small" fullWidth placeholder="テーマ・キーワードから探す" value={query}
           onChange={e => setQuery(e.target.value)} inputProps={{ 'aria-label':'提案を検索' }} />
         <Select value={filter} size="small" onChange={e => setFilter(e.target.value)} sx={{ minWidth: 150 }} aria-label="評価状態で絞り込み">
-          <MenuItem value="todo">今やること・候補</MenuItem><MenuItem value="active">未判断・検討中</MenuItem><MenuItem value="all">すべて</MenuItem>
+          <MenuItem value="active">未判断・検討中</MenuItem><MenuItem value="all">すべて</MenuItem>
           {Object.entries(STATUS).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
         </Select>
       </Stack>

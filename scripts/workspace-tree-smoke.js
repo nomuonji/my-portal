@@ -32,3 +32,10 @@ test('Workspace tree defaults to a selected dojo and never invents user ratings'
 });
 
 test('workspace exposes one improvement concept and preserves review entry points',()=>{assert.doesNotMatch(UI_HTML,/道場|SKILL DOJO WORKBENCH|DOJO COMMAND CENTER/);assert.match(UI_HTML,/改善システム/);assert.match(UI_HTML,/id="command-tab"[^>]*>評価・改善</);assert.match(UI_HTML,/id="dojo-tab"[^>]*>改善課題</);assert.match(UI_HTML,/dojo:__queue/);assert.match(UI_HTML,/dojo:__dispatch/);});
+
+test('Workspace uses the web task board and opens the room after initialization', () => {
+  const mount = require('../src/components/todoBoard');
+  assert.ok(UI_HTML.includes(mount.toString()), 'Refresh the embedded mountTodo in mcpWorkspaceApp.js');
+  assert.match(UI_HTML, /notify\("ui\/notifications\/initialized",[\s\S]*?setMode\("todo"\)/);
+  assert.match(UI_HTML, /id="room"/);
+});
