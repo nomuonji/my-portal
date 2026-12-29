@@ -93,7 +93,7 @@ async function main() {
   const candidate=(ideaKey,overrides={})=>store.create({...sample,category:'todo',context:['MY-47'],priority:'now',ideaKey,evidence,...overrides});
   await candidate('old',{evidence:[evidence[0],{...evidence[1],checkedAt:'2001-01-01'}]});
   await candidate('self',{category:'todo-human'});
-  await candidate('unrelated',{context:['MY-48']});
+  await candidate('unverified',{context:['MY-48'],evidence:[]});
   await candidate('missing',{evidence:[evidence[0]]});
   assert.equal((await store.board()).needsCandidates,true);
   const {proposal:pick}=await candidate('concrete');
@@ -102,6 +102,19 @@ async function main() {
   assert.equal(b.candidates,5);
   assert.equal(b.items.find(x=>x.id===pick.id).focus,'SNS運用');
   assert.equal(b.nextId,null);
+  const {proposal:requested}=await candidate('romance-briefs',{
+    context:['nomuonji/market-atlas'],lens:'projects',
+    evidence:[...evidence,{label:'本人依頼',observation:'恋愛企画を依頼',checkedAt}]
+  });
+  const broad=await store.board();
+  assert.equal(broad.recommendedIds[0],requested.id);
+  assert.ok(broad.recommendedIds.includes(pick.id));
+  assert.equal(broad.items.find(x=>x.id===requested.id).focus,'市場企画');
+  const {proposal:novel}=await candidate('new-field',{context:['unfamiliar-subject'],lens:'curiosity'});
+  assert.ok((await store.board()).recommendedIds.includes(novel.id));
+  await store.feedback({id:requested.id,status:'rejected',expectedRevision:1});
+  assert.ok(!(await store.board()).recommendedIds.includes(requested.id));
+  await store.feedback({id:novel.id,status:'rejected',expectedRevision:1});
   await store.feedback({id:pick.id,status:'rejected',expectedRevision:1});
   assert.deepEqual((await store.board()).recommendedIds,[]);
   const {project}=require('../functions/roomSignals');
