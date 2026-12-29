@@ -65,6 +65,10 @@ function ProposalCard({ proposal, onSaved }) {
         <Typography variant="caption" color="text.secondary">{formatDate(proposal.createdAt)}</Typography>
       </Stack>
       <Typography variant="h6" component="h2" sx={{ fontWeight: 800, fontSize: '1.09rem', lineHeight: 1.4 }}>{proposal.title}</Typography>
+      {proposal.isTodo && <Box sx={{my:1}}>
+        <Chip color={proposal.phase==='ready'?'primary':'default'} label={({ready:'着手可',human:'本人の作業',expired:'期限切れ・成果確認',running:'着手中',blocked:'保留',new:'候補'})[proposal.phase] || STATUS[proposal.status]} />
+        <Typography variant="body2">{[proposal.execution?.owner,proposal.execution?.until,proposal.execution?.note].filter(Boolean).join(' · ')}</Typography>
+      </Box>}
       <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.78, whiteSpace: 'pre-wrap' }}>{proposal.summary}</Typography>
       <Paper variant="outlined" sx={{ mt: 1.7, p: 1.6, borderRadius: 1.8, bgcolor: 'action.hover' }}>
         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>なぜ提案するのか</Typography>
@@ -119,12 +123,13 @@ export default function MetaStrategy() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('active');
+  const [filter, setFilter] = useState('todo');
   const [lens, setLens] = useState('all');
   const [query, setQuery] = useState('');
   const reload = useCallback(async () => {
     setLoading(true); setError('');
-    try { const data = await request('?resource=meta_proposals&limit=200'); setItems(data.items || []); }
+    try { const [data, board] = await Promise.all([request('?resource=meta_proposals&limit=200'),request('?resource=todo_board')]);
+      setItems([...board.items,...data.items.filter(p=>!p.isTodo)]); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }, []);
@@ -135,15 +140,16 @@ export default function MetaStrategy() {
     rejected: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && p.status === 'rejected').length,
   }), [items]);
   const visible = useMemo(() => items.filter(p => {
-    if (!['projects','cross-cutting'].includes(p.lens)) return false;
+    if (filter === 'todo' && (!p.isTodo || ['done','rejected'].includes(p.status))) return false;
+    if (!p.isTodo && !['projects','cross-cutting'].includes(p.lens)) return false;
     if (filter === 'active' && !['new','considering'].includes(p.status)) return false;
     if (lens !== 'all' && getLens(p) !== lens) return false;
-    if (filter !== 'all' && filter !== 'active' && p.status !== filter) return false;
+    if (filter !== 'todo' && filter !== 'all' && filter !== 'active' && p.status !== filter) return false;
     const q = query.trim().toLocaleLowerCase();
     return !q || [p.title, p.summary, p.reason, p.category, ...(p.context || [])]
       .join(' ').toLocaleLowerCase().includes(q);
-  }).sort((a,b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0)), [items, filter, lens, query]);
-  const updateOne = proposal => setItems(current => current.map(p => p.id === proposal.id ? proposal : p));
+  }).sort((a,b) => filter === 'todo' ? 0 : Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0)), [items, filter, lens, query]);
+  const updateOne = proposal => proposal.isTodo ? reload() : setItems(current => current.map(p => p.id === proposal.id ? proposal : p));
   return (
     <Box sx={{ maxWidth: 1480, mx: 'auto', pb: 8 }}>
       <Paper elevation={0} sx={{ borderRadius: 3, p: { xs: 2.4, md: 4 }, border: '1px solid', borderColor: 'divider',
@@ -154,10 +160,9 @@ export default function MetaStrategy() {
               <SparkIcon color="primary" />
               <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: '.15em', fontWeight: 800 }}>PROJECTS / STRATEGY</Typography>
             </Stack>
-            <Typography variant="h4" component="h1" sx={{ fontWeight: 900, letterSpacing: '-.045em', mt: .5 }}>プロジェクト、次の一手。</Typography>
+            <Typography variant="h4" component="h1" sx={{ fontWeight: 900, letterSpacing: '-.045em', mt: .5 }}>今やること・候補</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 760, lineHeight: 1.8 }}>
-              既存サイトや事業、制作・研究などのプロジェクトを横断し、新企画、方向転換、やめるべきこと、改善の優先順位を提案します。
-              趣味・動画・音楽・遊びの推薦は「Discover」に分離しました。
+              採用した仕事を優先順に表示します。候補を開いて採用すると、Workspace と Dots からも同じ仕事を確認できます。
             </Typography>
           </Box>
           <Button onClick={reload} disabled={loading} startIcon={<RefreshIcon />} variant="outlined">更新</Button>
@@ -178,7 +183,7 @@ export default function MetaStrategy() {
         <TextField size="small" fullWidth placeholder="テーマ・キーワードから探す" value={query}
           onChange={e => setQuery(e.target.value)} inputProps={{ 'aria-label':'提案を検索' }} />
         <Select value={filter} size="small" onChange={e => setFilter(e.target.value)} sx={{ minWidth: 150 }} aria-label="評価状態で絞り込み">
-          <MenuItem value="active">未判断・検討中</MenuItem><MenuItem value="all">すべて</MenuItem>
+          <MenuItem value="todo">今やること・候補</MenuItem><MenuItem value="active">未判断・検討中</MenuItem><MenuItem value="all">すべて</MenuItem>
           {Object.entries(STATUS).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
         </Select>
       </Stack>
@@ -188,7 +193,7 @@ export default function MetaStrategy() {
         <IdeaIcon color="disabled" sx={{ fontSize: 42 }} />
         <Typography variant="h6" sx={{ mt: 1.2 }}>該当する提案はありません</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          この画面ではプロジェクト関連の提案だけを表示します。
+          フィルターを変更すると、ほかの提案を確認できます。
         </Typography>
       </Paper>}
       {!loading && visible.length > 0 && <Box sx={{ display:'grid',

@@ -490,6 +490,8 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     await discoverReader.signalForLegacy(updated).catch(() => null);
     return structured(updated);
   }
+  if (name === "todo_board") return structured(await metaStore.board());
+  if (name === "todo_advance") return structured(await metaStore.advance(args));
   if (name === "meta_proposal_list") return structured(await metaStore.list(args));
   if (name === "meta_proposal_get") return structured(await metaStore.get(args));
   if (name === "meta_proposal_create") return structured(await metaStore.create(args));

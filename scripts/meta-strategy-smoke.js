@@ -9,6 +9,7 @@ const collection = () => ({
     const key = id || 'random';
     return { id: key, get: async () => snapshot(key, storage.get(key)) };
   },
+  where(field,op,value) {return {get:async()=>({docs:[...storage].filter(([,v])=>v[field]===value).map(([k,v])=>snapshot(k,v))})}},
   orderBy() { return {
     limit() { return { get: async () => ({ docs: [...storage.entries()]
       .map(([id, row]) => snapshot(id, row)) }) }; },
@@ -62,6 +63,31 @@ async function main() {
   assert.equal(listed.items.length, 2);
   assert.equal(listed.items.find(p => p.id === first.proposal.id).status, 'rejected');
   assert.equal(store.fingerprint('ＡＢ  Ｃ'), store.fingerprint('ab c'));
+  const {proposal:t}=await store.create({...sample,ideaKey:'finite',category:'todo'});
+  assert.equal((await store.board()).nextId,null);
+  const run=(action,expectedRevision,actor='a',note='')=>store.advance({action,expectedRevision,id:t.id,actor,note});
+  await assert.rejects(run('claim',1));
+  await store.feedback({id:t.id,status:'accepted',expectedRevision:1,feedback:'keep'});
+  assert.equal((await store.board()).nextId,t.id);
+  await run('claim',2);
+  await assert.rejects(run('claim',2,'b'));
+  await assert.rejects(run('finish',3,'b','wrong owner'));
+  await assert.rejects(run('finish',3));
+  await run('block',3,'a','await review');
+  assert.equal((await store.board()).nextId,null);
+  await run('resume',4,'b','review verified');
+  await run('claim',5,'b');
+  storage.get(t.id).execution.until='2000-01-01T00:00:00Z';
+  await assert.rejects(run('claim',6));
+  await run('resume',6,'c','no earlier output');
+  await run('claim',7,'c');
+  const done=await run('finish',8,'c','verified output');
+  assert.equal(done.status,'done');
+  assert.equal(done.feedback,'keep');
+  assert.equal((await store.board()).nextId,null);
+  const human=(await store.create({...sample,category:'todo-human',ideaKey:'human'})).proposal;
+  await store.feedback({id:human.id,status:'accepted',expectedRevision:1});
+  assert.equal((await store.board()).nextId,null);
   console.log('meta strategy: rejection/dedupe/revision contract OK');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
