@@ -493,6 +493,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   // Existing MCP Apps connections may predate todo_board. Keep reads on the established surface.
   if (name === "portal_workspace_contexts" && args.projectId === "room:todos") return structured(await metaStore.board());
   if (name === "portal_workspace_contexts" && args.projectId === "room:mail") return structured(await contextRegistry.listEvents({contextId:"chige-room-inbox",limit:100}));
+  if (name === "context_event_create" && args.contextId === "chige-room-inbox" && args.source === "room-meta") return structured(await metaStore.recordMeta(args, contextRegistry.addEvent));
   if (name === "context_event_create" && args.contextId === "chige-room-inbox") return structured(await contextRegistry.addEvent(args));
   if (name === "todo_board") return structured(await metaStore.board());
   if (name === "todo_advance") return structured(await metaStore.advance(args));

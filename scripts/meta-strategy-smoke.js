@@ -117,6 +117,18 @@ async function main() {
   const input=await candidate('needsInput',{origin:'dot-chige',nextStep:'本人が選ぶ'});
   await store.feedback({id:input.proposal.id,status:'accepted',expectedRevision:1});
   assert.equal((await store.board()).nextId,null);
+  const meta=require('../functions/roomMeta');
+  const ev=(revision,action,props={})=>({id:String(revision),kind:'finding',source:'room-meta',contextId:'chige-room-inbox',detail:JSON.stringify({id:'test-case',revision,action,note:'result',...props})});
+  const root=ev(1,'open',{type:'harness',title:'metric',parent:'site',observation:'zero',hypothesis:'wrong target',experiment:'measure outcomes',verify:'resolved'});
+  const pass=(n,caseId)=>ev(n,'pass',{caseId});
+  assert.equal(meta.project([root,pass(2,'a')]).invalid,1);
+  const seq=[root,ev(2,'try'),pass(3,'a')];
+  assert.equal(meta.project([...seq,pass(4,'a')]).invalid,1);
+  seq.push(pass(4,'b'));
+  assert.equal(meta.project([...seq].reverse()).open,0);
+  const result=meta.project([...seq,ev(5,'recur'),{...root,source:'workspace-user'},{...root,detail:'{'}]);
+  assert.equal(result.open,1);assert.equal(result.invalid,1);
+  assert.equal(result.items[0].recurrences,1);assert.equal(result.items[0].cases.length,0);
   console.log('meta strategy: rejection/dedupe/revision contract OK');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
