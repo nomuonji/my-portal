@@ -257,6 +257,13 @@ async function addEvent(input={}) {
    if(snap.exists)return;
    tx.set(ref,{contextId,kind,summary,detail:txt(input.detail,5000),source:txt(input.source,200)||'chat',
      sourceUrl:txt(input.sourceUrl,1000),createdAt:FieldValue.serverTimestamp()});
+   // Enqueue the owner's Room message in the same transaction as the message.
+   // The original event remains the source of truth.
+   if(contextId==='chige-room-inbox'&&txt(input.source,200)==='workspace-user') {
+     tx.set(db().collection('taskIntakeInbox').doc(ref.id),{
+       eventId:ref.id,state:'pending',createdAt:FieldValue.serverTimestamp()
+     });
+   }
  });
  const snap=await ref.get();
  return {id:ref.id,...snap.data(),createdAt:iso(snap.data().createdAt)};

@@ -66,9 +66,9 @@ module.exports = function mountTodo(root, read, save, onBoard) {
 }
 `);
   const groups = ['採用済み','候補','履歴'];
-  const phases = {ready:'着手可',running:'作業中',expired:'期限切れ・成果確認',blocked:'保留',human:'本人の作業',new:'未判断',considering:'検討中',done:'完了',rejected:'見送り'};
+  const phases = {ready:'着手可',running:'作業中',expired:'期限切れ・成果確認',blocked:'保留',human:'本人の作業',new:'未判断',considering:'検討中',done:'完了',rejected:'見送り',resolved:'現況で解決'};
   const priorities = {now:'最優先',soon:'次に',explore:'探索'};
-  const group = p => p.status === 'accepted' ? 0 : ['new','considering'].includes(p.status) ? 1 : 2;
+  const group = p => p.phase==='resolved' ? 2 : p.status === 'accepted' ? 0 : ['new','considering'].includes(p.status) ? 1 : 2;
   const bar = el('div','taskBar'), filters = el('div','filters'), search = el('input');
   search.type = 'search';
   search.placeholder = 'タスクを検索';
@@ -104,7 +104,8 @@ module.exports = function mountTodo(root, read, save, onBoard) {
     const rows = visible.filter(p => !q || [p.title,p.summary,p.reason,p.nextStep,p.context,p.execution?.owner,p.id].join(' ').toLowerCase().includes(q));
     if (opened === undefined) opened = rows.find(p => p.id === data.nextId)?.id || rows[0]?.id;
     list.replaceChildren();
-    if (tab === 2) list.append(el('div','hint','直近の完了・見送り（最大10件）'));
+    if (tab === 2) list.append(el('div','hint','直近の完了・見送り・解決（最大10件）'));
+    if (tab===1 && data.intake?.count) list.append(el('div','barHint','未整理の連絡 '+data.intake.count+'件。チゲが依頼を候補に整理するのを待っています。'));
     if (ranked && !q) {
       const strip = el('div','barHint');
       strip.style.cssText='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0 0 12px';
@@ -164,6 +165,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       }
       field(more,'関連項目',p.context?.join(' · '));
       field(more,'タスクID',p.id);
+      if(p.intakeResolution) field(more,'解決を確認した根拠',p.intakeResolution.evidence);
       const note = el('textarea');
       note.maxLength = 1800; note.placeholder = '判断理由や引き継ぎを記入'; note.setAttribute('aria-label','メモ');
       note.value = drafts.get(p.id) ?? p.feedback ?? '';
@@ -186,7 +188,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
         actions.append(action('採用する','accepted','primary'));
         if (p.status === 'new') actions.append(action('検討中にする','considering'));
         actions.append(action('見送る','rejected','quiet'));
-      } else if (tab === 2) actions.append(action('候補に戻す','new'));
+      } else if (tab === 2) { if (p.phase!=='resolved') actions.append(action('候補に戻す','new')); }
       else if (p.phase !== 'running') actions.append(action('完了にする','done','primary'),action('候補に戻す','new'));
       if (actions.childNodes.length) body.prepend(actions);
     });
