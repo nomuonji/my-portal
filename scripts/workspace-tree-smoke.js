@@ -39,3 +39,21 @@ test('Workspace uses the web task board and opens the room after initialization'
   assert.match(UI_HTML, /notify\("ui\/notifications\/initialized",[\s\S]*?setMode\("todo"\)/);
   assert.match(UI_HTML, /id="room"/);
 });
+
+test('room opens with the existing app tool and recovers on hosts without todo_board',async()=>{
+  const src=UI_HTML.slice(UI_HTML.indexOf('function asBoard('),UI_HTML.indexOf('function showMail('));
+  const run=(startup,call)=>require('node:vm').runInNewContext(src+'; readBoard()', {startup,call});
+  const board={items:[{id:'t',phase:'ready',isTodo:true}],nextId:'t'};
+  const initial=await run(Promise.resolve({board}),()=>assert.fail('redundant request'));
+  assert.equal(initial.nextId,'t');
+  const fallback=await run(null,async (name,args)=>{
+    assert.equal(name,'portal_workspace_contexts');assert.equal(args.projectId,'room:todos');return board;
+  });
+  assert.equal(fallback.items.length,1);
+  const legacy=await run(null,async name=>{
+    if(name!=='meta_proposal_list')throw Error('unknown tool');
+    return {items:[{id:'unrelated'},...board.items]};
+  });
+  assert.equal(legacy.partial,true);assert.equal(legacy.items.length,1);assert.equal(legacy.nextId,'t');
+  await assert.rejects(run(null,async()=>({})),/一覧/);
+});

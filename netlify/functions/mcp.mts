@@ -490,6 +490,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     await discoverReader.signalForLegacy(updated).catch(() => null);
     return structured(updated);
   }
+  // Existing MCP Apps connections may predate todo_board. Keep reads on the established surface.
+  if (name === "portal_workspace_contexts" && args.projectId === "room:todos") return structured(await metaStore.board());
+  if (name === "portal_workspace_contexts" && args.projectId === "room:mail") return structured(await contextRegistry.listEvents({contextId:"chige-room-inbox",limit:100}));
+  if (name === "context_event_create" && args.contextId === "chige-room-inbox") return structured(await contextRegistry.addEvent(args));
   if (name === "todo_board") return structured(await metaStore.board());
   if (name === "todo_advance") return structured(await metaStore.advance(args));
   if (name === "meta_proposal_list") return structured(await metaStore.list(args));
@@ -642,9 +646,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     // Reuse the existing globally registered MCP tool for the Skill Dojo UI.
     // ChatGPT may cache tools/list across a plugin connection, even as the
     // HTML resource and deployed server are refreshed. Avoid a new tool name.
-    const [world, activeBases] = await Promise.all([
+    const [world, activeBases, board] = await Promise.all([
       worldMap.getWorkspaceIndex(),
       explorationBaseStore.list({ status: "active" }),
+      metaStore.board().catch(() => null),
     ]);
     const projects = (world.projects || []).filter((p: any) => p && p.id).map((p: any) => ({
       id: p.id, name: p.name, status: p.status, description: p.description,
@@ -682,8 +687,8 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
       warnings: [],
     }));
     return {
-      content: [{ type: "text", text: "Opened My Portal Workspace. Select a Skill Dojo or Project/Context." }],
-      structuredContent: { projects, dojos, skillPacks:world.skillPacks || [], warnings:world.warnings || [] },
+      content: [{ type: "text", text: "チゲの部屋を開きました。机の上、連絡帳、評価・改善から選べます。" }],
+      structuredContent: { board, projects, dojos, skillPacks:world.skillPacks || [], warnings:world.warnings || [] },
     };
   }
   if (name === "portal_workspace_contexts") {
