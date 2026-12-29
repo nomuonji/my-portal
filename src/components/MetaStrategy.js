@@ -121,6 +121,7 @@ function ProposalCard({ proposal, onSaved }) {
 export default function MetaStrategy() {
   const root = React.useRef(null);
   const [general, showGeneral] = useState(false);
+  const [globalOpen, setGlobalOpen] = useState(false);
   const [version, reload] = useState(0);
   useEffect(() => {
     mountTodo(root.current, () => request('?resource=todo_board'),
@@ -134,8 +135,11 @@ export default function MetaStrategy() {
         {!general && <Button onClick={()=>reload(v=>v+1)} startIcon={<RefreshIcon />} variant="outlined">更新</Button>}
       </Stack>
     </Stack>
-    {!general && <RoomGlobalOverview revision={version} />}
     <div hidden={general} ref={root} />
+    {!general && <Box component="details" onToggle={e=>setGlobalOpen(e.currentTarget.open)} sx={{mt:2}}>
+      <Box component="summary" sx={{cursor:"pointer",fontWeight:700,mb:1}}>全体イマココを開く</Box>
+      {globalOpen && <RoomGlobalOverview revision={version} />}
+    </Box>}
     {general && <GeneralIdeas />}
   </Box>;
 }
