@@ -78,6 +78,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
   bar.append(filters,search);
   wrap.append(style,msg,bar,list,el('div','foot','採用すると Workspace と Dots の作業リストに入ります。公開や投稿は別の操作です。繰り返す仕事は Linear で管理します。'));
   root.replaceChildren(wrap);
+  let expanded = false;
   let data, tab, opened, busy = false;
   const drafts = new Map();
   const tabs = groups.map((name,i) => {
@@ -95,11 +96,25 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       b.lastChild.textContent = buckets[i].length;
     });
     const q = search.value.trim().toLowerCase();
-    const rows = buckets[tab].filter(p => !q || [p.title,p.summary,p.reason,p.nextStep,p.context,p.execution?.owner,p.id].join(' ').toLowerCase().includes(q));
+    const ids = data.recommendedIds;
+    const ranked = tab === 1 && Array.isArray(ids);
+    const picks = ranked ? ids.map(id=>buckets[1].find(p=>p.id===id)).filter(Boolean) : [];
+    const other = ranked ? buckets[1].filter(p=>!ids.includes(p.id)) : [];
+    const visible = ranked ? picks.concat(expanded || q ? other : []) : buckets[tab];
+    const rows = visible.filter(p => !q || [p.title,p.summary,p.reason,p.nextStep,p.context,p.execution?.owner,p.id].join(' ').toLowerCase().includes(q));
     if (opened === undefined) opened = rows.find(p => p.id === data.nextId)?.id || rows[0]?.id;
     list.replaceChildren();
     if (tab === 2) list.append(el('div','hint','直近の完了・見送り（最大10件）'));
-    if (!rows.length) {
+    if (ranked && !q) {
+      const strip = el('div','barHint');
+      strip.style.cssText='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0 0 12px';
+      strip.append(el('strong','',picks.length ? 'いまのおすすめ · '+picks.length : 'いま推薦できる仕事はありません'));
+      if (other.length) strip.append(button(expanded?'ほかの候補を閉じる':'ほかの候補も見る · '+other.length,()=>{
+        expanded=!expanded; opened=undefined; render();
+      }));
+      list.append(strip);
+    }
+    if (!rows.length && !(ranked && !q && other.length)) {
       const empty = el('div','emptyState',q ? 'この一覧に一致するタスクはありません。' : ['採用済みの仕事はありません。','判断待ちの候補はありません。','完了・見送りの履歴はありません。'][tab]);
       if (q) empty.append(button('検索を解除',()=>tabs[tab].click()));
       else if (tab !== 1 && buckets[1].length) empty.append(button('候補を見る',()=>tabs[1].click()));
@@ -113,9 +128,10 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       head.setAttribute('aria-expanded',String(open));
       const line = el('span','line');
       const human = p.category === 'todo-human' || (p.origin === '全体タスク候補の整理' && p.context?.includes('MY-48'));
-      line.append(el('span','tag' + (['expired','blocked','human'].includes(p.phase) ? ' warn' : ''), p.id === data.nextId ? '次に着手' : p.phase === 'new' ? priorities[p.priority] || '候補' : phases[p.phase]));
+      line.append(el('span','tag' + (['expired','blocked','human'].includes(p.phase) ? ' warn' : ''), p.id === data.nextId ? '次に着手' : p.phase === 'new' ? (ranked ? (ids.includes(p.id) ? (ids[0]===p.id ? 'おすすめ' : '次の候補') : '参考') : priorities[p.priority] || '候補') : phases[p.phase]));
       if (tab === 1) line.append(el('span','hint',human ? '本人の作業' : 'AIの作業'));
-      if (open && p.context?.length) line.append(el('span','hint',p.context.slice(0,2).join(' · ')));
+      if (p.focus) line.append(el('span','hint',p.focus));
+      else if (open && p.context?.length) line.append(el('span','hint',p.context.slice(0,2).join(' · ')));
       head.append(line,el('span','',p.title),el('span','arrow',open ? '−' : '＋'));
       row.append(head); list.append(row);
       if (!open) return;
@@ -131,7 +147,10 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       field(step,'担当期限',ex.until && new Date(ex.until).toLocaleString('ja-JP'));
       field(step,'作業メモ',ex.note);
       if (step.childNodes.length) body.append(step);
-      if (tab === 1) field(body,'今やる理由',p.reason);
+      if (tab === 1) {
+        field(body,'今やる理由',p.reason);
+        if (ranked && ids.includes(p.id)) field(body,'現状の根拠',p.evidence?.find(e=>e.label==='現状')?.observation);
+      }
       const more = el('details');
       more.append(el('summary','','根拠・注意点・メモ'));
       if (tab !== 1) field(more,'提案理由',p.reason);
@@ -155,7 +174,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
         try {
           await save({id:p.id,status,feedback:note.value,expectedRevision:p.revision});
           drafts.delete(p.id); opened = undefined;
-          if (tab === 1 && status === 'accepted' && data.items.filter(t=>group(t)===1).length === 1) tab = 0;
+          if (tab === 1 && status === 'accepted' && (data.items.filter(t=>group(t)===1).length === 1 || (data.recommendedIds?.length===1 && data.recommendedIds[0]===p.id))) tab = 0;
           await refresh(status === p.status ? 'メモを保存しました' : '「' + p.title + '」を' + ({accepted:'採用しました',new:'候補に戻しました',considering:'検討中にしました',rejected:'見送りました',done:'完了にしました'})[status]);
         } catch (e) { failure(e); }
         finally { busy = false; wrap.inert = false; msg.scrollIntoView({block:'nearest'}); }

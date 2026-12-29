@@ -121,6 +121,26 @@ function phase(p) {
   if (p.execution?.state === 'blocked') return 'blocked';
   return p.category === 'todo-human' || (p.context || []).includes('MY-48') && p.origin === '全体タスク候補の整理' ? 'human' : 'ready';
 }
+// Presentation only. Never change adoption, assignment or user feedback.
+function focusOf(p) {
+  const refs = new Set(p.context || []);
+  const improvement = ['W1Ezf9gmcFe7nwYePmd0','activity:W1Ezf9gmcFe7nwYePmd0','autonomous-capability-development'].some(k=>refs.has(k));
+  const sns = ['MY-47','q0ySa5XOqGvywnNtjpmU','tweets-operator'].some(k=>refs.has(k));
+  const sites = ['MY-46','sites-operator','site-operations-bing-measurement'].some(k=>refs.has(k));
+  const revenue = ['MY-45','alchemy-system','context:alchemy-system'].some(k=>refs.has(k));
+  return [sns && 'SNS運用',sites && 'サイト運用',!sns && !sites && revenue && 'エッジ錬金',improvement && '自己改善'].filter(Boolean).join(' × ');
+}
+function hasRecentBasis(p, now) {
+  if (!p.focus) return false;
+  if (p.category !== 'todo' || !['now','soon'].includes(p.priority) || p.phase !== 'new') return false;
+  const evidence = p.evidence || [];
+  const current = label => evidence.find(e => {
+    const age = now - Date.parse(e.checkedAt);
+    return e.label === label && e.observation?.trim() && age >= 0 && age < 7*86400000;
+  });
+  const need = current('必要性'), gap = current('現状');
+  return Boolean(need && gap && need.observation.trim() !== gap.observation.trim());
+}
 async function board() {
   const ref = db().collection(COLLECTION);
   const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
@@ -130,12 +150,18 @@ async function board() {
   const priority = [...PRIORITIES];
   rows.sort((a,b)=>rank.indexOf(a.phase)-rank.indexOf(b.phase) ||
     priority.indexOf(a.priority)-priority.indexOf(b.priority) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  for (const p of rows) p.focus = focusOf(p);
+  const now = Date.now();
+  const recommended = rows.filter(p => hasRecentBasis(p, now))
+    .sort((a,b) => priority.indexOf(a.priority)-priority.indexOf(b.priority) ||
+      String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
+  const recommendedIds = recommended.map(p=>p.id);
   const next = rows.find(p=>p.phase==='ready');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {nextId:next?.id || null, needsCandidates:!next && !candidates.length, candidates:candidates.length,
-    guidance:next ? '担当重複・現況を確認し、着手前に claim。' : candidates.length ?
-      '候補を本人に提示。保留の解除条件と期限切れの実成果も確認。' :
-      '担当正本と既存成果から次の有限タスクを発見し、重複を除き meta_proposal_create で提案。',
+  return {nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
+    guidance:next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
+      'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
+      'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。',
     items:rows.filter(p=>!['done','rejected'].includes(p.phase)).concat(
       rows.filter(p=>['done','rejected'].includes(p.phase)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,10))};
 }
