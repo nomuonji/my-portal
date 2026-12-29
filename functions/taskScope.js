@@ -8,7 +8,7 @@ const collection='metaStrategyProposals';
 const str=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^meta-[a-f0-9]{30}$/.test(id);
 const verdicts=['standalone','covered','out_of_scope','needs_context'];
-const basisTypes=['user_request','owner_state','artifact','decision'];
+const basisTypes=['user_request','owner_state','artifact','decision','observed_need'];
 const isTodo=p=>['todo','todo-human'].includes(p.category)||p.origin==='全体タスク候補の整理';
 function state(p,byId,now=Date.now()){
   if(p.status!=='new')return null;
@@ -40,6 +40,8 @@ function validate(input){
   const kinds=new Set(basis.map(b=>b.type));
   if(verdict!=='needs_context' && (kinds.size<2 || ![...kinds].some(k=>['owner_state','artifact'].includes(k))))
     throw Error('Check both intent and actual work or artifacts before deciding scope');
+  if(verdict==='standalone'&&!['user_request','decision','observed_need'].some(k=>kinds.has(k)))
+    throw Error('A documented need or decision is required for a standalone task');
   if(verdict==='out_of_scope'&&!['user_request','decision'].some(k=>kinds.has(k)))
     throw Error('An explicit user decision or request is required to exclude scope');
   if(verdict==='covered'&&(!idOK(input.parentId)||input.parentId===input.id||!Number.isInteger(input.parentRevision)))
@@ -71,7 +73,7 @@ async function review(input={}){
         throw Error('Refresh and confirm the covering parent first');
     }
     const next=old.revision+1,at=new Date().toISOString();
-    const need=v.basis.find(b=>['user_request','decision'].includes(b.type));
+    const need=v.basis.find(b=>['user_request','decision','observed_need'].includes(b.type));
     const gap=v.basis.find(b=>['owner_state','artifact'].includes(b.type));
     const entry=(label,b)=>({label,observation:b.observation,checkedAt:at,
       url:/^https?:\/\//i.test(b.ref)?b.ref:''});

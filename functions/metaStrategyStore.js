@@ -146,7 +146,7 @@ function freshEvidence(p,label,now) {
 }
 function hasRecentBasis(p, now) {
   if (humanStep(p)) return false;
-  if (p.category !== 'todo' || !['now','soon'].includes(p.priority) || p.phase !== 'new') return false;
+  if (!isTodo(p) || p.category==='todo-human' || !['now','soon'].includes(p.priority) || p.phase !== 'new') return false;
   const need=freshEvidence(p,'必要性',now), gap=freshEvidence(p,'現状',now);
   return Boolean(need && gap && need.observation.trim() !== gap.observation.trim());
 }
@@ -183,7 +183,11 @@ async function board() {
   const score=p=>position.get(p.id)??100;
   const requested=p=>Number(Boolean(freshEvidence(p,'本人依頼',now)));
   const eligible=rows.filter(p=>hasRecentBasis(p,now) && (!related(p.id)||position.has(p.id)));
-  const needsScopeReviewIds=eligible.filter(p=>p.scopeState==='unreviewed').map(p=>p.id);
+  // Stale or incomplete evidence must trigger a review rather than making
+  // an otherwise relevant task disappear from discovery.
+  const reviewable=rows.filter(p=>p.phase==='new'&&!humanStep(p)&&['now','soon'].includes(p.priority)&&p.scopeState==='unreviewed')
+    .sort((a,b)=>priority.indexOf(a.priority)-priority.indexOf(b.priority)||String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const needsScopeReviewIds=reviewable.map(p=>p.id);
   const recommended = eligible.filter(p => p.scopeState==='standalone')
     .sort((a,b) => requested(b)-requested(a)||priority.indexOf(a.priority)-priority.indexOf(b.priority)||score(a)-score(b) ||
       String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
