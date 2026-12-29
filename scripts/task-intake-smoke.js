@@ -126,6 +126,14 @@ async function main(){
     reason:'比較に必要な資料が不足している',nextStep:'資料を比較し、使用条件を記録する。'}});
   assert.equal((await store.get({id:child.id})).scopeReview.previous.title,'比較のために資料を一件読む');
   await assert.rejects(scope.review({...review,id,expectedRevision:3}),/unchanged/);
+  const legacy=(await store.create({ideaKey:'legacy',title:'公開後の計測結果を検収する',
+    summary:'公開後の計測が設定どおり受信されるか確認する。',reason:'検収が残っている',nextStep:'受信を確認する',
+    category:'cross-cutting',origin:'全体タスク候補の整理',priority:'now'})).proposal;
+  assert.ok((await store.board()).needsScopeReviewIds.includes(legacy.id));
+  await scope.review({...review,id:legacy.id});
+  assert.ok((await store.board()).recommendedIds.includes(legacy.id));
+  await assert.rejects(scope.review({...review,id:child.id,expectedRevision:3,
+    basis:[basis[1],{type:'owner_state',observation:'未完了',ref:'台帳'}]}),/documented need/);
   console.log('task intake: source, queue, dedupe, decision and resolution contracts OK');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

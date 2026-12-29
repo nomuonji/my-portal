@@ -32,7 +32,7 @@ const TOOLS = [
       alternative:STR('The too broad, too narrow, overlapping or unnecessary alternative considered.',700),
       reason:STR('Why this verdict follows from the sources.',1000),
       basis:{type:'array',minItems:1,maxItems:5,items:{type:'object',additionalProperties:false,required:['type','observation','ref'],properties:{
-        type:{type:'string',enum:['user_request','owner_state','artifact','decision']},
+        type:{type:'string',enum:['user_request','owner_state','artifact','decision','observed_need']},
         observation:STR('What was actually observed.',700),ref:STR('Source link or identifiable record.',1000)}}},
       parentId:STR('Covering proposal ID for covered.',100),parentRevision:{type:'integer',minimum:1},
       refinement:{type:'object',additionalProperties:false,required:['title','summary','reason','nextStep'],properties:{
