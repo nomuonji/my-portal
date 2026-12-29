@@ -131,6 +131,7 @@ function makeIntake(deps = {}) {
     try { payload=JSON.parse(input.detail); } catch { throw Error('Invalid task intake JSON'); }
     if (payload.operation==='review') return review(payload.args);
     if (payload.operation==='resolve') return store().resolveIntake(payload.args);
+    if (payload.operation==='scope') return require('./taskScope').review(payload.args);
     throw Error('Unknown task intake operation');
   }
   return {pending,review,fromEvent};
