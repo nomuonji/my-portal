@@ -145,7 +145,10 @@ function hasRecentBasis(p, now) {
   const need = current('必要性'), gap = current('現状');
   return Boolean(need && gap && need.observation.trim() !== gap.observation.trim());
 }
+const roomMeta=require('./roomMeta');
+async function recordMeta(args,addEvent){return roomMeta.record(db(),args,addEvent)}
 async function board() {
+  const issues=roomMeta.load(db()).catch(()=>null);
   const ref = db().collection(COLLECTION);
   const readings = require('./roomSignals').load(db());
   const groups = await Promise.all([['category','todo'],['category','todo-human'],['origin','全体タスク候補の整理']]
@@ -179,7 +182,7 @@ async function board() {
   const recheck=attention.filter(s=>s.stale||s.state==='blocked').map(s=>s.scope);
   const guidance = (recheck.length?'再確認が必要。'+recheck.join('、')+'。待ちを全体に広げない。':'')+(operational ? '既存担当の進行・権限を照合。'+operational.followup+' 改善も併走。'+operational.fix+' '+operational.verify+' 単発候補の採用とは別。' : '');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
+  return {room:roomMeta.routes,metaIssues:await issues,signals,decisionIds,nextId:next?.id || null, recommendedIds, needsCandidates:!next && !recommended.length, candidates:candidates.length,
     guidance:guidance+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
       'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
@@ -216,4 +219,4 @@ async function advance({id,expectedRevision,actor,action,note}) {
   });
   return get({id});
 }
-module.exports = { board, advance, COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };
+module.exports = { recordMeta, board, advance, COLLECTION, list, get, create, feedback, fingerprint, normalizeLens };
