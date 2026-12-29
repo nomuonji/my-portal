@@ -31,3 +31,30 @@ test('empty or missing positions do not become running work',()=>{
   ]}]}});
   assert.deepEqual(out.roots[0].branches[0].entries,[]);
 });
+
+test('Workspace reads the global tree only when opened and ignores stale results',async()=>{
+  const html=require('../functions/mcpWorkspaceApp').UI_HTML;
+  const start=html.indexOf('  function loadGlobalIfOpen(){');
+  const end=html.indexOf('  $("voice")',start);
+  assert.ok(start>=0&&end>start);
+  const elements={'global-view':{open:false},'global-roots':{},'global-time':{}};
+  let calls=0,active=true,resolve,rendered=[];
+  const call=(name,args)=>{
+    calls++;
+    assert.equal(name,'portal_workspace_contexts');
+    assert.equal(args.projectId,'room:global');
+    return new Promise(r=>{resolve=r});
+  };
+  const initialize=new Function('$','call','current','renderRoomGlobal',html.slice(start,end));
+  initialize(id=>elements[id],call,()=>active,d=>rendered.push(d));
+  assert.equal(calls,0);
+  elements['global-view'].open=true;
+  elements['global-view'].ontoggle();
+  assert.equal(calls,1);
+  active=false;
+  resolve({roots:[]});
+  await Promise.resolve();
+  assert.deepEqual(rendered,[]);
+  elements['global-view'].ontoggle();
+  assert.equal(calls,1);
+});
