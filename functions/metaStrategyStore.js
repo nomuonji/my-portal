@@ -132,17 +132,20 @@ function focusOf(p) {
   const sns = ['MY-47','q0ySa5XOqGvywnNtjpmU','tweets-operator'].some(k=>refs.has(k));
   const sites = ['MY-46','sites-operator','site-operations-bing-measurement'].some(k=>refs.has(k));
   const revenue = ['MY-45','alchemy-system','context:alchemy-system'].some(k=>refs.has(k));
-  return [sns && 'SNS運用',sites && 'サイト運用',!sns && !sites && revenue && 'エッジ錬金',improvement && '自己改善'].filter(Boolean).join(' × ');
+  const planning = refs.has('nomuonji/market-atlas');
+  return [sns && 'SNS運用',sites && 'サイト運用',!sns && !sites && revenue && 'エッジ錬金',improvement && '自己改善',planning && '市場企画'].filter(Boolean).join(' × ') ||
+    (p.lens==='personal'?'日常':p.lens==='curiosity'?'関心・探索':p.lens==='cross-cutting'?'横断':'個別案件');
+}
+function freshEvidence(p,label,now) {
+  return (p.evidence||[]).find(e=>{
+    const age=now-Date.parse(e.checkedAt);
+    return e.label===label && e.observation?.trim() && age>=0 && age<7*86400000;
+  });
 }
 function hasRecentBasis(p, now) {
-  if (!p.focus || humanStep(p)) return false;
+  if (humanStep(p)) return false;
   if (p.category !== 'todo' || !['now','soon'].includes(p.priority) || p.phase !== 'new') return false;
-  const evidence = p.evidence || [];
-  const current = label => evidence.find(e => {
-    const age = now - Date.parse(e.checkedAt);
-    return e.label === label && e.observation?.trim() && age >= 0 && age < 7*86400000;
-  });
-  const need = current('必要性'), gap = current('現状');
+  const need=freshEvidence(p,'必要性',now), gap=freshEvidence(p,'現状',now);
   return Boolean(need && gap && need.observation.trim() !== gap.observation.trim());
 }
 const roomMeta=require('./roomMeta');
@@ -170,8 +173,9 @@ async function board() {
     if(s.state==='active'&&!s.stale)position.set(s.taskId,position.size);
   }
   const score=p=>position.get(p.id)??100;
+  const requested=p=>Number(Boolean(freshEvidence(p,'本人依頼',now)));
   const recommended = rows.filter(p => hasRecentBasis(p, now) && (!related(p.id)||position.has(p.id)))
-    .sort((a,b) => score(a)-score(b)||priority.indexOf(a.priority)-priority.indexOf(b.priority) ||
+    .sort((a,b) => requested(b)-requested(a)||priority.indexOf(a.priority)-priority.indexOf(b.priority)||score(a)-score(b) ||
       String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
   const recommendedIds = recommended.map(p=>p.id);
   const next = rows.filter(p=>p.phase==='ready').sort((a,b)=>score(a)-score(b))[0];
