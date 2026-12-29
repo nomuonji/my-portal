@@ -166,7 +166,7 @@ module.exports = function mountTodo(root, read, save, onBoard) {
         }
       }
       field(more,'関連項目',p.context?.join(' · '));
-      if(p.scopeReview){field(more,'依頼の目的',p.scopeReview.goal);field(more,'成果の範囲',p.scopeReview.boundary);field(more,'比較した切り方',p.scopeReview.alternative);field(more,'粒度の判断理由',p.scopeReview.reason);if(p.scopeReview.parentId)field(more,'含まれる候補',p.scopeReview.parentId);}
+      if(p.scopeReview){field(more,'依頼の目的',p.scopeReview.goal);field(more,'成果の範囲',p.scopeReview.boundary);field(more,'比較した切り方',p.scopeReview.alternative);field(more,'粒度の判断理由',p.scopeReview.reason);if(p.scopeReview.parentId)field(more,'含まれる候補',p.scopeReview.parentId);for(const b of p.scopeReview.basis||[])field(more,'確認した根拠',b.observation+' · '+b.ref);}
       field(more,'タスクID',p.id);
       if(p.intakeResolution) field(more,'解決を確認した根拠',p.intakeResolution.evidence);
       const note = el('textarea');

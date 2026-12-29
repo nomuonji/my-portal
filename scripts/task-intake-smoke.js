@@ -78,6 +78,8 @@ async function main(){
   await assert.rejects(scope.review({...review,basis:[basis[0]]}),/intent and actual/);
   const reviewed=await scope.review(review);
   assert.equal(reviewed.revision,2);
+  assert.equal(reviewed.evidence.find(e=>e.label==='現状').observation,basis[1].observation);
+  assert.equal(reviewed.scopeReview.previous.evidence.length,3);
   assert.equal((await store.board()).recommendedIds[0],id);
   await assert.rejects(scope.review(review),/unchanged/);
   await intake.review({sourceType:'workspace_user_event',eventId:'user-2',items:[],noTaskReason:'conversation_only'});

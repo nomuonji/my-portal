@@ -71,13 +71,20 @@ async function review(input={}){
         throw Error('Refresh and confirm the covering parent first');
     }
     const next=old.revision+1,at=new Date().toISOString();
-    const previous=v.refinement?{title:old.title,summary:old.summary,reason:old.reason,nextStep:old.nextStep}:null;
+    const need=v.basis.find(b=>['user_request','decision'].includes(b.type));
+    const gap=v.basis.find(b=>['owner_state','artifact'].includes(b.type));
+    const entry=(label,b)=>({label,observation:b.observation,checkedAt:at,
+      url:/^https?:\/\//i.test(b.ref)?b.ref:''});
+    const evidence=v.verdict==='standalone'&&need&&gap?
+      [entry('必要性',need),entry('現状',gap),...(need.type==='user_request'?[entry('本人依頼',need)]:[])]:null;
+    const previous=v.refinement||evidence?{title:old.title,summary:old.summary,reason:old.reason,
+      nextStep:old.nextStep,evidence:old.evidence||[]}:null;
     const review={verdict:v.verdict,goal:v.goal,boundary:v.boundary,alternative:v.alternative,reason:v.reason,
       basis:v.basis,reviewedAt:at,proposalRevision:next,
       ...(v.verdict==='covered'?{parentId:input.parentId,parentRevision:input.parentRevision}:{}),
       ...(previous?{previous}:{})};
     const history=[...(old.scopeReviewHistory||[]),...(old.scopeReview?[old.scopeReview]:[])].slice(-5);
-    tx.update(ref,{...(v.refinement||{}),scopeReview:review,scopeReviewHistory:history,
+    tx.update(ref,{...(v.refinement||{}),...(evidence?{evidence}:{}),scopeReview:review,scopeReviewHistory:history,
       revision:next,updatedAt:FieldValue.serverTimestamp()});
   });
   return require('./metaStrategyStore').get({id:input.id});
