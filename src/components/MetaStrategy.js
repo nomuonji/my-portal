@@ -1,3 +1,4 @@
+import RoomGlobalOverview from './RoomGlobalOverview';
 import mountTodo from './todoBoard';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { auth } from '../firebase';
@@ -133,6 +134,7 @@ export default function MetaStrategy() {
         {!general && <Button onClick={()=>reload(v=>v+1)} startIcon={<RefreshIcon />} variant="outlined">更新</Button>}
       </Stack>
     </Stack>
+    {!general && <RoomGlobalOverview revision={version} />}
     <div hidden={general} ref={root} />
     {general && <GeneralIdeas />}
   </Box>;
