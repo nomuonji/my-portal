@@ -130,7 +130,8 @@ module.exports = function mountTodo(root, read, save, onBoard) {
       const human = p.category === 'todo-human' || (p.origin === '全体タスク候補の整理' && p.context?.includes('MY-48'));
       line.append(el('span','tag' + (['expired','blocked','human'].includes(p.phase) ? ' warn' : ''), p.id === data.nextId ? '次に着手' : p.phase === 'new' ? (ranked ? (ids.includes(p.id) ? (ids[0]===p.id ? 'おすすめ' : '次の候補') : '参考') : priorities[p.priority] || '候補') : phases[p.phase]));
       if (tab === 1) line.append(el('span','hint',human ? '本人の作業' : 'AIの作業'));
-      if (open && p.context?.length) line.append(el('span','hint',p.context.slice(0,2).join(' · ')));
+      if (p.focus) line.append(el('span','hint',p.focus));
+      else if (open && p.context?.length) line.append(el('span','hint',p.context.slice(0,2).join(' · ')));
       head.append(line,el('span','',p.title),el('span','arrow',open ? '−' : '＋'));
       row.append(head); list.append(row);
       if (!open) return;
