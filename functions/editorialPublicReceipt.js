@@ -24,7 +24,7 @@ const contextSchema={type:'object',additionalProperties:false,required:contextKe
 function validContext(c,excerpt,policy){
  if(!exact(c,contextKeys)||typeof c.siteId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(c.siteId)||
   typeof c.repository!=='string'||!/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(c.repository)||c.repository.split('/').some(x=>x==='.'||x==='..')||
-  !hex(c.fullSha)||typeof excerpt!=='string'||!excerpt||![V1,V3].includes(policy)||
+  !hex(c.fullSha)||typeof excerpt!=='string'||!excerpt||/[\uD800-\uDFFF]/u.test(excerpt)||![V1,V3].includes(policy)||
   !(c.bodyExtractorVersion===null||typeof c.bodyExtractorVersion==='string'&&/^[a-z0-9-]{1,100}$/.test(c.bodyExtractorVersion))||
   (policy===V3&&sha(excerpt)!==c.fullSha))return false;
  try{
@@ -32,7 +32,7 @@ function validContext(c,excerpt,policy){
   // This context is a binding, not a server-side URL fetch or publication
   // claim. The receiving writer still verifies the actual registered origin,
   // canonical/indexable live body and exact deterministic sample.
-  return typeof c.canonicalUrl==='string'&&c.canonicalUrl.length<=500&&u.href===c.canonicalUrl&&u.protocol==='https:'&&
+  return typeof c.canonicalUrl==='string'&&c.canonicalUrl.length<=500&&u.href===c.canonicalUrl&&u.protocol==='https:'&&!/[?#]/.test(c.canonicalUrl)&&!/%(?:2f|5c|25)/i.test(u.pathname)&&!/\/{2,}/.test(u.pathname)&&
    (/^(?:[a-z0-9-]+\.)+antonbase\.com$/.test(u.hostname)||['ja.kokeniwa.net','en.kokeniwa.net','english-learner.pages.dev','inkya-deck.pages.dev','curio-elq.pages.dev','the-annotated-world.pages.dev'].includes(u.hostname))&&
    !/(?:porn|jav|fuzoku|adult|actress|sexless|cheat|medical|diagnos|patient|personality|症例|人物|医療|病気)/i.test(path)&&
    !u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.pathname!=='/'&&u.pathname.length<=300&&
