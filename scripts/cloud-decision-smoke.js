@@ -342,6 +342,7 @@ test('explicit public receipt signs only a fresh native result with the dedicate
   {...args,receiptContext:{...context,canonicalUrl:'https://example.org/jobs/fixture'}},
   {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/private/fixture'}},
   {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/jobs/fixture?token=x'}},
+  ...['https://job.antonbase.com/jobs/fixture?','https://job.antonbase.com/jobs/fixture#','https://job.antonbase.com/jobs/a%2fb','https://job.antonbase.com/jobs/a%5Cb','https://job.antonbase.com/jobs/a%25b','https://job.antonbase.com/jobs//fixture'].map(canonicalUrl=>({...args,receiptContext:{...context,canonicalUrl}})),
   {...args,receiptContext:{...context,canonicalUrl:'https://ja.chon-mage.com/fixture'}},
   {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/medical/fixture'}},
   {...args,receiptContext:{...context,unexpected:'x'}},
@@ -385,9 +386,27 @@ test('bounded excerpt context is bound but never certifies the caller full body;
  assert.equal(verify(null,Buffer.from(canonicalJson(r.publicReceipt.payload)),publicKey,Buffer.from(r.publicReceipt.signature,'base64url')),true);
  // A different caller URL does not make identical provider text newly scored.
  assert.equal((await editorialRank({...freshArgs,receiptContext:{...ctx,canonicalUrl:'https://wiki.antonbase.com/another'}},deps)).publicReceipt,null);
- for(const status of [402,429,403]){
+ const before=calls;
+ assert.equal((await editorialRank({...args,excerpts:['Legacy lone surrogate '+String.fromCharCode(0xD800)]},deps)).publicReceipt,null);
+ assert.equal(calls,before);
+ for(const status of [402,429,403,401]){
   const out=await editorialRank({...args,excerpts:[excerpt+' status '+status]}, {...deps,fetcher:async()=>({ok:false,status})});
   assert.equal(out.mode,'unavailable');assert.equal(out.publicReceipt,null);
  }
  assert.equal((await editorialRank({...args,excerpts:[excerpt+' invalid']},{...deps,fetcher:async()=>response({success:false})})).publicReceipt,null);
+});
+
+test('coalesced receipt calls mint only the actual fresh reply',async()=>{
+ const {generateKeyPairSync,createHash}=require('node:crypto'),{PRIVATE_KEY_ENV}=require('../functions/editorialPublicReceipt');
+ const {privateKey}=generateKeyPairSync('ed25519');
+ const read=n=>n===PRIVATE_KEY_ENV?privateKey.export({type:'pkcs8',format:'der'}).toString('base64'):'';
+ const excerpt='Simultaneous singleton public receipt fixture with a clear reader task.';
+ const sha=x=>createHash('sha256').update(x).digest('hex');
+ const args={nonSensitive:true,excerpts:[excerpt],receiptContext:{siteId:'test',repository:'nomuonji/test',canonicalUrl:'https://wiki.antonbase.com/guide',fullSha:sha(excerpt),bodyExtractorVersion:null}};
+ let calls=0;
+ const deps={read,configProvider:()=>({account:'fixture-signed-concurrent',token:'fixture'}),fetcher:async()=>{calls++;await Promise.resolve();return response(contractGood(1));}};
+ const results=await Promise.all([editorialRank(args,deps),editorialRank(args,deps)]);
+ assert.equal(calls,1);
+ assert.equal(results.filter(r=>r.publicReceipt&&r.cached===false).length,1);
+ assert.equal(results.filter(r=>r.publicReceipt===null&&r.reason==='PUBLIC_RECEIPT_FRESH_NATIVE_REQUIRED').length,1);
 });
