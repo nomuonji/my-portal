@@ -426,3 +426,11 @@ test('public receipt signing health view exposes only configured and public key 
  assert.match(block,/request\.method==="GET"&&new URL\(request\.url\)\.search==="\?view=public-receipt-signing"[\s\S]*?return json\(\{publicReceiptSigning:cloudDecision\.publicReceiptSigningStatus\(\)\},200,\{'Cache-Control':'no-store'\}\);[\s\S]*?const credentialsConfigured/);
  assert.equal(JSON.stringify(publicReceiptSigningStatus(n=>n===PRIVATE_KEY_ENV?secret:'')).includes(secret),false);
 });
+
+
+test('signed receipt context admits finalized authorized publication text without certifying publication',()=>{
+ const description=TOOLS.find(t=>t.name==='editorial_quality_check').description;
+ for(const phrase of ['finalized, publication-authorized non-sensitive revision','exact intended public canonical URL','authenticates only the scored sample, not publication or approval','including before publication','only after verifying the exact registered origin, current public canonical article and hashes','Never submit private or confidential draft material','never retry the same sample merely to obtain one'])assert.ok(description.includes(phrase),phrase);
+ const doc=fs.readFileSync(require.resolve('../docs/clef-public-receipt-v1.md'),'utf8');
+ for(const phrase of ['finalized, publication-authorized non-sensitive revisions','one normal native assessment before publication','Synchronize only after the exact canonical public URL actually serves the identical body/excerpt','Private or confidential draft material','not publication or permission to publish'])assert.ok(doc.includes(phrase),phrase);
+});
