@@ -410,3 +410,19 @@ test('coalesced receipt calls mint only the actual fresh reply',async()=>{
  assert.equal(results.filter(r=>r.publicReceipt&&r.cached===false).length,1);
  assert.equal(results.filter(r=>r.publicReceipt===null&&r.reason==='PUBLIC_RECEIPT_FRESH_NATIVE_REQUIRED').length,1);
 });
+
+test('public receipt signing health view exposes only configured and public key hash without native or DB',()=>{
+ const {generateKeyPairSync,createHash}=require('node:crypto');
+ const {publicReceiptSigningStatus}=require('../functions/cloudDecision');
+ const {PRIVATE_KEY_ENV}=require('../functions/editorialPublicReceipt');
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const secret=privateKey.export({type:'pkcs8',format:'der'}).toString('base64');
+ const keyId=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');
+ assert.deepEqual(publicReceiptSigningStatus(()=>''),{configured:false,keyId:null});
+ assert.deepEqual(publicReceiptSigningStatus(()=> 'invalid'),{configured:false,keyId:null});
+ assert.deepEqual(publicReceiptSigningStatus(n=>n===PRIVATE_KEY_ENV?secret:''),{configured:true,keyId});
+ const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
+ const block=src.slice(src.indexOf('if (path === "/health" || path === "/mcp/health")'));
+ assert.match(block,/request\.method==="GET"&&new URL\(request\.url\)\.search==="\?view=public-receipt-signing"[\s\S]*?return json\(\{publicReceiptSigning:cloudDecision\.publicReceiptSigningStatus\(\)\}\);[\s\S]*?const credentialsConfigured/);
+ assert.equal(JSON.stringify(publicReceiptSigningStatus(n=>n===PRIVATE_KEY_ENV?secret:'')).includes(secret),false);
+});
