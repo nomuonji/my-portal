@@ -423,6 +423,6 @@ test('public receipt signing health view exposes only configured and public key 
  assert.deepEqual(publicReceiptSigningStatus(n=>n===PRIVATE_KEY_ENV?secret:''),{configured:true,keyId});
  const src=fs.readFileSync(require.resolve('../netlify/functions/mcp.mts'),'utf8');
  const block=src.slice(src.indexOf('if (path === "/health" || path === "/mcp/health")'));
- assert.match(block,/request\.method==="GET"&&new URL\(request\.url\)\.search==="\?view=public-receipt-signing"[\s\S]*?return json\(\{publicReceiptSigning:cloudDecision\.publicReceiptSigningStatus\(\)\}\);[\s\S]*?const credentialsConfigured/);
+ assert.match(block,/request\.method==="GET"&&new URL\(request\.url\)\.search==="\?view=public-receipt-signing"[\s\S]*?return json\(\{publicReceiptSigning:cloudDecision\.publicReceiptSigningStatus\(\)\},200,\{'Cache-Control':'no-store'\}\);[\s\S]*?const credentialsConfigured/);
  assert.equal(JSON.stringify(publicReceiptSigningStatus(n=>n===PRIVATE_KEY_ENV?secret:'')).includes(secret),false);
 });
