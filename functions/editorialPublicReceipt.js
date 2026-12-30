@@ -73,4 +73,5 @@ function issueReceipt(signer,args,base,witness,providerPayload){
   return {payload,keyId:signer.keyId,signature:sign(null,Buffer.from(canonicalJson(payload)),signer.key).toString('base64url')};
  }catch{return null;}
 }
-module.exports={PRIVATE_KEY_ENV,VERSION,ISSUER,V1,V3,contextSchema,validContext,readSigner,issueReceipt,canonicalJson,sha};
+function signingStatus(read=env){const signer=readSigner(read);return {configured:!!signer,keyId:signer?.keyId??null};}
+module.exports={signingStatus,PRIVATE_KEY_ENV,VERSION,ISSUER,V1,V3,contextSchema,validContext,readSigner,issueReceipt,canonicalJson,sha};
