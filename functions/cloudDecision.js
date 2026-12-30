@@ -171,4 +171,4 @@ async function rankMcp(args,deps={}){
  }
  return editorialRank({nonSensitive:true,excerpts},deps);
 }
-module.exports={TOOLS,rankSchema,editorialSchema,rank,rankMcp,validate,requestBody,parse,editorialPayload,editorialRank};
+module.exports={publicReceiptSigningStatus:publicReceipt.signingStatus,TOOLS,rankSchema,editorialSchema,rank,rankMcp,validate,requestBody,parse,editorialPayload,editorialRank};
