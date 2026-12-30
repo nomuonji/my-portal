@@ -1560,6 +1560,11 @@ export default async (request: Request) => {
   if (path === "/oauth/token") return handleToken(request);
 
   if (path === "/health" || path === "/mcp/health") {
+    // This exact lightweight view checks only the dedicated receipt signing
+    // key. No Firebase migration, status query, native call, or secret output.
+    if(request.method==="GET"&&new URL(request.url).search==="?view=public-receipt-signing"){
+      return json({publicReceiptSigning:cloudDecision.publicReceiptSigningStatus()});
+    }
     const credentialsConfigured = Boolean(env("FIREBASE_SERVICE_ACCOUNT_JSON"));
     const oauthConfigured = authConfig.oauthConfigured();
     let agentDatabase: any = { ok: false, reason: "Firebase credentials are not configured" };
