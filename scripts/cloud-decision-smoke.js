@@ -320,3 +320,93 @@ test('owner-approved published V1 failure migration is a narrow exception to ord
  for(const phrase of ['One owner-approved migration exception','currently published article','exact current bounded-excerpt-v1 failure','one full-article-if-fits-v3 assessment','distinct, previously unassessed sample','existing holds, refusals, ownership','a prior pass, a private draft, an already assessed V3 version, or an identical provider payload','Never resend an assessed excerpt or body','No automatic retries, publication, or paid fallback'])assert.ok(description.includes(phrase),phrase);
  for(const phrase of ['single owner-approved migration exception','exact current bounded-excerpt-v1 failure','prior V1 result is retained as history','no previous V3 assessment or identical assessed provider payload','Prior passes, unpublishable or private drafts','existing normal budget and formal record'])assert.ok(doc.includes(phrase),phrase);
 });
+
+test('explicit public receipt signs only a fresh native result with the dedicated key',async()=>{
+ const {generateKeyPairSync,verify,createHash}=require('node:crypto');
+ const {PRIVATE_KEY_ENV,canonicalJson}=require('../functions/editorialPublicReceipt');
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const secret=privateKey.export({format:'der',type:'pkcs8'}).toString('base64');
+ const read=name=>name===PRIVATE_KEY_ENV?secret:'';
+ const sha=x=>createHash('sha256').update(x).digest('hex');
+ const excerpt='Public current article receipt fixture. This has specific useful material.';
+ const context={siteId:'wiki-job-world',repository:'nomuonji/job-world',canonicalUrl:'https://job.antonbase.com/jobs/fixture',fullSha:sha(excerpt),bodyExtractorVersion:'job-world-profile-v1'};
+ const args={nonSensitive:true,excerpts:[excerpt],samplePolicyVersion:'full-article-if-fits-v3',receiptContext:context};
+ const provider=contractGood(1);
+ let calls=0;
+ const deps={read,configProvider:()=>({account:'fixture-signed-native',token:'fixture-token'}),now:()=>Date.parse('2026-12-30T11:20:00Z'),
+  fetcher:async(url,opt)=>{calls++;assert.deepEqual(JSON.parse(opt.body),editorialPayload([excerpt]));assert.ok(!opt.body.includes('fixture-token'));assert.ok(!opt.body.includes(context.canonicalUrl));return response(provider);}};
+ assert.equal((await editorialRank(args,{...deps,read:()=>''})).reason,'PUBLIC_RECEIPT_SIGNING_UNAVAILABLE');
+ assert.equal(calls,0);
+ for(const bad of [
+  {...args,receiptContext:{...context,fullSha:'0'.repeat(64)}},
+  {...args,receiptContext:{...context,canonicalUrl:'https://example.org/jobs/fixture'}},
+  {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/private/fixture'}},
+  {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/jobs/fixture?token=x'}},
+  ...['https://job.antonbase.com/jobs/fixture?','https://job.antonbase.com/jobs/fixture#','https://job.antonbase.com/jobs/a%2fb','https://job.antonbase.com/jobs/a%5Cb','https://job.antonbase.com/jobs/a%25b','https://job.antonbase.com/jobs//fixture'].map(canonicalUrl=>({...args,receiptContext:{...context,canonicalUrl}})),
+  {...args,receiptContext:{...context,canonicalUrl:'https://ja.chon-mage.com/fixture'}},
+  {...args,receiptContext:{...context,canonicalUrl:'https://job.antonbase.com/medical/fixture'}},
+  {...args,receiptContext:{...context,unexpected:'x'}},
+  {...args,excerpts:[excerpt,excerpt]}
+ ]){const got=await editorialRank(bad,deps);assert.equal(got.mode,'unavailable');assert.equal(got.publicReceipt,null);}
+ assert.equal(calls,0);
+ const result=await editorialRank(args,deps);assert.equal(result.mode,'advisory');assert.equal(result.cached,false);assert.equal(calls,1);
+ const {publicReceipt:r,...base}=result;
+ assert.ok(r);assert.equal(r.keyId,sha(publicKey.export({format:'der',type:'spki'})));
+ assert.equal(verify(null,Buffer.from(canonicalJson(r.payload)),publicKey,Buffer.from(r.signature,'base64url')),true);
+ const p=r.payload;
+ assert.deepEqual(p.valueRisk,result.results[0].valueRisk);assert.equal(p.claimRisk,result.results[0].claimRisk);
+ assert.equal(p.fullSha,sha(excerpt));assert.equal(p.excerptSha,sha(excerpt));assert.equal(p.canonicalUrl,context.canonicalUrl);assert.equal(p.cached,false);
+ assert.equal(p.providerRequestSha,sha(JSON.stringify(editorialPayload([excerpt]))));
+ assert.equal(p.providerResponseJsonSha,sha(JSON.stringify(provider)));assert.equal(p.standardResponseSha,sha(JSON.stringify(base)));
+ const standard={nonSensitive:true,excerpts:[excerpt],samplePolicyVersion:'full-article-if-fits-v3'};
+ assert.equal(p.standardRequestSha,sha(JSON.stringify(standard)));assert.equal(p.portalArgumentsSha,sha(JSON.stringify(args)));
+ assert.equal(p.scoredAt,'2026-12-30T11:20:00.000Z');assert.equal(p.receiptId.length,64);
+ for(const altered of [{...p,valueRisk:0},{...p,fullSha:'a'.repeat(64)},{...p,canonicalUrl:'https://job.antonbase.com/jobs/other'},{...p,samplePolicyVersion:'bounded-excerpt-v1'},{...p,inputTokens:p.inputTokens+1}])
+  assert.equal(verify(null,Buffer.from(canonicalJson(altered)),publicKey,Buffer.from(r.signature,'base64url')),false);
+ assert.ok(!JSON.stringify(r).includes(excerpt));assert.ok(!JSON.stringify(r).includes(secret));assert.ok(!JSON.stringify(r).includes('fixture-token'));
+ const cached=await editorialRank(args,deps);assert.equal(cached.reason,'PUBLIC_RECEIPT_FRESH_NATIVE_REQUIRED');assert.equal(cached.publicReceipt,null);assert.equal(calls,1);
+ // Legacy result remains the prior, un-signed shape (no retrospective mint).
+ const old=await editorialRank(standard,deps);assert.equal(old.cached,true);assert.equal(Object.hasOwn(old,'publicReceipt'),false);
+});
+test('bounded excerpt context is bound but never certifies the caller full body; failure/cache do not mint',async()=>{
+ const {generateKeyPairSync,verify,createHash}=require('node:crypto'),{PRIVATE_KEY_ENV,canonicalJson}=require('../functions/editorialPublicReceipt');
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const read=n=>n===PRIVATE_KEY_ENV?privateKey.export({type:'pkcs8',format:'der'}).toString('base64'):'';
+ const excerpt='A selected bounded public excerpt with a specific reader task.';
+ const sha=x=>createHash('sha256').update(x).digest('hex');
+ const ctx={siteId:'test',repository:'nomuonji/test',canonicalUrl:'https://wiki.antonbase.com/guide',fullSha:sha('full public body and '+excerpt),bodyExtractorVersion:null};
+ const args={nonSensitive:true,excerpts:[excerpt],receiptContext:ctx};
+ let calls=0;
+ const deps={read,configProvider:()=>({account:'fixture-signed-v1',token:'x'}),fetcher:async()=>{calls++;return response(contractGood(1));}};
+ const legacy=await editorialRank({nonSensitive:true,excerpts:[excerpt]},deps);assert.equal(legacy.mode,'advisory');
+ const cached=await editorialRank(args,deps);assert.equal(cached.publicReceipt,null);assert.equal(calls,1);
+ const freshArgs={...args,excerpts:[excerpt+' Another sentence.']};
+ const r=await editorialRank(freshArgs,deps);assert.equal(r.publicReceipt.payload.samplePolicyVersion,'bounded-excerpt-v1');
+ assert.equal(r.publicReceipt.payload.fullSha,ctx.fullSha);assert.equal(r.publicReceipt.payload.excerptSha,sha(freshArgs.excerpts[0]));
+ assert.equal(verify(null,Buffer.from(canonicalJson(r.publicReceipt.payload)),publicKey,Buffer.from(r.publicReceipt.signature,'base64url')),true);
+ // A different caller URL does not make identical provider text newly scored.
+ assert.equal((await editorialRank({...freshArgs,receiptContext:{...ctx,canonicalUrl:'https://wiki.antonbase.com/another'}},deps)).publicReceipt,null);
+ const before=calls;
+ assert.equal((await editorialRank({...args,excerpts:['Legacy lone surrogate '+String.fromCharCode(0xD800)]},deps)).publicReceipt,null);
+ assert.equal(calls,before);
+ for(const status of [402,429,403,401]){
+  const out=await editorialRank({...args,excerpts:[excerpt+' status '+status]}, {...deps,fetcher:async()=>({ok:false,status})});
+  assert.equal(out.mode,'unavailable');assert.equal(out.publicReceipt,null);
+ }
+ assert.equal((await editorialRank({...args,excerpts:[excerpt+' invalid']},{...deps,fetcher:async()=>response({success:false})})).publicReceipt,null);
+});
+
+test('coalesced receipt calls mint only the actual fresh reply',async()=>{
+ const {generateKeyPairSync,createHash}=require('node:crypto'),{PRIVATE_KEY_ENV}=require('../functions/editorialPublicReceipt');
+ const {privateKey}=generateKeyPairSync('ed25519');
+ const read=n=>n===PRIVATE_KEY_ENV?privateKey.export({type:'pkcs8',format:'der'}).toString('base64'):'';
+ const excerpt='Simultaneous singleton public receipt fixture with a clear reader task.';
+ const sha=x=>createHash('sha256').update(x).digest('hex');
+ const args={nonSensitive:true,excerpts:[excerpt],receiptContext:{siteId:'test',repository:'nomuonji/test',canonicalUrl:'https://wiki.antonbase.com/guide',fullSha:sha(excerpt),bodyExtractorVersion:null}};
+ let calls=0;
+ const deps={read,configProvider:()=>({account:'fixture-signed-concurrent',token:'fixture'}),fetcher:async()=>{calls++;await Promise.resolve();return response(contractGood(1));}};
+ const results=await Promise.all([editorialRank(args,deps),editorialRank(args,deps)]);
+ assert.equal(calls,1);
+ assert.equal(results.filter(r=>r.publicReceipt&&r.cached===false).length,1);
+ assert.equal(results.filter(r=>r.publicReceipt===null&&r.reason==='PUBLIC_RECEIPT_FRESH_NATIVE_REQUIRED').length,1);
+});
