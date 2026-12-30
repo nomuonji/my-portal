@@ -604,3 +604,21 @@ test('evolution breakthrough must select a genuinely different branch and keep d
   assert.deepEqual(b.find(x=>x.component==='retriever').comparisons.map(x=>x.baseId),['humor','buzz']);
   assert.equal(b.find(x=>x.component==='allocator').status,'unmeasured');
 });
+
+test('text reference selection skips media-only and whitespace-only cases before ranking',()=>{
+ const {selectCasebook}=require('../functions/dojoTextureEvidence');
+ const base={id:'sample',method:{version:'v2',bodyRef:{versionNumber:2}}};
+ const common={status:'rated',methodVersion:'v2'};
+ const trials=[
+  {...common,id:'T-001',verdict:'pass',body:'電車での観察',ratedAt:'2026-12-07'},
+  {...common,id:'T-002',verdict:'fail',label:'電車',imageUrl:'https://example.com/image',ratedAt:'2026-12-07'},
+  {...common,id:'T-003',verdict:'fail',label:'電車',body:'  \n ',ref:'https://example.com/ref',ratedAt:'2026-12-07'},
+  {...common,id:'T-004',verdict:'fail',body:'別の実際の原稿',ratedAt:'2026-12-06'},
+ ];
+ const ordinary=selectCasebook({base,trials,topic:'電車',limit:2});
+ assert.equal(ordinary.cases[1].id,'T-002');
+ const selected=selectCasebook({base,trials,topic:'電車',limit:2,textOnly:true});
+ assert.deepEqual(selected.cases.map(t=>t.id),['T-001','T-004']);
+ assert.equal(selected.cases[1].body,trials[3].body);
+ assert.equal(selected.coverage.ratedWithArtifacts,2);
+});
