@@ -86,11 +86,11 @@ function rank(entries,terms,limit,explicit=[]){
  // Reuse canonical registry rows: new named projects need no bespoke code route.
 function namedContexts(contexts,query){
  const q=normalized(query);
- const hasName=name=>{
+ const hasName=(name,allowOpaqueId=false)=>{
   const n=normalized(name);
   if(n.length<4)return false;
   if(/^[a-z0-9 _-]+$/.test(n)){
-   if(n.length<5||/^[a-z0-9]{15,}$/.test(n))return false;
+   if(n.length<5||(!allowOpaqueId&&/^[a-z0-9]{15,}$/.test(n)))return false;
    for(let i=q.indexOf(n);i!==-1;i=q.indexOf(n,i+1)){
     if(!/[a-z0-9_-]/.test(q[i-1]||"")&&!/[a-z0-9_-]/.test(q[i+n.length]||""))return true;
    }
@@ -99,7 +99,7 @@ function namedContexts(contexts,query){
   return q.includes(n);
  };
  return contexts.filter(c=>c.status==="active"&&!structuralMemory.tagged(c)&&!["private-agent-context","life-direction-model"].includes(c.id)&&
-  (hasName(c.id)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
+  (hasName(c.id,true)||hasName(normalized(c.title).split("|")[0].replace(/\s*\([^()]*\)\s*$/u,"").trim())));
 }
 // Cross-project recognition is an advisory view of live Contexts, not a
 // second registry or a condition authority. Explicit aliases are curated by
@@ -202,7 +202,15 @@ function createResolver(sources){
   else if(kinds.includes("memory"))coverage.memory={status:"not_requested",count:0};
   await Promise.all(jobs);
   const entries=project(data).filter(e=>kinds.includes(e.kind));
-  const results=rank(entries,terms,limit,input.terms||[]);
+  const named=namedContexts(data.contexts||[],input.query);
+  // A unique explicit identity is the authoritative target even if generic
+  // keyword matches in long documents would otherwise push it out of the list.
+  const ranked=rank(entries,terms,entries.length,input.terms||[]);
+  let results=ranked.slice(0,limit);
+  if(named.length===1){
+   const explicit=ranked.find(x=>x.kind==='context'&&x.id===named[0].id);
+   if(explicit)results=[{...explicit,matchReason:'explicit_context_identity'},...ranked.filter(x=>x!==explicit)].slice(0,limit);
+  }
   // Check only returned Pack matches, not the entire registry or Skill bodies.
   if(sources.packManifest)await Promise.all(results.filter(e=>e.kind==="pack").map(async e=>{
     try{
@@ -224,7 +232,6 @@ function createResolver(sources){
    if(graph.status!=='not_configured'||sources.structuralMemory)decision.structuralMemory=graph.status==='loaded'?graph:sources.structuralMemory?await sources.structuralMemory(input.query):graph;
    decision.portfolioResolution=dedupePortfolio(portfolio,decision.structuralMemory);
   }
-  const named=namedContexts(data.contexts||[],input.query);
   const contextTargets=named.map(c=>({contextId:c.id,title:c.title,revision:c.revision,conditionStatus:projectConditions(c)?.status||'legacy_decisions',read:{tool:'context_get',args:{id:c.id,includeHistory:false}},...(c.improvement?.mode==='active'?{continuation:{tool:'improvement_plan',args:{contextId:c.id}}}:{})}));
   if(contextTargets.length)decision.contextResolution={status:contextTargets.length===1?'explicit_target':'ambiguous',targets:contextTargets,note:'Use the current Context decisions even when no structured condition list exists. Active structured improvement uses its canonical plan. Ambiguity is not approval; do not merge unrelated constraints.'};
   // Unique explicitly named target is authoritative for condition scope, even
