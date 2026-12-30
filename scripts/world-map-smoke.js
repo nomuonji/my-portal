@@ -347,6 +347,28 @@ try {
       assert.equal(guideEdited.agentGuide.instructions,current.agentGuide.instructions.replace('Final: always preserve context.','Final: preserve context.'));
       await assert.rejects(()=>world.update({confirm:true,expectedRevision:guideEdited.metadataRevision,agentGuideEdits:[{find:'not in the guide',replace:'x'}]}),/text not found/);
     }
+    {
+      // The opt-in projection must use the same persisted Guide and remain reversible.
+      const {MARKER,SECTIONS}=require('../functions/bootstrapGuide');
+      const current=await world.get();
+      const instructions='# Guide\n'+MARKER+'\nGuide/Profileの全文を適用\n'+
+        '共通の権限と条件を保持する。'.repeat(24)+'\n'+
+        SECTIONS.map(s=>s.heading+'\n'+s.id+' の本文と例外。\n').join('')+'## 共通末尾\n保存規則。';
+      const changed=await world.update({confirm:true,expectedRevision:current.metadataRevision,
+        agentGuide:{title:'Sectioned Guide',instructions,minimalCustomInstruction:'world_map_get'}});
+      const boot=await world.getBootstrap();
+      assert.equal(boot.guideDelivery.mode,'sections');
+      assert.ok(boot.agentGuide.instructions.includes('共通の権限と条件'));
+      assert.ok(!boot.agentGuide.instructions.includes('personal-edges の本文'));
+      const full=await world.getGuide();
+      assert.equal(full.agentGuide.instructions,changed.agentGuide.instructions);
+      const section=await world.getGuide({sectionId:'personal-edges'});
+      assert.ok(section.section.instructions.includes('personal-edges の本文'));
+      await assert.rejects(()=>world.getGuide({sectionId:'unknown'}),/Unknown/);
+      await world.update({confirm:true,expectedRevision:changed.metadataRevision,
+        agentGuideEdits:[{find:MARKER,replace:''}]});
+      assert.equal((await world.getBootstrap()).guideDelivery,undefined,'removing marker restores full delivery');
+    }
     console.log('world-map-smoke: ok — meta directory, live registries, writes and routes');
   })().catch(error => { console.error(error); process.exitCode = 1; })
     .finally(() => { Module._load = originalLoad; });

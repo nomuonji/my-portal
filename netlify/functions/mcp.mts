@@ -414,10 +414,10 @@ function ensureFirebaseAdmin() {
   initializeFirestore(app, { preferRest: true });
 }
 
-function structured(value: unknown) {
+function structured(value: unknown, compact = false) {
   const normalized = value === undefined ? null : value;
   return {
-    content: [{ type: "text", text: JSON.stringify(normalized, null, 2) }],
+    content: [{ type: "text", text: JSON.stringify(normalized, null, compact ? undefined : 2) }],
     structuredContent: Array.isArray(normalized)
       ? { items: normalized }
       : normalized && typeof normalized === "object"
@@ -565,7 +565,7 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "intelligence_refresh_murakami_derived") return structured(await intelligenceStore.refreshDerivedDocuments(args));
 
   if (name === "agent_profile_list") return structured(await agentIntelligenceRegistry.listProfiles(args));
-  if (name === "agent_profile_get") return structured(await agentIntelligenceRegistry.getProfile(args));
+  if (name === "agent_profile_get") return structured(await agentIntelligenceRegistry.getProfile(args), true);
   if (name === "agent_profile_version_create") return structured(await agentIntelligenceRegistry.createProfileVersion(args));
   if (name === "consumer_model_save") return structured(await consumerModels.save(args));
   if (name === "consumer_model_list") return structured(await consumerModels.list(args));
@@ -638,14 +638,15 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "submarine_haul_list") return structured(await submarineStore.haulList(args));
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
-  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args));
+  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args), true);
+  if (name === "world_map_get" && args?.detail === "guide") return structured(await worldMap.getGuide(args), true);
   if (name === "world_map_get" && args?.detail === "structure") return structured(await worldMap.getStructure(args));
   if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
   if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (name === "improvement_attempt_start") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list({ ...args, currentOnly: true }));
-  if (name === "context_get") return structured(await contextRegistry.get({ ...args, includeHistory: args.includeHistory === true }));
+  if (name === "context_get") return structured(await contextRegistry.get({ ...args, includeHistory: args.includeHistory === true }), args.id === "shared-language-dictionary");
   if (name === "context_conditions_check") return structured(await contextRegistry.checkCurrentConditions(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));
   if (name === "world_map_get" && args?.detail === "tree") {

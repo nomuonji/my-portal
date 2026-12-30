@@ -1110,3 +1110,32 @@ test('narrow live Project rule freeze preserves unrelated rules and rejects over
  assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/projects/')),/OVERLAP_OR_UNRECOGNIZED/);
  assert.throws(()=>reconcileFlatLive(old.replace('match /projects/','match /elsewhere/')),/NOT_FOUND/);
 });
+
+test('a uniquely named Context remains visible even when keyword matches favor another record',async()=>{
+ const contexts=[
+   ctx('target-context','対象の正本',''),
+   ctx('noise-context','関連語の多い別記録','needleA needleB needleC needleD')
+ ];
+ const query='target-context needleA needleB needleC needleD';
+ const terms=['needleA','needleB','needleC','needleD'];
+ const naive=rank(project({contexts}),searchTerms({query,terms}),2,terms);
+ assert.equal(naive[0].id,'noise-context','fixture must exercise ranking competition');
+ const resolve=createResolver(sources({contexts:async()=>({items:contexts})}));
+ const r=await resolve({query,terms,kinds:['context'],limit:1});
+ assert.equal(r.results[0].id,'target-context');
+ assert.equal(r.results[0].matchReason,'explicit_context_identity');
+ assert.equal(r.contextResolution.status,'explicit_target');
+ const ambiguous=await resolve({query:'target-context noise-context needleA',terms,kinds:['context']});
+ assert.equal(ambiguous.contextResolution.status,'ambiguous');
+ assert.ok(ambiguous.results.every(x=>!x.matchReason));
+});
+
+test('an explicitly supplied opaque Context ID is resolved at token boundaries',async()=>{
+ const id='aBcDeF123456789012345678';
+ const resolve=createResolver(sources({contexts:async()=>({items:[ctx(id,'記録',''),ctx('other','別記録','needle')]})}));
+ const r=await resolve({query:'Context '+id+' needle',kinds:['context'],limit:1});
+ assert.equal(r.results[0].id,id);
+ assert.equal(r.contextResolution.status,'explicit_target');
+ const partial=await resolve({query:'prefix'+id+'suffix',kinds:['context']});
+ assert.equal(partial.contextResolution,undefined);
+});
