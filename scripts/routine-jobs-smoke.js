@@ -1,8 +1,26 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
+const {assertTweetsWriterCompletion}=require('../functions/routineJobStore');
 const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS,latestClosedSlot,slotOutcome,runs}
  =require('../functions/routineJobStore');
+
+test('Writer completion requires matching receipts or verified full inventory',()=>{
+ const run={id:'writer-run',jobId:'tweets-draft-replenishment'};
+ const result={newDraftIds:['a','b'],newDraftCount:2,publishedCount:0,
+   trackedBatches:[{writerRoutineRunId:'writer-run',verifiedDraftIds:['a','b']}]};
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion(run,result));
+ for(const patch of [{newDraftCount:3},{newDraftIds:['a','a']},{publishedCount:1},
+   {trackedBatches:[{writerRoutineRunId:'other',verifiedDraftIds:['a','b']}]},
+   {trackedBatches:[{writerRoutineRunId:'writer-run',verifiedDraftIds:['a']}]}]) {
+   assert.throws(()=>assertTweetsWriterCompletion(run,{...result,...patch}));
+ }
+ const empty={newDraftIds:[],newDraftCount:0,trackedBatches:[],publishedCount:0};
+ assert.throws(()=>assertTweetsWriterCompletion(run,empty));
+ assert.throws(()=>assertTweetsWriterCompletion(run,{...empty,noOp:true,inventoryVerified:true,shortageCount:1}));
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion(run,{...empty,noOp:true,inventoryVerified:true,shortageCount:0}));
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion({jobId:'unrelated'},{}));
+});
 
 test('abandoned claims are identified without treating their artifacts as proven failed',()=>{
  const startedAt='2026-11-24T11:30:42.390Z';
@@ -195,3 +213,4 @@ test('scheduled Tweets generation belongs only to the ChatGPT task, not the GitH
   assert.equal(isTweetsWriterClaim({...run,runnerId:relay.runnerId},job,now),false);
   assert.equal(isTweetsWriterClaim({...run,startedAt:new Date(now-300000).toISOString()},job,now),false);
 });
+

@@ -228,6 +228,31 @@ async function claim(input = {}) {
     return { claimed: true, run, job };
   });
 }
+// A Writer completion must correspond to verified D1 drafts or a checked full inventory.
+function assertTweetsWriterCompletion(run, result = {}) {
+  if (run.jobId !== 'tweets-draft-replenishment') return;
+  const ids = result.newDraftIds;
+  const batches = result.trackedBatches;
+  if (!Array.isArray(ids) || !Array.isArray(batches) || result.publishedCount !== 0 ||
+      !Number.isInteger(result.newDraftCount) || result.newDraftCount !== ids.length ||
+      ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) {
+    throw new Error('Writer completion requires consistent verified draft IDs and zero publications');
+  }
+  if (!ids.length) {
+    if (result.noOp !== true || result.inventoryVerified !== true || result.shortageCount !== 0 || batches.length) {
+      throw new Error('Writer completion without drafts requires verified zero shortage');
+    }
+    return;
+  }
+  if (result.noOp === true || batches.some(batch => !Array.isArray(batch.verifiedDraftIds) ||
+      batch.writerRoutineRunId !== run.id)) {
+    throw new Error('Writer completion requires receipts from this run');
+  }
+  const verified = new Set(batches.flatMap(batch => batch.verifiedDraftIds));
+  if (verified.size !== ids.length || ids.some(id => !verified.has(id))) {
+    throw new Error('Writer completion IDs do not match tracked verified drafts');
+  }
+}
 async function finish(input = {}) {
   const id = text(input.runId, 180), agent = text(input.agent, 120);
   const status = text(input.status, 20);
@@ -243,6 +268,7 @@ async function finish(input = {}) {
     const run = snap.data();
     if (run.agent !== agent) throw new Error('Run is owned by another agent');
     if (run.status !== 'running') return { run, changed: false };
+    if (status === 'completed') assertTweetsWriterCompletion(run, input.result);
     const patch = { status, resultSummary, validation, result: input.result && typeof input.result === 'object' ? input.result : {}, finishedAt: new Date().toISOString() };
     tx.update(ref, patch);
     return { run: { ...run, ...patch }, changed: true };
@@ -360,4 +386,5 @@ async function verifyTweetsWriterClaim(runId) {
   return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
 }
 
-module.exports = { manualWriterSlot, isScheduledTweetsWriter, isTweetsWriterClaim, verifyTweetsWriterClaim, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+module.exports = { manualWriterSlot, isScheduledTweetsWriter, isTweetsWriterClaim, verifyTweetsWriterClaim, assertTweetsWriterCompletion, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+
