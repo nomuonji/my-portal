@@ -1,3 +1,5 @@
+import * as tweetsWriterWorkflowAuthImport from "../../functions/tweetsWriterWorkflowAuth.js";
+const tweetsWriterWorkflowAuth:any=(tweetsWriterWorkflowAuthImport as any).default??tweetsWriterWorkflowAuthImport;
 import * as executionScopesImport from "../../functions/executionScopes.js";
 const executionScopes:any=(executionScopesImport as any).default??executionScopesImport;
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -31,6 +33,9 @@ import * as portalToolsImport from "../../functions/portalMcpTools.js";
 import * as jobOpportunityStoreImport from "../../functions/jobOpportunityStore.js";
 import * as jobOpportunityToolsImport from "../../functions/jobOpportunityToolSchemas.js";
 import * as metaStoreImport from "../../functions/metaStrategyStore.js";
+import * as taskIntakeImport from "../../functions/taskIntake.js";
+import * as taskScopeImport from "../../functions/taskScope.js";
+import * as roomGlobalImport from "../../functions/roomGlobalView.js";
 import * as personalFeedImport from "../../functions/personalFeedStore.js";
 import * as personalFeedToolsImport from "../../functions/personalFeedToolSchemas.js";
 import * as discoverReaderImport from "../../functions/discoverReaderStore.js";
@@ -97,6 +102,7 @@ const portalToolsModule: any = (portalToolsImport as any).default ?? portalTools
 const jobOpportunityStore: any = (jobOpportunityStoreImport as any).default ?? jobOpportunityStoreImport;
 const jobOpportunityToolsModule: any = (jobOpportunityToolsImport as any).default ?? jobOpportunityToolsImport;
 const metaStore: any = (metaStoreImport as any).default ?? metaStoreImport;
+const roomGlobal: any = (roomGlobalImport as any).default ?? roomGlobalImport;
 const personalFeed: any = (personalFeedImport as any).default ?? personalFeedImport;
 const personalFeedTools: any = (personalFeedToolsImport as any).default ?? personalFeedToolsImport;
 const discoverReader: any = (discoverReaderImport as any).default ?? discoverReaderImport;
@@ -109,6 +115,8 @@ const personalTasteTools: any = (personalTasteToolsImport as any).default ?? per
 const routineStore: any = (routineStoreImport as any).default ?? routineStoreImport;
 const routineTools: any = (routineToolsImport as any).default ?? routineToolsImport;
 const metaTools: any = (metaToolsImport as any).default ?? metaToolsImport;
+const taskIntake: any = (taskIntakeImport as any).default ?? taskIntakeImport;
+const taskScope: any = (taskScopeImport as any).default ?? taskScopeImport;
 const characterImageStore: any = (characterImageStoreImport as any).default ?? characterImageStoreImport;
 const characterImageToolsModule: any = (characterImageToolsImport as any).default ?? characterImageToolsImport;
 const publicCmsStore: any = (publicCmsStoreImport as any).default ?? publicCmsStoreImport;
@@ -406,10 +414,10 @@ function ensureFirebaseAdmin() {
   initializeFirestore(app, { preferRest: true });
 }
 
-function structured(value: unknown) {
+function structured(value: unknown, compact = false) {
   const normalized = value === undefined ? null : value;
   return {
-    content: [{ type: "text", text: JSON.stringify(normalized, null, 2) }],
+    content: [{ type: "text", text: JSON.stringify(normalized, null, compact ? undefined : 2) }],
     structuredContent: Array.isArray(normalized)
       ? { items: normalized }
       : normalized && typeof normalized === "object"
@@ -433,7 +441,14 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "routine_job_list") return structured(await routineStore.list(args));
   if (name === "routine_job_upsert") return structured(await routineStore.upsert(args));
   if (name === "routine_job_due") return structured(await routineStore.due());
-  if (name === "routine_job_claim") return structured(await routineStore.claim(args));
+  if (name === "routine_job_claim") {
+    const result = await routineStore.claim(args);
+    if (result.claimed && routineStore.isTweetsWriterClaim(result.run,result.job)) {
+      // Short-lived, audience/purpose-bound credential, never persisted in the run ledger.
+      return structured({...result, writerGrant:sign("tweets-writer-grant",{runId:result.run.id,aud:"tweets-operator:lightweight-stage:v1"})});
+    }
+    return structured(result);
+  }
   if (name === "routine_job_finish") return structured(await routineStore.finish(args));
   if (name === "routine_job_runs") return structured(await routineStore.runs(args));
   if (name === "lastfm_connection_get") return structured(await mediaConnections.lastfmConnection());
@@ -481,6 +496,19 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     await discoverReader.signalForLegacy(updated).catch(() => null);
     return structured(updated);
   }
+  // Existing MCP Apps connections may predate todo_board. Keep reads on the established surface.
+  if (name === "portal_workspace_contexts" && args.projectId === "room:global") return structured(await roomGlobal.load());
+  if (name === "portal_workspace_contexts" && args.projectId === "room:todos") return structured(await metaStore.board());
+  if (name === "portal_workspace_contexts" && args.projectId === "room:mail") return structured(await contextRegistry.listEvents({contextId:"chige-room-inbox",limit:100}));
+  if (name === "context_event_create" && args.contextId === "chige-room-inbox" && args.source === "task-intake-review") return structured(await taskIntake.fromEvent(args));
+  if (name === "context_event_create" && args.contextId === "chige-room-inbox" && args.source === "room-meta") return structured(await metaStore.recordMeta(args, contextRegistry.addEvent));
+  if (name === "context_event_create" && args.contextId === "chige-room-inbox") return structured(await contextRegistry.addEvent(args));
+  if (name === "todo_board") return structured(await metaStore.board());
+  if (name === "task_intake_pending") return structured(await taskIntake.pending({limit:args.limit}));
+  if (name === "task_intake_review") return structured(await taskIntake.review(args));
+  if (name === "task_intake_resolve") return structured(await metaStore.resolveIntake(args));
+  if (name === "task_scope_review") return structured(await taskScope.review(args));
+  if (name === "todo_advance") return structured(await metaStore.advance(args));
   if (name === "meta_proposal_list") return structured(await metaStore.list(args));
   if (name === "meta_proposal_get") return structured(await metaStore.get(args));
   if (name === "meta_proposal_create") return structured(await metaStore.create(args));
@@ -537,11 +565,12 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "intelligence_refresh_murakami_derived") return structured(await intelligenceStore.refreshDerivedDocuments(args));
 
   if (name === "agent_profile_list") return structured(await agentIntelligenceRegistry.listProfiles(args));
-  if (name === "agent_profile_get") return structured(await agentIntelligenceRegistry.getProfile(args));
+  if (name === "agent_profile_get") return structured(await agentIntelligenceRegistry.getProfile(args), true);
   if (name === "agent_profile_version_create") return structured(await agentIntelligenceRegistry.createProfileVersion(args));
   if (name === "consumer_model_save") return structured(await consumerModels.save(args));
   if (name === "consumer_model_list") return structured(await consumerModels.list(args));
   if (name === "consumer_model_get") return structured(await consumerModels.get(args));
+  if (name === "consumer_market_entity_search") return structured(await consumerModels.searchEntities(args));
   if (name === "consumer_model_seed_files") return structured(await consumerModels.seedFiles(args));
   if (name === "consumer_model_migration_status") return structured(await consumerModels.migrationStatus(args));
   if (name === "consumer_model_import_keywords_snapshot") return structured(await consumerModels.importSnapshot(args));
@@ -609,14 +638,15 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
   if (name === "submarine_haul_list") return structured(await submarineStore.haulList(args));
 
   // Bootstrap is intentionally independent of legacy project/Method migrations.
-  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args));
+  if (name === "world_map_get" && args?.detail === "bootstrap") return structured(await worldMap.getBootstrap(args), true);
+  if (name === "world_map_get" && args?.detail === "guide") return structured(await worldMap.getGuide(args), true);
   if (name === "world_map_get" && args?.detail === "structure") return structured(await worldMap.getStructure(args));
   if (name === "knowledge_resolve") return structured(await knowledgeResolver.resolve(args));
   if (name === "improvement_plan") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (name === "improvement_attempt_start") return structured(await knowledgeResolver.withExecutionAdvice(await improvementTools.handlers[name](args)));
   if (Object.hasOwn(improvementTools.handlers,name)) return structured(await improvementTools.handlers[name](args));
   if (name === "context_list") return structured(await contextRegistry.list({ ...args, currentOnly: true }));
-  if (name === "context_get") return structured(await contextRegistry.get({ ...args, includeHistory: args.includeHistory === true }));
+  if (name === "context_get") return structured(await contextRegistry.get({ ...args, includeHistory: args.includeHistory === true }), args.id === "shared-language-dictionary");
   if (name === "context_conditions_check") return structured(await contextRegistry.checkCurrentConditions(args));
   if (name === "context_history") return structured(await contextRegistry.listEvents(args));
   if (name === "world_map_get" && args?.detail === "tree") {
@@ -630,9 +660,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     // Reuse the existing globally registered MCP tool for the Skill Dojo UI.
     // ChatGPT may cache tools/list across a plugin connection, even as the
     // HTML resource and deployed server are refreshed. Avoid a new tool name.
-    const [world, activeBases] = await Promise.all([
+    const [world, activeBases, board] = await Promise.all([
       worldMap.getWorkspaceIndex(),
       explorationBaseStore.list({ status: "active" }),
+      metaStore.board().catch(() => null),
     ]);
     const projects = (world.projects || []).filter((p: any) => p && p.id).map((p: any) => ({
       id: p.id, name: p.name, status: p.status, description: p.description,
@@ -670,8 +701,8 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
       warnings: [],
     }));
     return {
-      content: [{ type: "text", text: "Opened My Portal Workspace. Select a Skill Dojo or Project/Context." }],
-      structuredContent: { projects, dojos, skillPacks:world.skillPacks || [], warnings:world.warnings || [] },
+      content: [{ type: "text", text: "チゲの部屋を開きました。机の上、連絡帳、評価・改善から選べます。" }],
+      structuredContent: { board, projects, dojos, skillPacks:world.skillPacks || [], warnings:world.warnings || [] },
     };
   }
   if (name === "portal_workspace_contexts") {
@@ -1443,6 +1474,44 @@ export default async (request: Request) => {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const base = origin(request);
 
+  if (path === "/internal/tweets-writer-run") {
+    if (request.method !== "POST") return json({error:"method_not_allowed"},405);
+    const bearer=request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1];
+    if (!await tweetsWriterWorkflowAuth.authenticate(bearer)) return json({error:"unauthorized"},401);
+    let body:any;
+    try {
+      const raw=await request.text();
+      if (raw.length>32000) return json({error:"body_limit"},413);
+      body=JSON.parse(raw);
+    } catch { return json({error:"invalid_body"},400); }
+    try {
+      ensureFirebaseAdmin();
+      const agent="github-actions-writer";
+      if (body.action==="claim") {
+        const result=await routineStore.claim({id:"tweets-draft-replenishment",slotKey:body.slotKey,agent,runnerId:"tweets-buzz-harness-relay"});
+        if (!result.claimed) return json({claimed:false,runId:result.run.id});
+        if (!routineStore.isTweetsWriterClaim(result.run,result.job)) return json({error:"invalid_claim"},403);
+        return json({claimed:true,runId:result.run.id,writerGrant:sign("tweets-writer-grant",{runId:result.run.id,aud:"tweets-operator:lightweight-stage:v1"})});
+      }
+      if (body.action==="finish" && typeof body.runId==="string" &&
+          /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(body.runId)) {
+        return json(await routineStore.finish({runId:body.runId,agent,status:body.status,resultSummary:body.resultSummary,validation:body.validation,result:body.result}));
+      }
+      return json({error:"invalid_action"},400);
+    } catch { return json({error:"writer_run_unavailable"},503); }
+  }
+  if (path === "/internal/tweets-writer-claim") {
+    if (request.method !== "POST") return json({error:"method_not_allowed"},405);
+    const token = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
+    const grant = token && token.length <= 2048 ? verifySigned(token,"tweets-writer-grant") : null;
+    if (!grant || grant.aud !== "tweets-operator:lightweight-stage:v1" ||
+        typeof grant.runId !== "string") return json({error:"unauthorized"},401);
+    try {
+      ensureFirebaseAdmin();
+      if (!await routineStore.verifyTweetsWriterClaim(grant.runId)) return json({error:"claim_inactive"},403);
+      return json({authorized:true,runId:grant.runId,expiresAt:grant.exp});
+    } catch { return json({error:"claim_unavailable"},503); }
+  }
   if (path === "/internal/editorial-triage") return editorialWorkflowAuth.handle(request);
 
   if (
@@ -1491,6 +1560,11 @@ export default async (request: Request) => {
   if (path === "/oauth/token") return handleToken(request);
 
   if (path === "/health" || path === "/mcp/health") {
+    // This exact lightweight view checks only the dedicated receipt signing
+    // key. No Firebase migration, status query, native call, or secret output.
+    if(request.method==="GET"&&new URL(request.url).search==="?view=public-receipt-signing"){
+      return json({publicReceiptSigning:cloudDecision.publicReceiptSigningStatus()},200,{'Cache-Control':'no-store'});
+    }
     const credentialsConfigured = Boolean(env("FIREBASE_SERVICE_ACCOUNT_JSON"));
     const oauthConfigured = authConfig.oauthConfigured();
     let agentDatabase: any = { ok: false, reason: "Firebase credentials are not configured" };
@@ -1558,6 +1632,8 @@ export const config = {
   path: [
     "/mcp",
     "/internal/editorial-triage",
+    "/internal/tweets-writer-claim",
+    "/internal/tweets-writer-run",
     "/mcp/health",
     "/health",
     "/oauth/register",

@@ -32,3 +32,28 @@ test('Workspace tree defaults to a selected dojo and never invents user ratings'
 });
 
 test('workspace exposes one improvement concept and preserves review entry points',()=>{assert.doesNotMatch(UI_HTML,/道場|SKILL DOJO WORKBENCH|DOJO COMMAND CENTER/);assert.match(UI_HTML,/改善システム/);assert.match(UI_HTML,/id="command-tab"[^>]*>評価・改善</);assert.match(UI_HTML,/id="dojo-tab"[^>]*>改善課題</);assert.match(UI_HTML,/dojo:__queue/);assert.match(UI_HTML,/dojo:__dispatch/);});
+
+test('Workspace uses the web task board and opens the room after initialization', () => {
+  const mount = require('../src/components/todoBoard');
+  assert.ok(UI_HTML.includes(mount.toString()), 'Refresh the embedded mountTodo in mcpWorkspaceApp.js');
+  assert.match(UI_HTML, /notify\("ui\/notifications\/initialized",[\s\S]*?setMode\("todo"\)/);
+  assert.match(UI_HTML, /id="room"/);
+});
+
+test('room opens with the existing app tool and recovers on hosts without todo_board',async()=>{
+  const src=UI_HTML.slice(UI_HTML.indexOf('function asBoard('),UI_HTML.indexOf('function showMail('));
+  const run=(startup,call)=>require('node:vm').runInNewContext(src+'; readBoard()', {startup,call});
+  const board={items:[{id:'t',phase:'ready',isTodo:true}],nextId:'t'};
+  const initial=await run(Promise.resolve({board}),()=>assert.fail('redundant request'));
+  assert.equal(initial.nextId,'t');
+  const fallback=await run(null,async (name,args)=>{
+    assert.equal(name,'portal_workspace_contexts');assert.equal(args.projectId,'room:todos');return board;
+  });
+  assert.equal(fallback.items.length,1);
+  const legacy=await run(null,async name=>{
+    if(name!=='meta_proposal_list')throw Error('unknown tool');
+    return {items:[{id:'unrelated'},...board.items]};
+  });
+  assert.equal(legacy.partial,true);assert.equal(legacy.items.length,1);assert.equal(legacy.nextId,'t');
+  await assert.rejects(run(null,async()=>({})),/一覧/);
+});

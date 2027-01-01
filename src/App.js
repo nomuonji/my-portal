@@ -401,7 +401,7 @@ function App() {
       items: [
         { to: '/dashboard', label: 'Agent HQ', hint: '実行キュー / Agents / 再開地点', icon: <DashboardIcon /> },
         { to: '/self-improvement', label: '改善システム', hint: '課題 / 仮説 / 施策 / 評価 / 研究成果', icon: <PsychologyAltIcon /> },
-        { to: '/meta', label: 'プロジェクト提案', hint: '戦略・次の一手', icon: <MetaIcon /> },
+        { to: '/meta', label: '今やること', hint: '採用TODO・候補・提案', icon: <MetaIcon /> },
         { to: '/market-reality', label: '市場実績', hint: '市場観測・取引・支払い / 実測データ', icon: <ExplorationIcon /> },
         { to: '/consumer-models', label: 'Consumer Models', hint: '消費者の考え方・人物像・市場観測・版履歴', icon: <ExplorationIcon /> },
         { to: '/agent-ideas', label: 'Agent Ideas', hint: 'Portalと同じ構造でAIが補充', icon: <SmartToyIcon /> },

@@ -54,6 +54,7 @@ async function organizationCreate(input) {
     const old = await tx.get(ref);
     if (old.exists) throw new Error('Organization already exists: ' + id);
     const scope=await executionScopes.bindingFor({...input,organizationId:id},db(),tx);
+    const native=await executionScopes.nativeWrite({...scope,projectId:clean(input.projectId,160)||null},'organizations',db(),tx);
     tx.set(ref, {
       ...scope,
       title, mission,
@@ -61,6 +62,7 @@ async function organizationCreate(input) {
       status: 'incubating',
       controlPlane: 'my-portal-agent-hq',
       projectId: clean(input.projectId, 160) || null,
+      ...native,
       systemOfRecord: clean(input.systemOfRecord, 240),
       outcomeContract: safe(input.outcomeContract || {}),
       operatingPolicy: safe(input.operatingPolicy || {}),
@@ -98,6 +100,11 @@ async function organizationUpdate(input) {
     if (patch.domain !== undefined) next.domain = clean(patch.domain, 120);
     if (patch.projectId !== undefined) next.projectId = clean(patch.projectId, 160) || null;
     Object.assign(next,await executionScopes.patchBinding({...current,organizationId:id},patch,db(),tx));
+    if(patch.projectId!==undefined){
+      const historicalProjectIds=executionScopes.historicalProjects(current);
+      Object.assign(next,await executionScopes.nativeWrite({...current,...next,historicalProjectIds},'organizations',db(),tx));
+      if(historicalProjectIds.length&&!next.historicalProjectIds)next.historicalProjectIds=historicalProjectIds;
+    }
     if (patch.systemOfRecord !== undefined) next.systemOfRecord = clean(patch.systemOfRecord, 240);
     if (patch.outcomeContract !== undefined) next.outcomeContract = safe(patch.outcomeContract);
     if (patch.operatingPolicy !== undefined) next.operatingPolicy = safe(patch.operatingPolicy);

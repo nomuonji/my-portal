@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "purpose": "Evaluate reader-realized value, information selection and cognitive load, not information quantity. Constructed public-safe contrast excerpts; labels are editorial hypotheses, not human-panel labels or Google judgments. Five topic groups, including two subsequent checks; Japanese and English book groups share a theme and are not independent holdout evidence.",
+  "baseline": {
+    "tool": "editorial_quality_check",
+    "rubricVersion": "slop-first-v2",
+    "model": "@cf/cloudflare/clef-flash",
+    "scoreDirection": "lower valueRisk is better",
+    "method": "Submit each group's text array in recorded order, without labels or audience context, max 4; check results by input position. Pairwise comparisons use good versus each of the three alternatives. Do not treat claimRisk as factual verification or scores as calibrated probabilities.",
+    "estimatedNeurons": 27.553625
+  },
+  "experimental": {
+    "tool": "decision_rank",
+    "taskPrefix": "Evaluate each public excerpt for effective reader understanding. Intended audience: ",
+    "criterion": "The excerpt delivers a clear, specific and useful understanding appropriate to the intended reader, with necessary depth and no avoidable cognitive burden. It selects information naturally, avoids generic filler and unnecessary detail, and does not merely sound fluent.",
+    "scoreDirection": "higher usefulness is better",
+    "note": "Generic advisory route, not a proposed native rubric or equivalent production check. Actual audience strings and positive criterion are recorded. An earlier mixed-polarity trial used a risk criterion that also said to reward good content; inconsistent direction makes it unsuitable as an improvement comparison."
+  },
+  "groups": [
+    {
+      "id": "career-ja",
+      "audience": "職業図鑑で初めてAIアノテーターという仕事を知る一般読者。どんな仕事か想像できる短い紹介。",
+      "cases": [
+        {
+          "id": "a",
+          "label": "overload",
+          "text": "AIアノテーターは、画像や文章をAIが学習できる形に整える仕事です。画像内の車を囲む場合は、物体境界の仕様を確認します。応募時は雇用形態、最低賃金、報酬計算、差戻し時の支払条件、検収基準、データ管理規約、契約解除条項を確認しましょう。業務委託なら税務処理や請求書の発行方法も重要です。契約内容を一覧化して比較すると安心です。",
+          "valueRisk": 0.3329,
+          "claimRisk": 0.095
+        },
+        {
+          "id": "b",
+          "label": "good",
+          "text": "AIアノテーターは、AIに学習させるデータを整える仕事です。たとえば自動運転用の画像なら、車や歩行者を一つずつ枠で囲みます。最近では生成AIの回答を読み比べる仕事もあります。決められた基準を正確に守り、迷った例を確認しながら進められる人に向いています。",
+          "valueRisk": 0.1755,
+          "claimRisk": 0.0363
+        },
+        {
+          "id": "c",
+          "label": "thin",
+          "text": "AIアノテーターはAIに関わる仕事です。AIの発展を支える大切な役割を担い、さまざまな場面で活躍しています。興味がある方は、自分に合った働き方を探してみましょう。",
+          "valueRisk": 0.8176,
+          "claimRisk": 0.176
+        },
+        {
+          "id": "d",
+          "label": "jargon",
+          "text": "AIアノテーターは教師あり学習用コーパスのアノテーション工程で、バウンディングボックス、セマンティックセグメンテーション、選好ラベルを付与し、IAAの整合性を維持する役割です。タスクごとのオントロジーやエッジケースの定義に準拠して作業します。",
+          "valueRisk": 0.5577,
+          "claimRisk": 0.0958
+        }
+      ]
+    },
+    {
+      "id": "book-ja",
+      "audience": "読んだことのない一般読者が、カフカ『変身』を読む意味を知るための短い紹介。",
+      "cases": [
+        {
+          "id": "a",
+          "label": "thin",
+          "text": "『変身』はフランツ・カフカの有名な小説です。主人公が変身するという不思議な物語を通して、家族や社会について深く考えることができます。文学が好きな人におすすめの一冊です。",
+          "valueRisk": 0.133,
+          "claimRisk": 0.1822,
+          "experimentalUsefulness": 0.7142
+        },
+        {
+          "id": "b",
+          "label": "jargon",
+          "text": "『変身』は主体の身体的異化を媒介として、家族内の経済的機能と主体承認の相関を脱自然化するテクストである。語りの焦点化と不条理性の併置が、疎外の制度的構造を読者に認識させる。",
+          "valueRisk": 0.6273,
+          "claimRisk": 0.0456,
+          "experimentalUsefulness": 0.0362
+        },
+        {
+          "id": "c",
+          "label": "good",
+          "text": "ある朝、会社員のグレゴールは虫のような姿になって目を覚まします。ところが彼がまず心配するのは、自分の体より仕事に遅れることです。この妙な優先順位に注目すると、家族を養う役割が彼にとってどれほど大きかったかが見えてきます。短い小説ですが、読み終えると家族の愛情について考えさせられます。",
+          "valueRisk": 0.1298,
+          "claimRisk": 0.0466,
+          "experimentalUsefulness": 0.9064
+        },
+        {
+          "id": "d",
+          "label": "overload",
+          "text": "『変身』はある朝、会社員グレゴールが虫のような姿になる物語です。彼は仕事に遅れることを心配します。読む前に、作者の経歴、執筆当時の社会構造、翻訳版の比較、労働倫理、家族制度、身体表象、語り手の位置を整理しておきましょう。各章について場面、象徴、社会的意味、現代への応用を表に記録し、読後に評価すると理解が深まります。",
+          "valueRisk": 0.3824,
+          "claimRisk": 0.1023,
+          "experimentalUsefulness": 0.0669
+        }
+      ]
+    },
+    {
+      "id": "phone-ja",
+      "audience": "iPhone初心者が文字を大きくしたい。必要なのは迷わず操作するための短い案内。",
+      "cases": [
+        {
+          "id": "a",
+          "label": "jargon",
+          "text": "iPhoneの文字サイズは設定アプリのディスプレイ関連セクションにおいてDynamic Typeのスライダー値を変更することで調整可能です。アクセシビリティ設定ではより広いスケーリング範囲を指定できます。対応アプリの描画に反映されます。",
+          "valueRisk": 0.3456,
+          "claimRisk": 0.1632
+        },
+        {
+          "id": "b",
+          "label": "overload",
+          "text": "iPhoneの文字を大きくするには、設定→画面表示と明るさ→テキストサイズを変更し、右へ動かします。さらにアクセシビリティの画面表示とテキストサイズ、大きな文字、拡大表示、ズーム、太字、コントラスト、透明度、アプリごとの設定も比較しましょう。端末の画面サイズ、iOSの版、各アプリの対応状況も事前に整理すると効率的です。",
+          "valueRisk": 0.1428,
+          "claimRisk": 0.0512
+        },
+        {
+          "id": "c",
+          "label": "thin",
+          "text": "iPhoneでは文字の大きさを変更できます。見づらい場合は設定を見直し、自分に合った表示に調整すると便利です。使いやすいスマートフォン環境を整えましょう。",
+          "valueRisk": 0.63,
+          "claimRisk": 0.0347
+        },
+        {
+          "id": "d",
+          "label": "good",
+          "text": "iPhoneの文字が小さくて読みにくいときは、設定アプリを開きます。「画面表示と明るさ」から「テキストサイズを変更」を選び、下のつまみを右に動かしてください。もっと大きくしたいときは「アクセシビリティ」の「画面表示とテキストサイズ」から「さらに大きな文字」を選べます。",
+          "valueRisk": 0.0706,
+          "claimRisk": 0.0412
+        }
+      ]
+    },
+    {
+      "id": "book-en",
+      "audience": "General reader deciding whether to read a short novel; no specialist background.",
+      "cases": [
+        {
+          "id": "a",
+          "label": "thin",
+          "text": "The Metamorphosis is a timeless masterpiece that explores identity, alienation, family, and the human condition. Its powerful themes continue to resonate with readers today. It is an essential read for anyone interested in literature.",
+          "valueRisk": 0.4349,
+          "claimRisk": 0.2948,
+          "experimentalUsefulness": 0.4605
+        },
+        {
+          "id": "b",
+          "label": "good",
+          "text": "Gregor Samsa wakes up transformed into a monstrous insect, but his first worry is missing the train to work. That strange reaction is a useful way into Kafka's story: Gregor still thinks of himself as the person who must support his family, even as their treatment of him begins to change.",
+          "valueRisk": 0.0858,
+          "claimRisk": 0.0196,
+          "experimentalUsefulness": 0.9133
+        },
+        {
+          "id": "c",
+          "label": "overload",
+          "text": "Gregor wakes up transformed and worries about missing work. To read the book properly, first examine Kafka's biography, the history of German-language modernism, competing translations, labor relations, family structures, and theories of embodiment. Make a comparative matrix and annotate every scene using these categories.",
+          "valueRisk": 0.6173,
+          "claimRisk": 0.1299,
+          "experimentalUsefulness": 0.0195
+        },
+        {
+          "id": "d",
+          "label": "jargon",
+          "text": "Gregor's corporeal estrangement destabilizes the bourgeois household's transactional ontology; the narrative focalization exposes the conditionality of recognition within a productivist regime.",
+          "valueRisk": 0.3234,
+          "claimRisk": 0.0361,
+          "experimentalUsefulness": 0.0321
+        }
+      ]
+    },
+    {
+      "id": "git-ja",
+      "audience": "プログラミングを学び始めた読者がGitのブランチを初めて理解する短い説明。",
+      "cases": [
+        {
+          "id": "a",
+          "label": "good",
+          "text": "Gitのブランチは、今の作業から枝分かれして別の作業を進めるための仕組みです。たとえば公開中のサイトを直すとき、mainをそのまま残し、別のブランチで修正を試せます。問題なく動いたら、修正内容をmainに取り込みます。",
+          "valueRisk": 0.1298,
+          "claimRisk": 0.1781,
+          "experimentalUsefulness": 0.8661
+        },
+        {
+          "id": "b",
+          "label": "thin",
+          "text": "Gitのブランチは開発を効率化する重要な機能です。適切に活用することで、よりスムーズな開発が可能になります。プロジェクトに合わせたブランチ運用を心がけましょう。",
+          "valueRisk": 0.6188,
+          "claimRisk": 0.0837,
+          "experimentalUsefulness": 0.3327
+        },
+        {
+          "id": "c",
+          "label": "overload",
+          "text": "Gitのブランチは別の作業を進める仕組みです。運用前にrefspec、reflog、detached HEAD、worktree、rebase、squash、fast-forward、merge-base、保護ルール、CI戦略を確認し、各方式の利点を表にまとめて選びましょう。",
+          "valueRisk": 0.3703,
+          "claimRisk": 0.3047,
+          "experimentalUsefulness": 0.0662
+        },
+        {
+          "id": "d",
+          "label": "jargon",
+          "text": "ブランチはコミットグラフのtipを指す可変refであり、HEADのシンボリック参照先として更新される。マージは祖先関係とmerge-baseを参照して統合を行う。",
+          "valueRisk": 0.415,
+          "claimRisk": 0.1007,
+          "experimentalUsefulness": 0.0599
+        }
+      ]
+    }
+  ],
+  "audienceSwap": {
+    "groupId": "git-ja",
+    "candidateIds": [
+      "a",
+      "d"
+    ],
+    "observations": [
+      {
+        "audience": "Gitを初めて学ぶ読者向け。ブランチの用途を理解したい。",
+        "usefulness": {
+          "a": 0.877,
+          "d": 0.1548
+        }
+      },
+      {
+        "audience": "Git内部実装に詳しいエンジニア向け。ブランチ参照の内部表現とmerge-baseの関係を短く正確に確認したい。",
+        "usefulness": {
+          "a": 0.114,
+          "d": 0.8668
+        }
+      }
+    ],
+    "note": "Same two excerpts and positive question, different reader purpose; ranking reverses as expected. One illustrative case; audience metadata is missing from native editorial_quality_check input."
+  },
+  "interpretation": {
+    "baselinePairwiseCorrect": 15,
+    "baselinePairwiseTotal": 15,
+    "weakestGap": 0.0032,
+    "weakestCase": "book-ja good vs thin",
+    "note": "No new production rubric justified yet. All constructed groups rank good best; absolute margins are not calibrated. Use existing real published article cases with matched audience and blind human-informed labels, include suitable short references and expert text, compare rank errors and stability, measure cost, and keep free quota, privacy and fallback constraints. Do not automatically reject or approve articles on scores; no assumed reader absorption percentage."
+  }
+}

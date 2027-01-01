@@ -6,6 +6,7 @@ on:
       - 'firestore.rules'
       - 'firestore.agent-ideas.rules'
       - 'firebase.json'
+      - 'scripts/freeze-legacy-project-rules.js'
   workflow_dispatch:
     inputs:
       deploy_hosting:
@@ -31,7 +32,14 @@ jobs:
           project_id: my-portal-d05fd
           credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}'
       - name: Deploy Firestore Security Rules
+        if: "!contains(github.event.head_commit.message, '[legacy-project-rule-freeze]')"
         run: npx --yes firebase-tools deploy --only firestore:rules --project my-portal-d05fd --non-interactive
+      - name: Install existing dependencies for targeted rule freeze
+        if: contains(github.event.head_commit.message, '[legacy-project-rule-freeze]')
+        run: npm ci --ignore-scripts
+      - name: Verify existing Rules IAM grants and freeze legacy Project writes
+        if: contains(github.event.head_commit.message, '[legacy-project-rule-freeze]')
+        run: node scripts/freeze-legacy-project-rules.js
   legacy_hosting:
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_hosting && github.ref == 'refs/heads/main'
     needs: rules

@@ -1,0 +1,62 @@
+{
+  "contractVersion": "clef-reader-value-v3-json-v1",
+  "rubricVersion": "reader-value-v3",
+  "providerModel": "clef-flash",
+  "maxExcerptCodePoints": 1800,
+  "maxExcerpts": 4,
+  "maxExpandedProviderJsonBytes": 16000,
+  "maxWorkflowJsonBytes": 16000,
+  "expandedOverheadByCardinality": [
+    1271,
+    2496,
+    3721,
+    4946
+  ],
+  "workflowOverheadByCardinality": [
+    37,
+    40,
+    43,
+    46
+  ],
+  "canonicalExcerpts": [
+    "Contract fixture ASCII 01",
+    "日本語の引用符「例」と漢字。",
+    "quote \" and backslash \\ — 例",
+    "Unicode 😀 space\u2028line\u2029paragraph"
+  ],
+  "canonicalPrefixFixtures": [
+    {
+      "cardinality": 1,
+      "providerSha256": "269818a08fd0228f2b8427761f6f0ebb721cfdc5fe6b66f1de03b3f98364911f",
+      "expandedBytes": 1296,
+      "workflowBodySha256": "2e7b5386420051587ffd58a4d4de1bd9c617d4d05dfc53e429296211ca7b32dd",
+      "workflowBytes": 62
+    },
+    {
+      "cardinality": 2,
+      "providerSha256": "50df0feadc9298da3fc86d2f1ff97a18342417480c19c023c601c502d080696e",
+      "expandedBytes": 2563,
+      "workflowBodySha256": "299bb008ea2025e62352896ab3972227c2623b23b45828542326b0465ca9bbf7",
+      "workflowBytes": 107
+    },
+    {
+      "cardinality": 3,
+      "providerSha256": "73fd9d33338018aefef3b2027144ed8c3c45f248f7cc34f055117c8754b6f854",
+      "expandedBytes": 3821,
+      "workflowBodySha256": "1360764cd127a8a92b09052ea6090b7c3022bbbfaa5c8e7a9a8e24a5e82cdc52",
+      "workflowBytes": 143
+    },
+    {
+      "cardinality": 4,
+      "providerSha256": "0a61ce0c4942e4048bc7da4fab003cbba276a14ac3be134fbfa635b2142d61fa",
+      "expandedBytes": 5083,
+      "workflowBodySha256": "bca6f3da5a8893f7f91773f851b2b52890ea62800400d7a3470a30d205490c7d",
+      "workflowBytes": 183
+    }
+  ],
+  "notes": [
+    "Bytes are UTF-8 JSON.stringify() output. Per-excerpt contribution is Buffer.byteLength(JSON.stringify(excerpt),'utf8') - 2; array/object punctuation and unchanged rubric questions are in the overhead.",
+    "The fixture is a test contract for the current native payload only, not an API, scoring policy, new provider request, authority or cache-key change. A changed rubric or payload shape needs explicit version validation and corresponding caller changes.",
+    "Fingerprints recorded offline from unchanged functions/cloudDecision.js blob f35d281928f26c9b1170c35e40846de40fe76b56 using the actual editorialRank transport with a mock provider."
+  ]
+}

@@ -175,6 +175,8 @@ async function list(input={},database=db()){
   return {items:models.slice(0,Math.max(1,Math.min(Number(input.limit)||100,200))),count:models.length,migration:await migrationStatus({},database)};
 }
 async function get(input={},database=db()){
+  const {validateHandoff,buildConsumerHandoff}=require('./consumerModelHandoff');
+  if(input.handoff!==undefined)validateHandoff(input.handoff,input.version);
   let id=assertId(input.id), ref=database.collection(ROOT).doc(id), current=await ref.get();
   if(!current.exists){
     const alias=await database.collection(ALIASES).doc(id).get();
@@ -190,7 +192,12 @@ async function get(input={},database=db()){
     if(!frozen)throw new Error('Version not found');
     model=frozen.data();
   }
+  if(input.handoff!==undefined)return {handoff:buildConsumerHandoff(model,input.handoff,input.version)};
   return {model,versions:versions.docs.map(d=>({version:d.id,revision:d.data().revision,frozenAt:d.data().frozenAt,changeReason:d.data().changeReason})).sort((a,b)=>(b.revision||0)-(a.revision||0))};
+}
+async function searchEntities(input={},database=db()){
+  const snapshot=await database.collection(ROOT).get();
+  return require('./consumerMarketEntitySearch').searchMarketEntities(snapshot.docs.map(d=>({...d.data(),id:d.id})),input);
 }
 async function seedFiles(_input={},database=db()){
   const s=await database.collection(SEED_FILES).get();
@@ -259,4 +266,4 @@ async function recordLegacyWaiver(database=db()){
   });
 }
 
-module.exports={list,get,seedFiles,migrationStatus,importSnapshot,validateRecords,copyExactly,encode,loadSnapshot,save,registerFlappe,recordLegacyWaiver};
+module.exports={list,get,searchEntities,seedFiles,migrationStatus,importSnapshot,validateRecords,copyExactly,encode,loadSnapshot,save,registerFlappe,recordLegacyWaiver};

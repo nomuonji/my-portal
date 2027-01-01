@@ -30,8 +30,11 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
     }
 
+    // Legacy Project originals are read-only during structural-memory cutover.
+    // Only server-side verified retirement can remove them after archival proof.
     match /projects/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow write: if false;
     }
 
     match /characters/{document=**} {

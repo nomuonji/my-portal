@@ -1,3 +1,5 @@
+import RoomGlobalOverview from './RoomGlobalOverview';
+import mountTodo from './todoBoard';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { auth } from '../firebase';
 import {
@@ -5,7 +7,7 @@ import {
   MenuItem, Paper, Select, Stack, TextField, Typography,
 } from '@mui/material';
 import {
-  AutoAwesomeOutlined as SparkIcon, CheckCircleOutline as AcceptIcon,
+  CheckCircleOutline as AcceptIcon,
   CloseOutlined as RejectIcon, RefreshOutlined as RefreshIcon,
   NorthEast as LinkIcon, TipsAndUpdatesOutlined as IdeaIcon,
 } from '@mui/icons-material';
@@ -65,6 +67,7 @@ function ProposalCard({ proposal, onSaved }) {
         <Typography variant="caption" color="text.secondary">{formatDate(proposal.createdAt)}</Typography>
       </Stack>
       <Typography variant="h6" component="h2" sx={{ fontWeight: 800, fontSize: '1.09rem', lineHeight: 1.4 }}>{proposal.title}</Typography>
+
       <Typography variant="body2" sx={{ mt: 1, lineHeight: 1.78, whiteSpace: 'pre-wrap' }}>{proposal.summary}</Typography>
       <Paper variant="outlined" sx={{ mt: 1.7, p: 1.6, borderRadius: 1.8, bgcolor: 'action.hover' }}>
         <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 750 }}>なぜ提案するのか</Typography>
@@ -116,6 +119,31 @@ function ProposalCard({ proposal, onSaved }) {
 }
 
 export default function MetaStrategy() {
+  const root = React.useRef(null);
+  const [general, showGeneral] = useState(false);
+  const [globalOpen, setGlobalOpen] = useState(false);
+  const [version, reload] = useState(0);
+  useEffect(() => {
+    mountTodo(root.current, () => request('?resource=todo_board'),
+      args => request('', {action:'meta_proposal_feedback', ...args}));
+  }, [version]);
+  return <Box sx={{maxWidth:980,mx:'auto',pb:8}}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={2}>
+      <Typography variant="h5" component="h1" sx={{fontWeight:800}}>{general ? 'その他の提案' : '今やること'}</Typography>
+      <Stack direction="row" gap={1}>
+        <Button onClick={()=>showGeneral(!general)}>{general ? '今やることに戻る' : 'その他の提案'}</Button>
+        {!general && <Button onClick={()=>reload(v=>v+1)} startIcon={<RefreshIcon />} variant="outlined">更新</Button>}
+      </Stack>
+    </Stack>
+    <div hidden={general} ref={root} />
+    {!general && <Box component="details" onToggle={e=>setGlobalOpen(e.currentTarget.open)} sx={{mt:2}}>
+      <Box component="summary" sx={{cursor:"pointer",fontWeight:700,mb:1}}>全体イマココを開く</Box>
+      {globalOpen && <RoomGlobalOverview revision={version} />}
+    </Box>}
+    {general && <GeneralIdeas />}
+  </Box>;
+}
+function GeneralIdeas() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -124,16 +152,12 @@ export default function MetaStrategy() {
   const [query, setQuery] = useState('');
   const reload = useCallback(async () => {
     setLoading(true); setError('');
-    try { const data = await request('?resource=meta_proposals&limit=200'); setItems(data.items || []); }
+    try { const data = await request('?resource=meta_proposals&limit=200');
+      setItems(data.items.filter(p=>!p.isTodo)); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { reload(); }, [reload]);
-  const counts = useMemo(() => ({
-    waiting: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && ['new','considering'].includes(p.status)).length,
-    adopted: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && p.status === 'accepted').length,
-    rejected: items.filter(p => ['projects','cross-cutting'].includes(p.lens) && p.status === 'rejected').length,
-  }), [items]);
   const visible = useMemo(() => items.filter(p => {
     if (!['projects','cross-cutting'].includes(p.lens)) return false;
     if (filter === 'active' && !['new','considering'].includes(p.status)) return false;
@@ -146,27 +170,7 @@ export default function MetaStrategy() {
   const updateOne = proposal => setItems(current => current.map(p => p.id === proposal.id ? proposal : p));
   return (
     <Box sx={{ maxWidth: 1480, mx: 'auto', pb: 8 }}>
-      <Paper elevation={0} sx={{ borderRadius: 3, p: { xs: 2.4, md: 4 }, border: '1px solid', borderColor: 'divider',
-        bgcolor: 'background.paper' }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} gap={2}>
-          <Box>
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <SparkIcon color="primary" />
-              <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: '.15em', fontWeight: 800 }}>PROJECTS / STRATEGY</Typography>
-            </Stack>
-            <Typography variant="h4" component="h1" sx={{ fontWeight: 900, letterSpacing: '-.045em', mt: .5 }}>プロジェクト、次の一手。</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 760, lineHeight: 1.8 }}>
-              既存サイトや事業、制作・研究などのプロジェクトを横断し、新企画、方向転換、やめるべきこと、改善の優先順位を提案します。
-              趣味・動画・音楽・遊びの推薦は「Discover」に分離しました。
-            </Typography>
-          </Box>
-          <Button onClick={reload} disabled={loading} startIcon={<RefreshIcon />} variant="outlined">更新</Button>
-        </Stack>
-        <Stack direction="row" flexWrap="wrap" gap={3} sx={{ mt: 3 }}>
-          {[['未判断・検討中',counts.waiting],['採用',counts.adopted],['見送り',counts.rejected]].map(([label,value]) =>
-            <Box key={label}><Typography variant="h5" sx={{ fontWeight: 900 }}>{value}</Typography><Typography variant="caption" color="text.secondary">{label}</Typography></Box>)}
-        </Stack>
-      </Paper>
+      <Button onClick={reload} disabled={loading} startIcon={<RefreshIcon />}>提案を更新</Button>
       <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 2 }} aria-label="提案の領域を選ぶ">
         {Object.entries(LENSES).map(([key, label]) => <Chip key={key} clickable
           label={label + (key === 'all' ? '' : ' · ' + items.filter(p => getLens(p) === key).length)}
@@ -188,7 +192,7 @@ export default function MetaStrategy() {
         <IdeaIcon color="disabled" sx={{ fontSize: 42 }} />
         <Typography variant="h6" sx={{ mt: 1.2 }}>該当する提案はありません</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          この画面ではプロジェクト関連の提案だけを表示します。
+          フィルターを変更すると、ほかの提案を確認できます。
         </Typography>
       </Paper>}
       {!loading && visible.length > 0 && <Box sx={{ display:'grid',

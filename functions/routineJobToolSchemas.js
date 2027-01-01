@@ -33,10 +33,10 @@ const TOOLS = [
   },
   {
     name: 'routine_job_claim',
-    description: 'Atomically claim a due routine job once per local date and scheduled slot. A duplicate or finished slot cannot be claimed again.',
+    description: 'Atomically claim a due routine job once per local date and scheduled slot. Only on an explicit owner request to replenish drafts now, the active tweets-draft-replenishment job additionally accepts YYYY-MM-DD@manual<6 lowercase alphanumeric characters>, agent=chatgpt-manual-writer, runnerId=chatgpt-interactive. No daily frequency limit; choose a fresh request suffix for each explicit refill, reuse the same suffix for retries. Same five-minute grant, inventory and D1 budget checks; no schedule change. A duplicate or finished claim cannot be claimed again.',
     inputSchema: obj({
       id: str('Routine job id',80),
-      slotKey: str('Exact due.slotKey in YYYY-MM-DD@HH:MM',32),
+      slotKey: str('Exact due.slotKey in YYYY-MM-DD@HH:MM, or YYYY-MM-DD@manual<6 lowercase alphanumeric characters> for each explicit owner-requested Writer refill',32),
       agent: str('Executing agent identifier',120),
       runnerId: str('Scheduled Task or runner label',120),
     }, ['id','slotKey','agent']),

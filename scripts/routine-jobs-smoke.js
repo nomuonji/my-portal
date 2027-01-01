@@ -1,8 +1,26 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
+const {assertTweetsWriterCompletion}=require('../functions/routineJobStore');
 const {RUNNER_SLOTS,MAX_JOBS_PER_TICK,candidate,validateSlots,validateCapacity,slotLoadsFor,jst,validatedInstructions,isStalledRun,STALLED_RUN_MS,latestClosedSlot,slotOutcome,runs}
  =require('../functions/routineJobStore');
+
+test('Writer completion requires matching receipts or verified full inventory',()=>{
+ const run={id:'writer-run',jobId:'tweets-draft-replenishment'};
+ const result={newDraftIds:['a','b'],newDraftCount:2,publishedCount:0,
+   trackedBatches:[{writerRoutineRunId:'writer-run',verifiedDraftIds:['a','b']}]};
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion(run,result));
+ for(const patch of [{newDraftCount:3},{newDraftIds:['a','a']},{publishedCount:1},
+   {trackedBatches:[{writerRoutineRunId:'other',verifiedDraftIds:['a','b']}]},
+   {trackedBatches:[{writerRoutineRunId:'writer-run',verifiedDraftIds:['a']}]}]) {
+   assert.throws(()=>assertTweetsWriterCompletion(run,{...result,...patch}));
+ }
+ const empty={newDraftIds:[],newDraftCount:0,trackedBatches:[],publishedCount:0};
+ assert.throws(()=>assertTweetsWriterCompletion(run,empty));
+ assert.throws(()=>assertTweetsWriterCompletion(run,{...empty,noOp:true,inventoryVerified:true,shortageCount:1}));
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion(run,{...empty,noOp:true,inventoryVerified:true,shortageCount:0}));
+ assert.doesNotThrow(()=>assertTweetsWriterCompletion({jobId:'unrelated'},{}));
+});
 
 test('abandoned claims are identified without treating their artifacts as proven failed',()=>{
  const startedAt='2026-11-24T11:30:42.390Z';
@@ -135,3 +153,64 @@ test('legacy unfiltered run request obtains each active job outcome without scan
  assert.equal((await runs({jobId:'writer',limit:12},database,now)).coverage,undefined);
  assert.equal(activeQueries,1);
 });
+
+test('Writer grant requires current active scheduled claim and expires after five minutes', () => {
+  const {isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-12T11:31:00Z');
+  const run={id:'tweets-draft-replenishment--20261212--2030',jobId:'tweets-draft-replenishment',agent:'chatgpt-routine-worker',runnerId:'chatgpt-scheduled-routine-jobs',status:'running',jobRevision:62,startedAt:new Date(now-60000).toISOString()};
+  const job={status:'active',revision:62};
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  for(const patch of [{status:'completed'},{status:'failed'},{agent:'other'},{runnerId:'other'},{jobId:'other'},{id:'bad'},{jobRevision:61},{startedAt:new Date(now+1).toISOString()},{startedAt:new Date(now-300000).toISOString()}])assert.equal(isTweetsWriterClaim({...run,...patch},job,now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,revision:63},now),false);
+});
+
+
+test('Manual Writer grant is distinct from a scheduled claim and fails closed', () => {
+  const {isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-13T16:50:00Z');
+  const job={status:'active',revision:66};
+  const run={id:'tweets-draft-replenishment--20261214--manual',slotKey:'2026-12-14@manual',jobId:'tweets-draft-replenishment',agent:'chatgpt-manual-writer',runnerId:'chatgpt-interactive',executionMode:'manual-owner-request',status:'running',jobRevision:66,startedAt:new Date(now-1000).toISOString()};
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  for(const patch of [{status:'completed'},{status:'failed'},{agent:'chatgpt-routine-worker'},{runnerId:'chatgpt-scheduled-routine-jobs'},{executionMode:undefined},{id:'tweets-draft-replenishment--20261213--manual'},{slotKey:'2026-12-14@0430'},{jobRevision:65},{startedAt:new Date(now-300000).toISOString()}])assert.equal(isTweetsWriterClaim({...run,...patch},job,now),false);
+  assert.equal(isTweetsWriterClaim(run,{...job,status:'paused'},now),false);
+  assert.equal(candidate({...job,id:run.jobId,slots:['04:30']},jst(now)),null);
+});
+
+test('Two owner-requested refills on the same date have independent idempotent claims', () => {
+  const {manualWriterSlot,isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-13T17:05:00Z'),local=jst(now);
+  const job={id:'tweets-draft-replenishment',status:'active',revision:66};
+  const agent='chatgpt-manual-writer',runnerId='chatgpt-interactive';
+  const slot=(key)=>manualWriterSlot(key,local,job,agent,runnerId);
+  const one=slot('2026-12-14@manualaa0001'),two=slot('2026-12-14@manualaa0002');
+  assert.notEqual(one.runId,two.runId);
+  assert.deepEqual(one,slot(one.slotKey));
+  for(const s of [one,two]){
+    const run={id:s.runId,slotKey:s.slotKey,jobId:job.id,agent,runnerId,executionMode:'manual-owner-request',status:'running',jobRevision:66,startedAt:new Date(now-1000).toISOString()};
+    assert.equal(isTweetsWriterClaim(run,job,now),true);
+    assert.equal(isTweetsWriterClaim({...run,status:'completed'},job,now),false);
+    assert.equal(isTweetsWriterClaim({...run,slotKey:'2026-12-14@manualzz0000'},job,now),false);
+  }
+  assert.throws(()=>slot('2026-12-13@manualaa0001'),/not authorized/);
+  assert.throws(()=>manualWriterSlot(one.slotKey,local,job,'other',runnerId),/not authorized/);
+  assert.equal(slot('2026-12-14@manualabc'),null);
+  assert.equal(candidate({...job,slots:['04:30']},local),null);
+});
+
+test('scheduled Tweets generation belongs only to the ChatGPT task, not the GitHub Relay', () => {
+  const {isScheduledTweetsWriter,isTweetsWriterClaim}=require('../functions/routineJobStore');
+  const now=Date.parse('2026-12-25T05:31:00Z');
+  const job={id:'tweets-draft-replenishment',status:'active',revision:81};
+  const run={id:'tweets-draft-replenishment--20261225--1430',jobId:job.id,
+    agent:'chatgpt-routine-worker',runnerId:'chatgpt-scheduled-routine-jobs',
+    status:'running',jobRevision:81,startedAt:new Date(now-1000).toISOString()};
+  assert.equal(isScheduledTweetsWriter(run.agent,run.runnerId),true);
+  assert.equal(isTweetsWriterClaim(run,job,now),true);
+  const relay={...run,agent:'github-actions-writer',runnerId:'tweets-buzz-harness-relay'};
+  assert.equal(isScheduledTweetsWriter(relay.agent,relay.runnerId),false);
+  assert.equal(isTweetsWriterClaim(relay,job,now),false);
+  assert.equal(isTweetsWriterClaim({...run,runnerId:relay.runnerId},job,now),false);
+  assert.equal(isTweetsWriterClaim({...run,startedAt:new Date(now-300000).toISOString()},job,now),false);
+});
+

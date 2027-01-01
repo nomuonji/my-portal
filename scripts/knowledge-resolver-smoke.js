@@ -891,7 +891,8 @@ test('structural directory is validated and historical Projects cannot be mutate
  assert.equal(d.status,'loaded');assert.equal(d.entities.length,3);assert.equal(d.relations.length,2);assert.equal(d.legacyScopes[0].legacyProjectId,'old-id');
  const invalid=await structural.directory(async()=>({items:[manifest]}));assert.equal(invalid.status,'invalid');assert.equal(invalid.entities,undefined);
  const store=require('../functions/portalStore');
- for(const op of ['create','update','remove'])await assert.rejects(()=>store[op]({collection:'projects',id:'fixture',confirm:true,data:{},patch:{}}),/read-only|read only/);
+ for(const op of ['create','update'])await assert.rejects(()=>store[op]({collection:'projects',id:'fixture',confirm:true,data:{},patch:{}}),/read-only|read only/);
+ // Removal now has separate, receipt-gated regression tests below.
 });
 test('native assigned Manager does not need a legacy Project alias',()=>{
  const job={id:'native-manager',metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:null}}};
@@ -1024,4 +1025,117 @@ test('duplicate portfolio reads defer to exact structural pointer without droppi
  assert.deepEqual(r.coveredByStructural.map(t=>t.contextId),['english']);
  assert.equal(p.targets.length,2);
  assert.equal(dedupePortfolio(p,{status:'loaded',sourceReads:[]}),p);
+});
+
+test('native retirement keeps former IDs as exact historical filters, never as execution scope',()=>{
+ const {g}=scopeFixture();
+ const w={id:'w',projectId:'single',status:'ready',metadata:{queueManagerIds:['manager']},...scopes.projectBinding({projectId:'single'},g)};
+ const m={id:'manager',status:'active',projectId:null,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}};
+ const p=scopes.nativeFields(w,g,false),next={...w,...p};
+ assert.equal(next.projectId,null);assert.deepEqual(next.historicalProjectIds,['single']);
+ assert.deepEqual(next.scopeRefs,w.scopeRefs);assert.equal(next.scopeBinding.status,'explicit');
+ assert.equal(scopes.queueMatches(m,next),scopes.queueMatches(m,w));
+ assert.ok(scopes.legacyReadMatches(next,'single'));assert.ok(!scopes.legacyReadMatches(next,'old-id'));
+ assert.deepEqual(scopes.nativeFields(next,g,false),{});
+ assert.throws(()=>scopes.nativeFields({projectId:'old-id',...scopes.projectBinding({projectId:'old-id'},g)},g,false),/resolved persisted/);
+ const multi={id:'fictional-source',projectIds:['single'],...scopes.manyBinding({id:'fictional-source',projectIds:['single']},g,'contexts')};
+ const q=scopes.nativeFields(multi,g,true);assert.deepEqual(q.projectIds,[]);
+ assert.deepEqual(q.scopeBinding.legacyProjectIds,[]);assert.deepEqual(q.scopeRefs,multi.scopeRefs);
+ assert.deepEqual(q.historicalProjectIds,['single']);
+});
+test('live reference retirement is bounded, revision safe, preserves data and skips active claims and historical records',async()=>{
+ const {rows,g}=scopeFixture();
+ const col='memos/agent-control/workItems',managers='memos/agent-control/managerJobs';
+ const records=new Map(rows.map(r=>['contexts/'+r.id,r]));
+ const legacy=(id,status)=>({id,status,revision:3,projectId:'single',...scopes.projectBinding({projectId:'single'},g),metadata:{queueManagerIds:['m']},resultSummary:'unchanged',instructions:'unchanged'});
+ for(const w of [legacy('ready','ready'),legacy('running','running'),legacy('archived','archived')])records.set(col+'/'+w.id,w);
+ records.set(managers+'/m',{id:'m',status:'active',projectId:null,scopeRefs:['asset:fictional'],metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}});
+ const snap=(key)=>({id:key.split('/').at(-1),exists:records.has(key),data:()=>structuredClone(records.get(key))});
+ const get=async q=>q.key?snap(q.key):{docs:[...records.keys()].filter(k=>k.startsWith(q.path+'/')).map(snap)};
+ const db={collection:path=>({doc:id=>({key:path+'/'+id,get:()=>get({key:path+'/'+id})}),limit:()=>({path,get:()=>get({path})})}),runTransaction:async fn=>fn({get,update:(r,p)=>records.set(r.key,{...records.get(r.key),...p})})};
+ const before=structuredClone(records.get(col+'/ready'));
+ const preview=await scopes.retireReferences({kinds:['workItems'],limit:10},db);
+ assert.equal(preview.kinds.workItems.pending,2);assert.equal(preview.kinds.workItems.busy,1);assert.equal(records.get(col+'/ready').projectId,'single');
+ await assert.rejects(()=>scopes.retireReferences({kinds:['workItems'],apply:true},db),/confirm=true/);
+ const applied=await scopes.retireReferences({kinds:['workItems'],limit:10,apply:true,confirm:true},db);
+ assert.equal(applied.written,1);assert.equal(applied.kinds.workItems.pending,1);
+ const after=records.get(col+'/ready');assert.equal(after.revision,4);
+ assert.equal(after.projectId,null);assert.deepEqual(after.scopeRefs,before.scopeRefs);
+ assert.deepEqual(after.metadata,before.metadata);assert.equal(after.resultSummary,before.resultSummary);
+ assert.equal(records.get(col+'/running').projectId,'single');assert.equal(records.get(col+'/archived').projectId,'single');
+ const retry=await scopes.retireReferences({kinds:['workItems'],limit:10,apply:true,confirm:true},db);assert.equal(retry.written,0);
+});
+
+test('native writer refuses to hide new Work Items from an unmigrated Manager',async()=>{
+ const {rows,g}=scopeFixture(),records=new Map(rows.map(x=>[x.id,x]));
+ const old={id:'m',status:'active',projectId:'single'};
+ let jobs=[old];
+ const db={collection:()=>({doc:id=>({id}),limit:()=>({query:true})})};
+ const tx={get:async r=>r.query?{docs:jobs.map(j=>({id:j.id,data:()=>j}))}:{exists:records.has(r.id),id:r.id,data:()=>records.get(r.id)}};
+ const w={projectId:'single',...scopes.projectBinding({projectId:'single'},g),metadata:{queueManagerIds:['m']}};
+ await assert.rejects(()=>scopes.nativeWrite(w,'workItems',db,tx),/retire legacy Manager queue/);
+ jobs=[{...old,projectId:null,metadata:{queueRouting:{version:1,mode:'assigned',legacyAlias:'single'}}}];
+ assert.equal((await scopes.nativeWrite(w,'workItems',db,tx)).projectId,null);
+});
+
+test('original retirement requires complete matching archive proof and verified cutover',()=>{
+ const r=require('../functions/legacyProjectRetirement');
+ const source={id:'p0',updatedAt:'2026-12-12T01:00:00.000Z',title:'original'};
+ const a={verified:true,verifiedCount:11,database:'my-portal-retired-vault',table:'retired_records',sourceCollection:'projects',verifiedRecords:Array.from({length:11},(_,i)=>({id:'p'+i,revision:'final-pre-cutover/'+source.updatedAt,match:true,sha256:r.digest({...source,id:'p'+i})}))};
+ const m={archiveLocation:a,referenceRetirementVerified:true,originalRetirementApproved:true,directWriteRulePR:{status:'live_verified'}};
+ assert.equal(r.verifyOriginal(m,'p0',source).id,'p0');
+ assert.throws(()=>r.verifyOriginal(m,'p0',{...source,title:'changed'}),/no longer equals/);
+ assert.throws(()=>r.verifyOriginal({...m,referenceRetirementVerified:false},'p0',source),/freeze proof/);
+ assert.throws(()=>r.verifyOriginal({...m,archiveLocation:{...a,verifiedCount:10}},'p0',source),/complete archive proof/);
+});
+test('original retirement rejects live dependencies but allows historical-only records',async()=>{
+ const r=require('../functions/legacyProjectRetirement');
+ let rows=[{projectId:'p0',status:'archived'},{historicalProjectIds:['p0'],status:'active'}];
+ const db={collection:path=>({where:(field,op,id)=>({limit:()=>({path,field,op,id})})})};
+ const tx={get:async q=>({docs:q.path==='contexts'?rows.filter(x=>q.op==='=='?x[q.field]===q.id:x[q.field]?.includes(q.id)).map(x=>({data:()=>x})):[]})};
+ await r.assertNoDependencies('p0',db,tx);
+ rows.push({projectId:'p0',status:'active'});
+ await assert.rejects(()=>r.assertNoDependencies('p0',db,tx),/live dependency in contexts/);
+});
+
+test('narrow live Project rule freeze preserves unrelated rules and rejects overlap',()=>{
+ const {reconcileFlatLive}=require('./freeze-legacy-project-rules');
+ const old="rules_version = '2';\nservice cloud.firestore {\n match /databases/{database}/documents {\n match /memos/{document=**} { allow read, write: if request.auth != null; }\n match /projects/{document=**} { allow read, write: if request.auth != null; }\n match /keywords/{keywordId} { allow read, write: if request.auth != null; }\n }\n}\n";
+ const expected=old.replace('match /projects/{document=**} { allow read, write: if request.auth != null; }','match /projects/{document=**} { allow read: if request.auth != null;\n      allow write: if false; }');
+ assert.equal(reconcileFlatLive(old),expected);
+ assert.equal(reconcileFlatLive(expected),expected);
+ assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/{any}/')),/OVERLAP_OR_UNRECOGNIZED/);
+ const hidden=old.replace('match /memos/{document=**}', '// /*\n match /{any=**}').replace('match /projects/{document=**}', '// */\n match /projects/{document=**}');
+ assert.throws(()=>reconcileFlatLive(hidden),/COMMENT_UNRECOGNIZED/);
+ assert.throws(()=>reconcileFlatLive(old.replace('/memos/','/projects/')),/OVERLAP_OR_UNRECOGNIZED/);
+ assert.throws(()=>reconcileFlatLive(old.replace('match /projects/','match /elsewhere/')),/NOT_FOUND/);
+});
+
+test('a uniquely named Context remains visible even when keyword matches favor another record',async()=>{
+ const contexts=[
+   ctx('target-context','対象の正本',''),
+   ctx('noise-context','関連語の多い別記録','needleA needleB needleC needleD')
+ ];
+ const query='target-context needleA needleB needleC needleD';
+ const terms=['needleA','needleB','needleC','needleD'];
+ const naive=rank(project({contexts}),searchTerms({query,terms}),2,terms);
+ assert.equal(naive[0].id,'noise-context','fixture must exercise ranking competition');
+ const resolve=createResolver(sources({contexts:async()=>({items:contexts})}));
+ const r=await resolve({query,terms,kinds:['context'],limit:1});
+ assert.equal(r.results[0].id,'target-context');
+ assert.equal(r.results[0].matchReason,'explicit_context_identity');
+ assert.equal(r.contextResolution.status,'explicit_target');
+ const ambiguous=await resolve({query:'target-context noise-context needleA',terms,kinds:['context']});
+ assert.equal(ambiguous.contextResolution.status,'ambiguous');
+ assert.ok(ambiguous.results.every(x=>!x.matchReason));
+});
+
+test('an explicitly supplied opaque Context ID is resolved at token boundaries',async()=>{
+ const id='aBcDeF123456789012345678';
+ const resolve=createResolver(sources({contexts:async()=>({items:[ctx(id,'記録',''),ctx('other','別記録','needle')]})}));
+ const r=await resolve({query:'Context '+id+' needle',kinds:['context'],limit:1});
+ assert.equal(r.results[0].id,id);
+ assert.equal(r.contextResolution.status,'explicit_target');
+ const partial=await resolve({query:'prefix'+id+'suffix',kinds:['context']});
+ assert.equal(partial.contextResolution,undefined);
 });

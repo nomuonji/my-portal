@@ -177,7 +177,8 @@ async function due(input = {}) {
     console.error('[Routine Jobs] stale run reconciliation failed:', error);
   }
   const local = jst(now), state = await list();
-  const candidates = state.items.map(job=>({job,slot:candidate(job,local)})).filter(item=>item.slot);
+  // Tweets has its own ChatGPT scheduled task; do not duplicate it in the shared wake-up.
+  const candidates = state.items.filter(job=>job.id!=='tweets-draft-replenishment').map(job=>({job,slot:candidate(job,local)})).filter(item=>item.slot);
   // Fetch slot claims concurrently; ordering by priority avoids starving stock refills
   // or once-daily tasks when multiple jobs are eligible.
   const claims = await Promise.all(candidates.map(({slot})=>db().collection(RUNS).doc(slot.runId).get()));
@@ -191,6 +192,16 @@ async function due(input = {}) {
     reconciledStalledRuns,
     totalActive:state.items.filter(j=>j.status==='active').length };
 }
+// Explicit owner-requested operations use a stable per-request key, not a daily limit.
+function manualWriterSlot(requestedKey, local, job, agent, runnerId) {
+  const match = /^([0-9]{4}-[0-9]{2}-[0-9]{2})@(manual(?:[a-z0-9]{6})?)$/.exec(requestedKey);
+  if (!match) return null;
+  if (match[1] !== local.day || job.id !== 'tweets-draft-replenishment' ||
+      job.status !== 'active' || agent !== 'chatgpt-manual-writer' || runnerId !== 'chatgpt-interactive') {
+    throw new Error('Manual Writer exception is not authorized');
+  }
+  return {slotKey: requestedKey, runId: job.id + '--' + local.day.replace(/-/g, '') + '--' + match[2]};
+}
 async function claim(input = {}) {
   await ensureSeed();
   const id = validId(text(input.id, 80)), agent = text(input.agent, 120), requestedKey = text(input.slotKey, 32);
@@ -200,15 +211,47 @@ async function claim(input = {}) {
   return database.runTransaction(async (tx) => {
     const snap = await tx.get(jobRef);
     if (!snap.exists) throw new Error('Routine job not found');
-    const job = snap.data(), slot = candidate(job, local);
+    const job = snap.data();
+    // Explicit, bounded owner-requested exception. Never impersonate a scheduled slot.
+    const manual = manualWriterSlot(requestedKey, local, {...job,id}, agent, input.runnerId);
+    if (id==='tweets-draft-replenishment' && !manual &&
+        !isScheduledTweetsWriter(agent,input.runnerId)) {
+      throw new Error('Scheduled Tweets refill is owned by the ChatGPT task');
+    }
+    const slot = manual || candidate(job, local);
     if (!slot || slot.slotKey !== requestedKey) throw new Error('Job not due in current schedule window');
     const runRef = database.collection(RUNS).doc(slot.runId);
     const previous = await tx.get(runRef);
     if (previous.exists) return { claimed: false, run: { id: slot.runId, ...previous.data() }, reason: 'already_claimed' };
-    const run = { id: slot.runId, jobId: id, slotKey: slot.slotKey, status: 'running', agent, runnerId: text(input.runnerId, 120), jobRevision: job.revision, startedAt: new Date().toISOString(), finishedAt: null };
+    const run = { id: slot.runId, jobId: id, slotKey: slot.slotKey, status: 'running', agent, runnerId: text(input.runnerId, 120), jobRevision: job.revision, ...(manual ? { executionMode: 'manual-owner-request' } : {}), startedAt: new Date().toISOString(), finishedAt: null };
     tx.set(runRef, run);
     return { claimed: true, run, job };
   });
+}
+// A Writer completion must correspond to verified D1 drafts or a checked full inventory.
+function assertTweetsWriterCompletion(run, result = {}) {
+  if (run.jobId !== 'tweets-draft-replenishment') return;
+  const ids = result.newDraftIds;
+  const batches = result.trackedBatches;
+  if (!Array.isArray(ids) || !Array.isArray(batches) || result.publishedCount !== 0 ||
+      !Number.isInteger(result.newDraftCount) || result.newDraftCount !== ids.length ||
+      ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) {
+    throw new Error('Writer completion requires consistent verified draft IDs and zero publications');
+  }
+  if (!ids.length) {
+    if (result.noOp !== true || result.inventoryVerified !== true || result.shortageCount !== 0 || batches.length) {
+      throw new Error('Writer completion without drafts requires verified zero shortage');
+    }
+    return;
+  }
+  if (result.noOp === true || batches.some(batch => !Array.isArray(batch.verifiedDraftIds) ||
+      batch.writerRoutineRunId !== run.id)) {
+    throw new Error('Writer completion requires receipts from this run');
+  }
+  const verified = new Set(batches.flatMap(batch => batch.verifiedDraftIds));
+  if (verified.size !== ids.length || ids.some(id => !verified.has(id))) {
+    throw new Error('Writer completion IDs do not match tracked verified drafts');
+  }
 }
 async function finish(input = {}) {
   const id = text(input.runId, 180), agent = text(input.agent, 120);
@@ -225,6 +268,7 @@ async function finish(input = {}) {
     const run = snap.data();
     if (run.agent !== agent) throw new Error('Run is owned by another agent');
     if (run.status !== 'running') return { run, changed: false };
+    if (status === 'completed') assertTweetsWriterCompletion(run, input.result);
     const patch = { status, resultSummary, validation, result: input.result && typeof input.result === 'object' ? input.result : {}, finishedAt: new Date().toISOString() };
     tx.update(ref, patch);
     return { run: { ...run, ...patch }, changed: true };
@@ -315,4 +359,32 @@ async function remove(input = {}) {
   await ref.delete();
   return { id, title: job.title, preservedRunHistory: history.docs.length, deleted: true };
 }
-module.exports = { list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+
+function isScheduledTweetsWriter(agent, runnerId) {
+  return agent === 'chatgpt-routine-worker' && runnerId === 'chatgpt-scheduled-routine-jobs';
+}
+// Verify a real scheduled claim or an independent explicit manual request.
+function isTweetsWriterClaim(run, job, nowMs = Date.now()) {
+  if (!run || !job || run.jobId !== 'tweets-draft-replenishment') return false;
+  const scheduled = /^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030)$/.test(run.id || '') &&
+    isScheduledTweetsWriter(run.agent,run.runnerId);
+  const manualTag = /^tweets-draft-replenishment--\d{8}--(manual(?:[a-z0-9]{6})?)$/.exec(run.id || '')?.[1];
+  const manual = !!manualTag &&
+    run.executionMode === 'manual-owner-request' && run.agent === 'chatgpt-manual-writer' &&
+    run.runnerId === 'chatgpt-interactive' && Number.isFinite(Date.parse(run.startedAt)) &&
+    run.id === 'tweets-draft-replenishment--' + jst(run.startedAt).day.replace(/-/g, '') + '--' + manualTag &&
+    run.slotKey === jst(run.startedAt).day + '@' + manualTag;
+  return (scheduled || manual) &&
+    run.status === 'running' && job.status === 'active' && run.jobRevision === job.revision &&
+    Number.isFinite(Date.parse(run.startedAt)) && Date.parse(run.startedAt) <= nowMs &&
+    nowMs - Date.parse(run.startedAt) < 5 * 60 * 1000;
+}
+async function verifyTweetsWriterClaim(runId) {
+  if (typeof runId !== 'string' || !/^tweets-draft-replenishment--\d{8}--(?:0430|1030|1430|2030|manual(?:[a-z0-9]{6})?)$/.test(runId)) return false;
+  const database = db();
+  const [r,j] = await Promise.all([database.collection(RUNS).doc(runId).get(),database.collection(JOBS).doc('tweets-draft-replenishment').get()]);
+  return r.exists && j.exists && isTweetsWriterClaim({...r.data(),id:runId},j.data());
+}
+
+module.exports = { manualWriterSlot, isScheduledTweetsWriter, isTweetsWriterClaim, verifyTweetsWriterClaim, assertTweetsWriterCompletion, list, upsert, remove, due, claim, finish, runs, RUNNER_SLOTS, MAX_JOBS_PER_TICK, EARLY_WAKE_GRACE_MINUTES, STALLED_RUN_MS, isStalledRun, validatedInstructions, candidate, validateSlots, validateCapacity, slotLoadsFor, jst, latestClosedSlot, slotOutcome };
+

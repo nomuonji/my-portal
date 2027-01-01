@@ -18,7 +18,9 @@ const safeContext=c=>c?.status==='active'&&!['life-direction-model','private-age
 const ownerKey=uid=>digest(uid);
 const generationOk=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const kindSet=new Set(['skill','pack','context','problem','research','memory','attempt','entity']);
-const STRUCTURAL_LIMIT=4,STRUCTURAL_MIN_SCORE=0.60;
+// Calibrated on live positive/negative paraphrase controls, not a probability.
+const STRUCTURAL_LIMIT=4,STRUCTURAL_MIN_SCORE=0.65;
+const STRUCTURAL_NON_CONCEPT=new Set(['repository','space','tool','reference']);
 function entry(kind,id,title,body,extra={}){
  const value=concat(text(title,88),text(body,268));
  if(!value||!kindSet.has(kind)||typeof id!=='string'||!id||id.length>350||(kind!=='entity'&&id.includes('/')))return null;
@@ -218,9 +220,11 @@ async function search(uid,args,deps={}){
  // Structural discovery is independent of legacy lexical and semantic hits.
  // The provisional similarity floor is not a relevance guarantee. Do not
  // automatically expand candidates or assign execution scope.
- const entityRows=includeStructural?ordered.filter(x=>x.kind==='entity'&&x.score>=STRUCTURAL_MIN_SCORE).slice(0,STRUCTURAL_LIMIT*2):[];
+ // Technical/provenance pointers remain available through exact graph lookup;
+ // do not let opaque Spaces or duplicate repository nodes displace concepts.
+ const entityRows=includeStructural?ordered.filter(x=>x.kind==='entity'&&x.score>=STRUCTURAL_MIN_SCORE&&!STRUCTURAL_NON_CONCEPT.has(x.entityType)).slice(0,STRUCTURAL_LIMIT*2):[];
  const entityVerified=includeStructural?(await verify(entityRows)).filter(Boolean):[];
- const structuralCandidates=includeStructural?{status:h.coverage?.catalog?.structuralMemory?.status==='loaded'?'indexed':'not_indexed',indexedRevision:h.coverage?.catalog?.structuralMemory?.revision??null,checkedCandidates:entityRows.length,staleOrUnavailable:entityRows.length-entityVerified.length,minScore:STRUCTURAL_MIN_SCORE,results:entityVerified.slice(0,STRUCTURAL_LIMIT),note:'Advisory candidates only; threshold provisional. Resolve exact entity and inspect provenance. No automatic scope, authority, or attribution.'}:undefined;
+ const structuralCandidates=includeStructural?{status:h.coverage?.catalog?.structuralMemory?.status==='loaded'?'indexed':'not_indexed',indexedRevision:h.coverage?.catalog?.structuralMemory?.revision??null,checkedCandidates:entityRows.length,staleOrUnavailable:entityRows.length-entityVerified.length,minScore:STRUCTURAL_MIN_SCORE,excludedTypes:[...STRUCTURAL_NON_CONCEPT],results:entityVerified.slice(0,STRUCTURAL_LIMIT),note:'Advisory candidates only; empirical floor is provisional, not calibrated probability. Resolve exact entity and inspect provenance. No automatic scope, authority, or attribution.'}:undefined;
  return {mode:'semantic',builtAt:h.builtAt,indexedCount:h.count,coverage:h.coverage,checkedCandidates:candidates.length,staleOrUnavailable:candidates.length-verified.filter(Boolean).length,results,...(structuralCandidates?{structuralCandidates}:{}),note:'Discovery only. Snapshot is bounded and can omit new records; live projected content checked for each returned pointer. Similarity is not authority or approval. Read canonical records; retain ordinary lexical routing and condition gates.'};
 }
 // Internal read only: one snapshot for a bounded external candidate batch.

@@ -269,6 +269,7 @@ function createStore(options) {
         counters: { S: 0, C: 0, F: 0 }, revision: 0, createdAt: at,
       };
       Object.assign(sub,await entityScopes.manyForSave({}, {...sub,...(input.scopeRefs!==undefined?{scopeRefs:input.scopeRefs}:{})},'submarines',db(),tx));
+      Object.assign(sub,await entityScopes.nativeWrite(sub,'submarines',db(),tx));
       imported.forEach((a) => {
         sub.counters.C += 1;
         put(tx, haulRef(id, seqId('C', sub.counters.C)), {
@@ -294,7 +295,7 @@ function createStore(options) {
       .filter((sub) => !status || sub.status === status)
       .map((sub) => ({
         id: sub.id, hull: sub.hull || '', name: sub.name, summary: sub.summary, status: sub.status, mode: sub.mode,
-        projectIds:sub.projectIds||[], scopeRefs:sub.scopeRefs||[], scopeBinding:sub.scopeBinding||null, scopeProjection:sub.scopeProjection||null,
+        projectIds:sub.projectIds||[], historicalProjectIds:sub.historicalProjectIds||[], scopeRefs:sub.scopeRefs||[], scopeBinding:sub.scopeBinding||null, scopeProjection:sub.scopeProjection||null,
         mission: sub.mission ? { statement: sub.mission.statement, unit: sub.mission.unit, target: sub.mission.target, deadline: sub.mission.deadline } : null,
         confirmedCount: sub.progress?.confirmedCount || 0, candidateCount: sub.progress?.candidateCount || 0,
         loadout: (sub.loadout || []).map((g) => { const b = bind(g, index); return { kind: g.kind, id: g.id, role: g.role, version: b.version || null, dojoId: b.dojoId || null, error: b.error || null }; }),
@@ -367,7 +368,7 @@ function createStore(options) {
     const result = {
       submarine: {
         id: sub.id, hull: sub.hull || '', name: sub.name, summary: sub.summary, status: sub.status, mode: sub.mode,
-        revision: sub.revision, projectIds: sub.projectIds || [], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, routineJobIds: sub.routineJobIds || [],
+        revision: sub.revision, projectIds: sub.projectIds || [], historicalProjectIds:sub.historicalProjectIds||[], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, routineJobIds: sub.routineJobIds || [],
         haulCanonical: sub.haulCanonical || { where: 'here', note: '' }, updatedAt: sub.updatedAt,
       },
       mission: { ...sub.mission, confirmedCount: confirmed.length, reached: confirmed.length >= (target.min || 1) },

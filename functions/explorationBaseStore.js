@@ -376,12 +376,10 @@ function ledgerView(items, brief) {
 async function defaultResolveTarget({ kind, id, versionNumber }) {
   if (kind === 'chat_skill') {
     const skills = require('./chatContextRegistry');
-    const history = await skills.skillVersions({ id });
-    const items = history.items || [];
-    const pinned = items.find((item) => Number(item.versionNumber) === versionNumber);
-    if (!pinned) throw new Error('Chat Skill version not found: ' + id + ' v' + versionNumber);
-    const latest = Math.max(...items.map((item) => Number(item.versionNumber) || 0));
-    return { title: pinned.title, latestVersion: latest, body: pinned.body || '' };
+    // The history list is paginated for display. A release can outlive that window.
+    const pinned = await skills.skillVersionGet({ id, versionNumber });
+    const current = await skills.readCurrentSkill({ id });
+    return { title: pinned.title, latestVersion: current.revision, body: pinned.body || '' };
   }
   if (kind === 'skill_pack') {
     const packs = require('./skillPackRegistry');
@@ -494,6 +492,7 @@ function createStore(options) {
         revision: 0, createdAt: at,
       };
       Object.assign(base,await entityScopes.manyForSave({}, {...base,...(input.scopeRefs!==undefined?{scopeRefs:input.scopeRefs}:{})},'explorationBases',db(),tx));
+      Object.assign(base,await entityScopes.nativeWrite(base,'explorationBases',db(),tx));
       pushEvent(tx, base, { type: 'base_created', summary: base.title, actor: input.actor, detail: { outcome, method: method && { version: method.version } } });
       saveBase(tx, base);
     });
@@ -508,7 +507,7 @@ function createStore(options) {
       .filter((base) => !status || base.status === status)
       .map((base) => ({
         id: base.id, title: base.title, summary: base.summary, status: base.status, revision: Number(base.revision) || 0,
-        projectIds: base.projectIds || [], scopeRefs:base.scopeRefs||[], scopeBinding:base.scopeBinding||null, scopeProjection:base.scopeProjection||null, packRefs: base.packRefs || [],
+        projectIds: base.projectIds || [], historicalProjectIds:base.historicalProjectIds||[], scopeRefs:base.scopeRefs||[], scopeBinding:base.scopeBinding||null, scopeProjection:base.scopeProjection||null, packRefs: base.packRefs || [],
         outcome: base.outcome ? { statement: base.outcome.statement, target: base.outcome.target, deadline: base.outcome.deadline } : null,
         confirmedCount: base.progress?.confirmedCount || 0,
         methodVersion: base.method?.version || null,
@@ -962,7 +961,7 @@ function createStore(options) {
       cycle:cyclePreflight(base),
       base: {
         id: base.id, title: base.title, summary: base.summary, status: base.status, revision: base.revision,
-        projectIds: base.projectIds || [], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, domains: base.domains || [], canonicalData: base.canonicalData || [],
+        projectIds: base.projectIds || [], historicalProjectIds:base.historicalProjectIds||[], scopeRefs:scopeView.scopeRefs||[], scopeBinding:scopeView.scopeBinding||null, scopeProjection:scopeView.scopeProjection||null, domains: base.domains || [], canonicalData: base.canonicalData || [],
         packRefs: base.packRefs || [], updatedAt: base.updatedAt,
       },
       outcome: {

@@ -1,6 +1,8 @@
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import * as worldMarketReleaseImport from "../../functions/worldMarketRelease.js";
+import * as structuralProjectReleaseImport from "../../functions/structuralProjectRelease.js";
+const structuralProjectRelease:any=(structuralProjectReleaseImport as any).default??structuralProjectReleaseImport;
 import * as worldMarketLiveSmokeImport from "../../functions/worldMarketLiveSmoke.js";
 const worldMarketRelease: any = (worldMarketReleaseImport as any).default ?? worldMarketReleaseImport;
 const worldMarketLiveSmoke: any = (worldMarketLiveSmokeImport as any).default ?? worldMarketLiveSmokeImport;
@@ -22,6 +24,8 @@ const selfModelRelease: any = (selfModelReleaseImport as any).default ?? selfMod
 const selfModel: any = (selfModelImport as any).default ?? selfModelImport;
 import { initializeFirestore } from "firebase-admin/firestore";
 import * as consumerModelStoreImport from "../../functions/consumerModelStore.js";
+import * as consumerModelAxesImport from "../../functions/consumerModelAxes.js";
+import * as consumerModelDraftsImport from "../../functions/consumerModelResearchDrafts.js";
 import * as storeImport from "../../functions/agentIdeasStoreAgentDb.js";
 import * as documentDbImport from "../../functions/documentDb.js";
 import * as contextStoreImport from "../../functions/contextStore.js";
@@ -38,6 +42,7 @@ const explorationCenter: any = (explorationCenterImport as any).default ?? explo
 import * as learningInboxImport from "../../functions/learningInboxStore.js";
 import * as agentMemoryImport from "../../functions/agentMemoryStore.js";
 import * as metaStoreImport from "../../functions/metaStrategyStore.js";
+import * as roomGlobalImport from "../../functions/roomGlobalView.js";
 import * as personalFeedImport from "../../functions/personalFeedStore.js";
 import * as discoverReaderImport from "../../functions/discoverReaderStore.js";
 import * as personalTasteImport from "../../functions/personalTasteStore.js";
@@ -65,6 +70,7 @@ const contextRegistry: any = (contextRegistryImport as any).default ?? contextRe
 const learningInbox: any = (learningInboxImport as any).default ?? learningInboxImport;
 const agentMemory: any = (agentMemoryImport as any).default ?? agentMemoryImport;
 const metaStore: any = (metaStoreImport as any).default ?? metaStoreImport;
+const roomGlobal: any = (roomGlobalImport as any).default ?? roomGlobalImport;
 const personalFeed: any = (personalFeedImport as any).default ?? personalFeedImport;
 const discoverReader: any = (discoverReaderImport as any).default ?? discoverReaderImport;
 const personalTaste: any = (personalTasteImport as any).default ?? personalTasteImport;
@@ -188,6 +194,20 @@ export default async (request: Request) => {
         return json(await worldMarketLiveSmoke.verifyLive());
       } catch {
         return json({error:"WORLD_MARKET_RELEASE_UNVERIFIED"},500);
+      }
+    }
+    // Fixed reference cutover, gated by the approved Work Item and existing release proof.
+    // This endpoint never deletes Project originals or accepts caller-selected data.
+    if(url.pathname==="/api/agent-ideas/structure/release-retire-references"){
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const proof=await parseBody(request);
+      if(!structuralProjectRelease.verifyProof(proof,env))return json({error:"STRUCTURAL_RELEASE_FORBIDDEN"},403);
+      try{
+        ensureFirebaseAdmin();
+        return json(await structuralProjectRelease.retireApprovedReferences());
+      }catch(e){
+        const code=e instanceof Error&&/^STRUCTURAL_RELEASE_[A-Z_]+$/.test(e.message)?e.message:"STRUCTURAL_RELEASE_UNAVAILABLE";
+        return json({error:code},503);
       }
     }
     // Release-only migration of the fixed legacy owner source. No model values or arbitrary writes.
@@ -370,7 +390,27 @@ export default async (request: Request) => {
         scanLimit: 1000,
       }));
       if (resource === "exploration_awaiting_trials") return json(await explorationBaseStore.awaitingTrials({ limit: Number(url.searchParams.get("limit")) || 60 }));
-      if (resource === "consumer_models") return json(await consumerModels.list());
+      if (resource === "consumer_model_draft_observation") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        const drafts: any = (consumerModelDraftsImport as any).default ?? consumerModelDraftsImport;
+        return json(await drafts.loadObservationSource(contextRegistry,{id:url.searchParams.get("id")||"",indexId:url.searchParams.get("indexId")||""}));
+      }
+      if (resource === "consumer_model_drafts" || resource === "consumer_model_draft") {
+        await selfModel.webOwner(getAuth(ensureFirebaseAdmin()),user);
+        const drafts: any = (consumerModelDraftsImport as any).default ?? consumerModelDraftsImport;
+        if(resource === "consumer_model_draft") return json(await drafts.loadDraft(contextRegistry,{id:url.searchParams.get("id")||"",indexId:url.searchParams.get("indexId")||""}));
+        const axes: any = (consumerModelAxesImport as any).default ?? consumerModelAxesImport;
+        const result = await consumerModels.list({limit:200});
+        return json(await drafts.loadComparison(contextRegistry,result.items.filter((m:any)=>axes.roleOf(m.id)==="market").map((m:any)=>({id:m.id,version:m.version}))));
+      }
+      if (resource === "consumer_models") {
+        const result = await consumerModels.list({limit:200});
+        if(url.searchParams.get("view")==="axes"){
+          const axes: any = (consumerModelAxesImport as any).default ?? consumerModelAxesImport;
+          return json({...result,...axes.projectAxes(result.items)});
+        }
+        return json(result);
+      }
       if (resource === "consumer_model") return json(await consumerModels.get({id:url.searchParams.get("id")||"",version:url.searchParams.get("version")||undefined}));
       if (resource === "dojo_dependency_audit") return json(await agentIntelligenceRegistry.dependencyAudit({}));
       if (resource === "dojo_cross_learning") return json(await agentIntelligenceRegistry.crossDojoLearning({
@@ -401,6 +441,8 @@ export default async (request: Request) => {
       if (resource === "submarine_variants") return json(await submarineExecution.list({submarineId:url.searchParams.get("id")||""}));
       if (resource === "submarine_executions") return json(await submarineExecution.runs({submarineId:url.searchParams.get("id")||"",limit:Number(url.searchParams.get("limit"))||30}));
       if (resource === "submarine_haul") return json(await submarineStore.haulList({ status: url.searchParams.get("status") || undefined, submarineId: url.searchParams.get("sub") || undefined, cursor: url.searchParams.get("cursor") || undefined, limit: Number(url.searchParams.get("limit")) || 15 }));
+      if (resource === "room_global") return json(await roomGlobal.load());
+      if (resource === "todo_board") return json(await metaStore.board());
       if (resource === "meta_proposals") return json(await metaStore.list({limit: Math.min(Math.max(Number(url.searchParams.get("limit")) || 150, 1), 200), status: url.searchParams.get("status") || undefined}));
       if (resource === "meta_proposal") return json(await metaStore.get({ id: url.searchParams.get("id") || "" }));
       if (resource === "ideas") {

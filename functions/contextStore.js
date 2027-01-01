@@ -2482,6 +2482,7 @@ function managerJobPayload(input) {
 }
 
 async function managerJobCreate(input, actor = {}) {
+  if(input.projectId)throw Error('New Managers require native scopeRefs, not a legacy Project partition');
   if(input.metadata?.queueRouting){const c=managerQueue.contract(input);if(c.legacyAlias!==null||input.projectId)throw Error('New Manager queue must be native; existing legacy partition requires verified cutover');}
   // Compatibility for older connected MCP manifests which do not yet expose
   // organization_create / organizationId. Explicitly opt-in to one-time
@@ -2586,7 +2587,7 @@ async function managerJobSearch(input = {}) {
   const items = sortRecent(scopedJobs)
     .filter((item) => {
       if (status && item.status !== status) return false;
-      if (projectId && item.projectId !== projectId) return false;
+      if (projectId && !executionScopes.legacyReadMatches(item,projectId)) return false;
       if (input.scopeRef && !executionScopes.containsScope(item,input.scopeRef)) return false;
       if (spaceId && item.spaceId !== spaceId) return false;
       if (methodId && item.methodId !== methodId) return false;
@@ -2691,7 +2692,10 @@ async function managerJobUpdate(input) {
     if (patch.metadataPatch !== undefined) {
       update.metadata = { ...(current.metadata || {}), ...jsonSafe(patch.metadataPatch || {}) };
     }
+    if(update.projectId&&update.projectId!==current.projectId)throw Error('Legacy Manager partitions cannot be created or retargeted');
+    if(update.status==='active'&&(update.projectId===undefined?current.projectId:update.projectId))throw Error('Retire the legacy Manager partition before activation');
     await managerQueue.validateManagerUpdate(current,update,{...patch,_expectedRevision:input.expectedRevision},id,db(),tx);
+    if(update.projectId===null&&current.projectId)update.historicalProjectIds=executionScopes.historicalProjects(current);
     tx.update(ref, update);
   });
   return managerJobGet({ id });
@@ -2744,7 +2748,7 @@ async function managerJobGetContext(input) {
       : Promise.resolve(null),
     managerJobHistory({ id: job.id, limit: Math.min(Math.max(Number(input.historyLimit) || 10, 1), 100) }),
     job.spaceId ? spaceGet({ id: job.spaceId }).catch(() => null) : Promise.resolve(null),
-    !queueRouting&&job.projectId ? db().collection('projects').doc(job.projectId).get() : Promise.resolve(null),
+    Promise.resolve(null), // Project directory is historical; never an execution lookup.
     db().collection(COLLECTIONS.workItems).limit(1000).get(),
     db().collection(COLLECTIONS.workItems).where('sourceId', '==', job.id).limit(1000).get(),
     agentHqOperatingModel(),
@@ -2833,7 +2837,8 @@ async function managerJobGetContext(input) {
     method: methodContext,
     workerMethod: workerMethodContext,
     space,
-    project: projectSnapshot && projectSnapshot.exists ? documentToObject(projectSnapshot) : null,
+    project: null,
+    historicalProjectIds: executionScopes.historicalProjects(job),
     structuralScope:queueRouting?{scopeRefs:job.scopeRefs||[],read:{tool:'world_map_get',args:{detail:'structure'}},note:'Manager queue assignment is independent of structural recognition and organization authority.'}:null,
     currentQueue: queue,
     workerEscalations,
@@ -3160,6 +3165,7 @@ async function managerRunCreateWorkItem(input, actor = {}) {
     });
     Object.assign(payload,await executionScopes.bindingFor({...payload,...(generation.scopeRefs!==undefined?{scopeRefs:generation.scopeRefs}:{})},db(),tx));
     payload.metadata=await managerQueue.createMetadata(payload,db(),tx,{job:{...job,id:run.managerJobId},legacyOverride:generation.legacyOverride});
+    Object.assign(payload,await executionScopes.nativeWrite(payload,'workItems',db(),tx));
     if (payload.status === 'running') throw new Error('Manager-created Work Items cannot start as running; create ready or in_progress');
 
     if (['ready', 'in_progress'].includes(payload.status) && (job.organizationId || job.metadata?.readyRequiresCapabilityMatch === true)) {
@@ -3347,6 +3353,7 @@ async function workItemCreate(input, actor = {}) {
   await db().runTransaction(async tx=>{
   Object.assign(payload,await executionScopes.bindingFor({...input,...payload},db(),tx));
   payload.metadata=await managerQueue.createMetadata(payload,db(),tx);
+  Object.assign(payload,await executionScopes.nativeWrite(payload,'workItems',db(),tx));
   tx.set(ref,{
     ...payload,
     claimedBy: null,
@@ -3392,7 +3399,7 @@ async function workItemSearch(input = {}) {
       if (status && item.status !== status) return false;
       if (priority && item.priority !== priority) return false;
       if (spaceId && item.spaceId !== spaceId) return false;
-      if (projectId && item.projectId !== projectId) return false;
+      if (projectId && !executionScopes.legacyReadMatches(item,projectId)) return false;
       if (executionMode && (item.executionMode || 'agent') !== executionMode) return false;
       if (sourceType && item.sourceType !== sourceType) return false;
       if (sourceId && item.sourceId !== sourceId) return false;
@@ -3450,6 +3457,8 @@ async function workItemUpdate(input) {
     if (patch.executionMode !== undefined) update.executionMode = assertEnum(patch.executionMode, WORK_ITEM_EXECUTION_MODES, 'patch.executionMode', current.executionMode || 'agent');
     if (patch.humanReason !== undefined) update.humanReason = clampString(patch.humanReason, 6000) || '';
     if (patch.spaceId !== undefined) update.spaceId = nextSpaceId;
+    // A round-trip of an exact historical ID is not a new scope or assignment.
+    if(!current.projectId&&patch.projectId&&patch.scopeRefs===undefined&&current.historicalProjectIds?.includes(patch.projectId))delete patch.projectId;
     if (patch.projectId !== undefined) update.projectId = clampString(patch.projectId, 160) || null;
     Object.assign(update,await executionScopes.patchBinding(current,{...patch,...(patch.projectId!==undefined?{projectId:update.projectId}:{})},db(),tx));
     if (patch.sourceType !== undefined) update.sourceType = clampString(patch.sourceType, 80) || 'manual';
@@ -3472,6 +3481,14 @@ async function workItemUpdate(input) {
     if (patch.metadata !== undefined) update.metadata = jsonSafe(patch.metadata || {});
     if (patch.metadataPatch !== undefined) update.metadata = { ...(current.metadata || {}), ...jsonSafe(patch.metadataPatch || {}) };
     await managerQueue.patchMetadata(current,update,patch,db(),tx);
+    // Old input is accepted only as an exact, resolved translation. No new
+    // operational Project ID is persisted; queue assignment is computed first.
+    if(patch.projectId!==undefined){
+      if(current.status==='running'&&update.projectId)throw Error('Cannot migrate an active claim');
+      const historicalProjectIds=executionScopes.historicalProjects(current);
+      Object.assign(update,await executionScopes.nativeWrite({...current,...update,historicalProjectIds},'workItems',db(),tx));
+      if(historicalProjectIds.length&&!update.historicalProjectIds)update.historicalProjectIds=historicalProjectIds;
+    }
     tx.update(ref, update);
   });
   return workItemGet({ id });
