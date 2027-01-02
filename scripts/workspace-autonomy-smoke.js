@@ -52,6 +52,8 @@ test('opening and refreshing are read-only; starting and stopping require explic
   assert.equal(a.reads(),2);
   assert.deepEqual(a.calls.map(c=>c.method),['ui/message']);
   assert.match(a.calls[0].params.content[0].text,/定期タスクは作成しない/);
+  assert.match(a.calls[0].params.content[0].text,/継続目標を開始/);
+  assert.match(a.calls[0].params.content[0].text,/別の有効な目標は上書きしない/);
   assert.equal(a.el('autonomy-start').disabled,true);
   await a.el('autonomy-stop').onclick();
   assert.match(a.calls[1].params.content[0].text,/停止/);
