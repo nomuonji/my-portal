@@ -1,9 +1,12 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const COLLECTION = 'memos/agent-control/workspaceLaunches';
 const ID = /^ws-[a-zA-Z0-9_-]{12,100}$/;
 const ACTIONS = new Set(['source_read', 'change', 'verification', 'handoff']);
+const ACCEPT_MS = 5 * 60 * 1000;
+const digest = value => createHash('sha256').update(value).digest('hex');
 
 // Returned by the conversation bootstrap. It is guidance for the host agent,
 // not a claim that a background process has been started.
@@ -11,9 +14,10 @@ const START_PROTOCOL = Object.freeze({
   when: '本人が「動いて」「うごいて」と継続作業の開始・再開を指示した時',
   tool: 'portal_workspace_open',
   steps: [
-    'control_plane_overview と task_intake_pending で最新の直接依頼、停止条件、担当を照合する。',
     'request を origin=chat と一意の launchId で記録する。Workspace からの指示では同じIDを使う。',
-    '実行可能な workItemId と担当 agent を指定して claim し、返された launch.claimAgent を以後の担当名に使う。',
+    '最初の操作で accept に agent を指定し、返された acceptToken を保持する。受領を拒否された重複応答は作業しない。',
+    'control_plane_overview と task_intake_pending で最新の直接依頼、停止条件、担当を照合する。',
+    '実行可能な workItemId、同じ agent、acceptToken を指定して claim し、返された launch.claimAgent を以後の担当名に使う。',
     '同じ応答内で対象の原典取得・変更・検証などの実操作を行い、その結果を report に actionType、evidenceRef、summary と共に記録する。',
     '検証と引き継ぎ後、親目標が未達なら次の許可済み作業を選ぶ。仕事がない場合だけ根拠付き no_work を記録する。'
   ],
@@ -32,7 +36,7 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
   };
   const publicRecord = row => {
     if (!row) throw Error('Launch not found');
-    const { claimToken, ...safe } = row;
+    const { claimToken, acceptTokenHash, ...safe } = row;
     return safe;
   };
   const read = async id => {
@@ -55,6 +59,28 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
     });
   }
 
+  // A follow-up can be delivered more than once. Only one conversation turn
+  // receives the token needed to claim work. An abandoned pre-claim lease can
+  // be replaced after expiry; an active work claim is never replaced here.
+  async function accept({ launchId, agent }) {
+    const owner = str(agent, 'agent', 120), acceptToken = token();
+    const launch = await change(launchId, current => {
+      if (!current || current.stopRequested ||
+          !(current.state === 'requested' || (current.state === 'accepted' && current.acceptUntilMs <= now())))
+        throw Error('Launch is already received or stopped');
+      return { ...current, state: 'accepted', acceptedBy: owner, acceptedAt: new Date(now()).toISOString(),
+        acceptUntilMs: now() + ACCEPT_MS, acceptTokenHash: digest(acceptToken) };
+    });
+    return { ...launch, acceptToken };
+  }
+
+  function checkAcceptance(current, input) {
+    if (!current.acceptTokenHash) return; // legacy direct claim of a requested launch
+    if (current.acceptUntilMs <= now() || current.acceptedBy !== input.agent ||
+        typeof input.acceptToken !== 'string' || digest(input.acceptToken) !== current.acceptTokenHash)
+      throw Error('Launch receipt is missing, expired or owned by another agent');
+  }
+
   async function claim(input) {
     const launchId = input.launchId;
     const agent = str(input.agent, 'agent', 120);
@@ -70,7 +96,8 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
       }
       if (current.state === 'claiming' && now() - current.claimStartedMs < 30000)
         throw Error('Launch claim in progress');
-      if (!['requested','claiming'].includes(current.state)) throw Error('Launch cannot be claimed');
+      if (!['requested','accepted','claiming'].includes(current.state)) throw Error('Launch cannot be claimed');
+      checkAcceptance(current, input);
       return { ...current, state: 'claiming', agent, claimAgent: 'workspace-' + launchId, workItemId, claimToken, claimStartedMs: now() };
     });
     if (['claimed','action_reported'].includes(reserved.state)) {
@@ -97,7 +124,7 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
       const launch = await change(launchId, current => {
         if (!current || current.claimToken !== claimToken) throw Error('Launch claim changed');
         if (current.stopRequested) return { ...current, state: 'cancelled', claimToken: null };
-        return { ...current, state: 'claimed', claimToken: null, claimedAt: new Date(now()).toISOString() };
+        return { ...current, state: 'claimed', claimToken: null, acceptTokenHash: null, claimedAt: new Date(now()).toISOString() };
       });
       if (launch.state === 'cancelled') {
         await releaseWork({ id: workItemId, agent: reserved.claimAgent, status: 'in_progress', resultSummary: '開始要求が停止されました。' });
@@ -107,7 +134,7 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
     } catch (error) {
       await change(launchId, current => {
         if (!current || current.claimToken !== claimToken || current.state !== 'claiming') return current;
-        return { ...current, state: current.stopRequested ? 'cancelled' : 'requested',
+        return { ...current, state: current.stopRequested ? 'cancelled' : current.acceptTokenHash ? 'accepted' : 'requested',
           claimToken: null, lastError: String(error.message || error).slice(0, 500) };
       });
       throw error;
@@ -133,14 +160,16 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
     });
   }
 
-  async function noWork({ launchId, reason, evidence }) {
+  async function noWork(input) {
+    const { launchId, reason, evidence } = input;
     const why = str(reason, 'reason', 800);
     if (!Array.isArray(evidence) || !evidence.length || evidence.length > 5)
       throw Error('Provide evidence from current sources');
     const refs = evidence.map(v => str(v, 'evidence', 500));
     return change(launchId, current => {
-      if (!current || current.state !== 'requested' || current.stopRequested) throw Error('Launch is not pending');
-      return { ...current, state: 'no_work', reason: why, evidence: refs, closedAt: new Date(now()).toISOString() };
+      if (!current || !['requested','accepted'].includes(current.state) || current.stopRequested) throw Error('Launch is not pending');
+      checkAcceptance(current, input);
+      return { ...current, state: 'no_work', acceptTokenHash: null, reason: why, evidence: refs, closedAt: new Date(now()).toISOString() };
     });
   }
 
@@ -148,12 +177,13 @@ function createLaunchService({ db, getWork, claimWork, releaseWork, now = Date.n
     return change(launchId, current => {
       if (!current) throw Error('Launch not found');
       if (['cancelled','no_work'].includes(current.state)) return current;
-      const state = current.state === 'requested' ? 'cancelled' : current.state === 'claiming' ? 'claiming' : 'stop_requested';
-      return { ...current, state, stopRequested: true, stopRequestedAt: new Date(now()).toISOString() };
+      const state = ['requested','accepted'].includes(current.state) ? 'cancelled' : current.state === 'claiming' ? 'claiming' : 'stop_requested';
+      return { ...current, state, ...(state === 'cancelled' ? { acceptTokenHash: null } : {}),
+        stopRequested: true, stopRequestedAt: new Date(now()).toISOString() };
     });
   }
 
-  return { request, status: ({ launchId }) => read(launchId), claim, report, no_work: noWork, cancel };
+  return { request, accept, status: ({ launchId }) => read(launchId), claim, report, no_work: noWork, cancel };
 }
 
 function invoke(input) {

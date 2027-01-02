@@ -11,8 +11,8 @@ const assessment={loss:'material',gain:'high',confidence:'verified',effort:'smal
 const candidate={id:'candidate',title:'計測を確認',phase:'new',scopeState:'standalone',revision:1,
   scopeReview:{proposalRevision:1,reviewedAt:at,assessment}};
 const board={items:[candidate],intake:{count:0},recommendedIds:['candidate'],needsScopeReviewIds:[]};
-function mount({initialTheme,failMessage=false,failContext=false,oldOpen=false}={}){
-  const elements=new Map(),events={},calls=[],storage=new Map();
+function mount({initialTheme,failMessage=false,failContext=false,oldOpen=false,clock}={}){
+  const elements=new Map(),events={},calls=[],storage=new Map(),timers=[];
   if(initialTheme)storage.set('my-portal-workspace-theme-v2',initialTheme);
   const el=id=>{
     if(!elements.has(id))elements.set(id,{textContent:'',hidden:false,disabled:false,attributes:{},
@@ -22,6 +22,7 @@ function mount({initialTheme,failMessage=false,failContext=false,oldOpen=false}=
   const document={documentElement:{dataset:{}},hidden:false,getElementById:el,
     addEventListener:(name,fn)=>{events[name]=fn}};
   const window={localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
+  if(clock)window.openai={sendFollowUpMessage:async p=>{calls.push({method:'sendFollowUpMessage',params:p})}};
   let reads=0, launch={state:'requested'};
   const call=async(name,params)=>{
     calls.push({method:'tools/call',params:{name,...params}});
@@ -31,10 +32,11 @@ function mount({initialTheme,failMessage=false,failContext=false,oldOpen=false}=
     return {...launch,launchId:args.launchId};
   };
   const rpc=async(method,params)=>{calls.push({method,params});if(failMessage&&method==='ui/message')throw Error('timeout');if(failContext&&method==='ui/update-model-context')throw Error('unsupported');return {}};
+  class ClockDate extends Date {static now(){return clock.now}}
   const ctx={document,window,$:el,ready:true,mode:'todo',selectAutonomy,autonomyPrompt,rpc,
-    call,setTimeout:()=>0,readBoard:async()=>{reads++;return board}};
+    Date:clock?ClockDate:Date,call,setTimeout:(fn,ms)=>{if(clock)timers.push({fn,ms});return 0},readBoard:async()=>{reads++;return board}};
   const app=vm.runInNewContext('('+autonomyRuntime.toString()+')()',ctx);
-  return {app,el,events,calls,storage,document,reads:()=>reads};
+  return {app,el,events,calls,storage,document,timers,setLaunch:v=>{launch=v},reads:()=>reads};
 }
 test('selects direct requests, ready work and verified candidates without treating blocked work as ready',()=>{
   assert.equal(selectAutonomy(null).kind,'unavailable');
@@ -168,4 +170,26 @@ test('workspace displays provisional reasons and uses dark as the initial theme 
   assert.match(a.el('autonomy-options').textContent,/計測を確認/);
   assert.match(UI_HTML,/id="autonomy-details"/);
   assert.match(UI_HTML,/html\[data-theme="dark"\] body\{background:var\(--bg\)\}/);
+});
+
+test('an unreceived handoff retries once with the same launch id',async()=>{
+  const clock={now:1000},a=mount({clock});a.app.update(board);
+  await a.el('autonomy-start').onclick();
+  assert.equal(a.calls.filter(c=>c.method==='ui/message').length,1);
+  clock.now+=75001;await a.timers.shift().fn();
+  const retry=a.calls.find(c=>c.method==='sendFollowUpMessage');
+  assert.ok(retry);assert.match(retry.params.prompt,new RegExp(a.calls[0].params.launch.launchId));
+  clock.now+=75001;await a.timers.shift().fn();
+  assert.equal(a.calls.filter(c=>c.method==='sendFollowUpMessage').length,1);
+  assert.match(a.el('autonomy-status').textContent,/開始を確認できません/);
+  assert.equal(a.el('autonomy-retry').hidden,false);
+});
+
+test('an accepted launch is not resent before its lease expires',async()=>{
+  const clock={now:1000},a=mount({clock});a.app.update(board);
+  await a.el('autonomy-start').onclick();
+  a.setLaunch({state:'accepted',acceptUntilMs:clock.now+300000});
+  clock.now+=80000;await a.timers.shift().fn();
+  assert.equal(a.calls.filter(c=>c.method==='sendFollowUpMessage').length,0);
+  assert.match(a.el('autonomy-status').textContent,/実行担当が受領/);
 });

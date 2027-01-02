@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createLaunchService } = require('../functions/workspaceAutonomyLaunch');
 
-function fixture() {
+function fixture(options={}) {
   const rows = new Map(), items = new Map([
     ['ready', { id: 'ready', status: 'ready', dependencies: [] }],
     ['blocked', { id: 'blocked', status: 'blocked', dependencies: [] }],
@@ -26,7 +26,7 @@ function fixture() {
       return result;
     }
   });
-  const service = createLaunchService({ db,
+  const service = createLaunchService({ db, ...options,
     getWork: async ({ id }) => {
       if (!items.has(id)) throw Error('Missing work');
       return structuredClone(items.get(id));
@@ -108,4 +108,39 @@ test('concurrent claims cannot start two workers for one launch', async () => {
   ]);
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(f.claims(), 1);
+});
+
+test('only one delivered turn can accept and claim; receipt is never exposed by status', async () => {
+  const f=fixture();await f.service.request({launchId,origin:'workspace'});
+  const results=await Promise.allSettled([
+    f.service.accept({launchId,agent:'first'}),f.service.accept({launchId,agent:'second'})]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  const receipt=results.find(r=>r.status==='fulfilled').value;
+  const owner=receipt.acceptedBy,other=owner==='first'?'second':'first';
+  const status=await f.service.status({launchId});
+  assert.equal(status.state,'accepted');assert.equal(status.acceptToken,undefined);
+  assert.equal(status.acceptTokenHash,undefined);
+  await assert.rejects(f.service.claim({launchId,agent:other,acceptToken:receipt.acceptToken,workItemId:'ready'}));
+  await assert.rejects(f.service.no_work({launchId,agent:owner,reason:'none',evidence:['source']}));
+  const result=await f.service.claim({launchId,agent:owner,acceptToken:receipt.acceptToken,workItemId:'ready'});
+  assert.equal(result.launch.state,'claimed');assert.equal(f.claims(),1);
+});
+
+test('expired pre-claim receipts can be replaced and cannot claim afterward', async () => {
+  let time=1000;const f=fixture({now:()=>time});
+  await f.service.request({launchId,origin:'workspace'});
+  const old=await f.service.accept({launchId,agent:'first'});
+  time=old.acceptUntilMs+1;
+  const next=await f.service.accept({launchId,agent:'second'});
+  await assert.rejects(f.service.claim({launchId,agent:'first',acceptToken:old.acceptToken,workItemId:'ready'}));
+  await f.service.claim({launchId,agent:'second',acceptToken:next.acceptToken,workItemId:'ready'});
+  await assert.rejects(f.service.accept({launchId,agent:'third'}));
+});
+
+test('stop cancels an accepted launch before any work can be claimed', async () => {
+  const f=fixture();await f.service.request({launchId,origin:'workspace'});
+  const receipt=await f.service.accept({launchId,agent});
+  assert.equal((await f.service.cancel({launchId})).state,'cancelled');
+  await assert.rejects(f.service.claim({launchId,agent,acceptToken:receipt.acceptToken,workItemId:'ready'}));
+  assert.equal(f.claims(),0);
 });
