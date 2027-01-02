@@ -69,3 +69,5 @@ Linear に継続活動を残し、単発の仕事は /meta、Workspace の「今
 ## 自由配分の判断
 
 `task_scope_review` の standalone には、放置損失、期待効果、根拠の確度、工数、依存関係と理由を記録する。判断材料は依頼と担当の現況・成果物を照合する。未評価の旧候補は再確認へ回す。仮説を実損として扱わない。本人の直接依頼を優先し、自由配分では確認できた損失、確度を踏まえた効果、依存、工数の順で比較する。blocked は推薦から外し、解除条件を確認する。採否と既存担当の権限は変更しない。
+
+旧 MCP 接続の `task_scope_review` に `assessment` が公開されていない場合は、既存の `context_event_create` を使う。`contextId=chige-room-inbox`、`source=task-intake-review`、`kind=finding`、`confirm=true` を指定し、`detail` に `JSON.stringify({operation:"scope",args})` を渡す。書込後は同じ提案 ID の revision と scopeReview を読み戻す。
