@@ -23,10 +23,10 @@ const PROPS = {
   origin: STR('Agent or source category, not a fabricated conversation ID.', 80),
 };
 const TOOLS = [
-  {name:'task_scope_review',description:'Review an undecided task against the latest user intent, actual owner state and existing deliverables. Compare the proposed scope with an overly broad or narrow alternative. Record standalone, covered by another reviewed proposal, out of scope under an explicit user decision, or needs context. Refine only a new proposal when the actual deliverable is clear. This never adopts or rejects it for the user.',
+  {name:'task_scope_review',description:'Review an undecided task against the latest user intent, actual owner state and existing deliverables. Compare the proposed scope with an overly broad or narrow alternative. Record standalone, covered by another reviewed proposal, completed with the actual deliverable, out of scope under an explicit user decision, or needs context. Refine only a new proposal when the actual deliverable is clear. This never adopts or rejects it for the user.',
     inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','verdict','goal','boundary','alternative','reason','basis'],properties:{
       id:STR('Proposal ID',100),expectedRevision:{type:'integer',minimum:1},
-      verdict:{type:'string',enum:['standalone','covered','out_of_scope','needs_context']},
+      verdict:{type:'string',enum:['standalone','covered','completed','out_of_scope','needs_context']},
       goal:STR('The actual user goal or observed opportunity.',700),
       boundary:STR('What one independently useful result includes and excludes.',700),
       alternative:STR('The too broad, too narrow, overlapping or unnecessary alternative considered.',700),

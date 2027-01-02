@@ -120,7 +120,8 @@ function humanStep(p) {
 }
 function phase(p) {
   if (!isTodo(p)) return null;
-  if (p.status==='new' && p.intakeResolution) return 'resolved';
+  if (p.status==='new' && (p.intakeResolution ||
+      (p.scopeReview?.verdict==='completed' && p.scopeReview.proposalRevision===p.revision))) return 'resolved';
   if (p.status !== 'accepted') return p.status;
   if (p.execution?.state === 'running')
     return Date.parse(p.execution.until) > Date.now() ? 'running' : 'expired';
