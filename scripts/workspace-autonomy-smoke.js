@@ -21,7 +21,7 @@ function mount({initialTheme,failMessage=false}={}){
   const window={localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
   let reads=0;
   const rpc=async(method,params)=>{calls.push({method,params});if(failMessage&&method==='ui/message')throw Error('timeout');return {}};
-  const ctx={document,window,ready:true,mode:'todo',selectAutonomy,autonomyPrompt,rpc,
+  const ctx={document,window,$:el,ready:true,mode:'todo',selectAutonomy,autonomyPrompt,rpc,
     readBoard:async()=>{reads++;return board}};
   const app=vm.runInNewContext('('+autonomyRuntime.toString()+')()',ctx);
   return {app,el,events,calls,storage,document,reads:()=>reads};
