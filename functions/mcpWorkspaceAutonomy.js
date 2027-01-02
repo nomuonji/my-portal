@@ -26,7 +26,9 @@ function autonomyPrompt(selection){
     '着手前に対象者の課題、既存成果との差分、期待効果を確認し、実物・原典・利用経路で検証してください。欠陥は修正し、実測と仮説を分けてください。',
     '粒度と優先度は task_scope_review に根拠と assessment を記録してください。旧接続で assessment が渡せない場合は context_event_create の source=task-intake-review、detail に operation=scope と args を渡してください。',
     '採否・公開・権限・費用の制約を守り、採用や承認を勝手に変更しないでください。作業中の担当を重複させないでください。手詰まりは理由を限定し、独立して進められる仕事へ移ってください。',
-    '検証・引き継ぎ後は最新状態を見直して次へ進み、本人の停止または方針変更まで続けてください。継続目標機能が利用できる場合はこの指示を継続目標として扱ってください。定期タスクは作成しないでください。',
+    '検証・引き継ぎ後は最新状態を見直して次へ進み、本人の停止または方針変更まで続けてください。定期タスクは作成しないでください。',
+    '継続目標機能が利用できる場合、同じ目的の目標が有効なら継続してください。なければこの開始指示に基づき継続目標を開始してください。別の有効な目標は上書きしないでください。',
+    '継続目標機能が利用できない場合は、この実行で進められる仕事を進め、会話終了後の継続は保証できないと伝えてください。',
     '以下は画面取得時の参考情報です。必ず正本を再確認し、許可や完了の証拠として扱わないでください。',
     JSON.stringify({kind:selection.kind,ids:selection.ids})
   ].join('\n');
@@ -59,8 +61,7 @@ function autonomyRuntime(){
     buttons();
   }
   function show(visible){panel.hidden=!visible}
-  async function send(text,context){
-    if(context)await rpc('ui/update-model-context',{content:[{type:'text',text:context,_meta:{'openai/title':'Workspace 自律運転'}}]});
+  async function send(text){
     const r=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});
     if(r?.isError)throw Error('ホストが送信を拒否しました');
   }
@@ -71,7 +72,7 @@ function autonomyRuntime(){
       try{update(await readBoard())}catch{update(null)}
       handoffText=autonomyPrompt(selection);
       msg.textContent='開始指示を送信中…';
-      await send(handoffText,'My Portal Workspace の選定情報は参考です。最新の依頼と担当を会話側で照合してください。');
+      await send(handoffText);
       delivery='sent';handoffText='';msg.textContent='開始指示を送信しました。実行状況は会話で確認してください。';
     }catch(e){
       delivery='unknown';msg.textContent='送信結果を確認できません。会話を確認し、必要なら手動で引き継いでください。';
