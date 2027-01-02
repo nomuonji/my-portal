@@ -8,7 +8,7 @@ const {selectAutonomy,autonomyPrompt,autonomyRuntime}=require('../functions/mcpW
 const candidate={id:'candidate',title:'計測を確認',phase:'new',scopeState:'standalone',
   scopeReview:{assessment:{dependency:'ready',rationale:'実際の欠損を確認済み'}}};
 const board={items:[candidate],recommendedIds:['candidate'],needsScopeReviewIds:[]};
-function mount({initialTheme,failMessage=false}={}){
+function mount({initialTheme,failMessage=false,failContext=false}={}){
   const elements=new Map(),events={},calls=[],storage=new Map();
   if(initialTheme)storage.set('my-portal-workspace-theme-v1',initialTheme);
   const el=id=>{
@@ -20,7 +20,7 @@ function mount({initialTheme,failMessage=false}={}){
     addEventListener:(name,fn)=>{events[name]=fn}};
   const window={localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
   let reads=0;
-  const rpc=async(method,params)=>{calls.push({method,params});if(failMessage&&method==='ui/message')throw Error('timeout');return {}};
+  const rpc=async(method,params)=>{calls.push({method,params});if(failMessage&&method==='ui/message')throw Error('timeout');if(failContext&&method==='ui/update-model-context')throw Error('unsupported');return {}};
   const ctx={document,window,$:el,ready:true,mode:'todo',selectAutonomy,autonomyPrompt,rpc,
     readBoard:async()=>{reads++;return board}};
   const app=vm.runInNewContext('('+autonomyRuntime.toString()+')()',ctx);
@@ -50,11 +50,11 @@ test('opening and refreshing are read-only; starting and stopping require explic
   await a.events.visibilitychange();assert.equal(a.calls.length,0);assert.equal(a.reads(),1);
   await a.el('autonomy-start').onclick();
   assert.equal(a.reads(),2);
-  assert.deepEqual(a.calls.map(c=>c.method),['ui/update-model-context','ui/message']);
-  assert.match(a.calls[1].params.content[0].text,/定期タスクは作成しない/);
+  assert.deepEqual(a.calls.map(c=>c.method),['ui/message']);
+  assert.match(a.calls[0].params.content[0].text,/定期タスクは作成しない/);
   assert.equal(a.el('autonomy-start').disabled,true);
   await a.el('autonomy-stop').onclick();
-  assert.match(a.calls[2].params.content[0].text,/停止/);
+  assert.match(a.calls[1].params.content[0].text,/停止/);
   assert.equal(a.el('autonomy-start').disabled,true);
   a.el('autonomy-reset').onclick();assert.equal(a.el('autonomy-start').disabled,false);
 });
@@ -63,7 +63,7 @@ test('an uncertain send is never retried automatically',async()=>{
   await a.el('autonomy-start').onclick();
   assert.equal(a.el('autonomy-start').disabled,true);
   assert.equal(a.el('autonomy-handoff').hidden,false);
-  await a.el('autonomy-start').onclick();assert.equal(a.calls.length,2);
+  await a.el('autonomy-start').onclick();assert.equal(a.calls.length,1);
   await a.el('autonomy-handoff').onclick();
   assert.equal(a.calls.filter(c=>c.method==='ui/message').length,1);
   assert.equal(a.calls.at(-1).method,'ui/update-model-context');
@@ -75,4 +75,14 @@ test('deployed workspace has a compilable integrated script and theme controls',
   assert.match(UI_HTML,/id="autonomy-panel"/);
   assert.match(UI_HTML,/autonomy\.update\(data\)/);
   assert.match(UI_HTML,/html\[data-theme="dark"\] #detail \.tasks/);
+});
+
+test('starting and stopping do not depend on optional model-context support',async()=>{
+  const a=mount({failContext:true});a.app.update(board);
+  await a.el('autonomy-start').onclick();
+  assert.equal(a.el('autonomy-start').disabled,true);
+  assert.match(a.el('autonomy-status').textContent,/送信しました/);
+  await a.el('autonomy-stop').onclick();
+  assert.deepEqual(a.calls.map(c=>c.method),['ui/message','ui/message']);
+  assert.match(a.calls[1].params.content[0].text,/停止/);
 });
