@@ -59,8 +59,7 @@ function autonomyRuntime(){
     buttons();
   }
   function show(visible){panel.hidden=!visible}
-  async function send(text,context){
-    if(context)await rpc('ui/update-model-context',{content:[{type:'text',text:context,_meta:{'openai/title':'Workspace 自律運転'}}]});
+  async function send(text){
     const r=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});
     if(r?.isError)throw Error('ホストが送信を拒否しました');
   }
@@ -71,7 +70,7 @@ function autonomyRuntime(){
       try{update(await readBoard())}catch{update(null)}
       handoffText=autonomyPrompt(selection);
       msg.textContent='開始指示を送信中…';
-      await send(handoffText,'My Portal Workspace の選定情報は参考です。最新の依頼と担当を会話側で照合してください。');
+      await send(handoffText);
       delivery='sent';handoffText='';msg.textContent='開始指示を送信しました。実行状況は会話で確認してください。';
     }catch(e){
       delivery='unknown';msg.textContent='送信結果を確認できません。会話を確認し、必要なら手動で引き継いでください。';
