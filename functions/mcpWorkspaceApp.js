@@ -7,4 +7,4 @@ const TOOLS = [
   { name: 'portal_workspace_open', title: 'My Portal Workspace', description: 'Open shared TODOs, the improvement system, research evaluations and Project/Context workspace in ChatGPT.', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true }, _meta: { ui: { resourceUri: UI_URI }, 'openai/ui': { entrypoints: [{ type: 'global' }] } } },
   { name: 'portal_workspace_contexts', title: 'Project Contexts', description: 'List concise, read-only Context summaries for one My Portal project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string', minLength: 1, maxLength: 140 } }, required: ['projectId'], additionalProperties: false }, annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ['app'] } } },
 ];
-module.exports = { UI_URI, UI_HTML, IMAGE_DOMAINS, TOOLS };
+module.exports = { UI_URI, UI_HTML: require('./mcpWorkspaceAutonomy').decorateWorkspace(UI_HTML), IMAGE_DOMAINS, TOOLS };
