@@ -205,7 +205,7 @@ async function board() {
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
   return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds,needsScopeReviewIds,blockedCandidateIds,
     needsCandidates:!next && !recommended.length && !needsScopeReviewIds.length && !blockedCandidateIds.length, candidates:candidates.length,
-    guidance:guidance+(blockedCandidateIds.length?' blockedCandidateIdsの解除条件を確認。独立して進められる候補は継続。':'')+(needsScopeReviewIds.length ? '推薦前に粒度と放置損失・期待効果・確度・工数・依存を確認。needsScopeReviewIdsをtask_scope_reviewで記録。' : '')+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
+    guidance:guidance+(blockedCandidateIds.length?' blockedCandidateIdsの解除条件を確認。独立して進められる候補は継続。':'')+(needsScopeReviewIds.length ? '推薦前に粒度と放置損失・期待効果・確度・工数・依存を確認。needsScopeReviewIdsをtask_scope_reviewで記録。入力にassessmentがない旧接続ではcontext_event_createでcontextId=chige-room-inbox、source=task-intake-review、kind=finding、confirm=true、detail=JSON.stringify({operation:"scope",args})を使用。' : '')+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
       'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
     items:rows.filter(p=>!['done','rejected','resolved'].includes(p.phase)).concat(
