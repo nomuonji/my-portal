@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
-const {UI_HTML}=require('../functions/mcpWorkspaceApp');
+const {UI_HTML,TOOLS}=require('../functions/mcpWorkspaceApp');
 const {selectAutonomy,autonomyPrompt,autonomyRuntime}=require('../functions/mcpWorkspaceAutonomy');
 
 const now=Date.now(), at=new Date(now).toISOString();
@@ -11,7 +11,7 @@ const assessment={loss:'material',gain:'high',confidence:'verified',effort:'smal
 const candidate={id:'candidate',title:'計測を確認',phase:'new',scopeState:'standalone',revision:1,
   scopeReview:{proposalRevision:1,reviewedAt:at,assessment}};
 const board={items:[candidate],intake:{count:0},recommendedIds:['candidate'],needsScopeReviewIds:[]};
-function mount({initialTheme,failMessage=false,failContext=false}={}){
+function mount({initialTheme,failMessage=false,failContext=false,oldOpen=false}={}){
   const elements=new Map(),events={},calls=[],storage=new Map();
   if(initialTheme)storage.set('my-portal-workspace-theme-v2',initialTheme);
   const el=id=>{
@@ -25,8 +25,10 @@ function mount({initialTheme,failMessage=false,failContext=false}={}){
   let reads=0, launch={state:'requested'};
   const call=async(name,params)=>{
     calls.push({method:'tools/call',params:{name,...params}});
-    if(params.operation==='cancel')launch={state:'cancelled'};
-    return launch;
+    if(oldOpen&&name==='portal_workspace_open')return {board:{}};
+    const args=params.launch||params;
+    if(args.operation==='cancel')launch={state:'cancelled'};
+    return {...launch,launchId:args.launchId};
   };
   const rpc=async(method,params)=>{calls.push({method,params});if(failMessage&&method==='ui/message')throw Error('timeout');if(failContext&&method==='ui/update-model-context')throw Error('unsupported');return {}};
   const ctx={document,window,$:el,ready:true,mode:'todo',selectAutonomy,autonomyPrompt,rpc,
@@ -61,7 +63,7 @@ test('start records the request and distinguishes delivery from a real claim',as
   await a.events.visibilitychange();assert.equal(a.calls.length,0);
   await a.el('autonomy-start').onclick();
   assert.deepEqual(a.calls.map(c=>c.method),['tools/call','ui/message']);
-  assert.equal(a.calls[0].params.operation,'request');
+  assert.equal(a.calls[0].params.launch.operation,'request');
   assert.match(a.calls[1].params.content[0].text,/同じ応答の中|同じ応答/);
   assert.match(a.calls[1].params.content[0].text,/目標の有効化.*だけで応答を終えない/);
   assert.match(a.el('autonomy-status').textContent,/受領を確認中/);
@@ -69,7 +71,7 @@ test('start records the request and distinguishes delivery from a real claim',as
   assert.match(a.el('autonomy-status').textContent,/受領は未確認/);
   assert.equal(a.el('autonomy-retry').hidden,false);
   await a.el('autonomy-stop').onclick();
-  assert.equal(a.calls.at(-2).params.operation,'cancel');
+  assert.equal(a.calls.at(-2).params.launch.operation,'cancel');
   assert.match(a.calls.at(-1).params.content[0].text,/停止/);
   a.el('autonomy-reset').onclick();assert.equal(a.el('autonomy-start').disabled,false);
 });
@@ -81,9 +83,23 @@ test('an uncertain send is not retried automatically and retry reuses the launch
   await a.el('autonomy-check').onclick();
   await a.el('autonomy-retry').onclick();
   assert.equal(a.calls.filter(c=>c.method==='ui/message').length,2);
-  assert.equal(a.calls[0].params.launchId,a.calls.at(-2).params.launchId);
+  assert.equal(a.calls[0].params.launch.launchId,a.calls.at(-2).params.launch.launchId);
   await a.el('autonomy-handoff').onclick();
   assert.equal(a.calls.at(-1).method,'ui/update-model-context');
+});
+test('an older open tool falls back to the launch tool using the same id',async()=>{
+  const a=mount({oldOpen:true});a.app.update(board);
+  await a.el('autonomy-start').onclick();
+  assert.equal(a.calls[0].params.name,'portal_workspace_open');
+  assert.equal(a.calls[1].params.name,'workspace_autonomy_launch');
+  assert.equal(a.calls[0].params.launch.launchId,a.calls[1].params.launchId);
+  assert.equal(a.calls[2].method,'ui/message');
+});
+test('the existing workspace tool accepts the same launch schema as the new tool',()=>{
+  const open=TOOLS.find(t=>t.name==='portal_workspace_open');
+  const launch=TOOLS.find(t=>t.name==='workspace_autonomy_launch');
+  assert.deepEqual(open.inputSchema.properties.launch,launch.inputSchema);
+  assert.equal(open.annotations.readOnlyHint,false);
 });
 test('deployed workspace has a compilable integrated script and theme controls',()=>{
   const scripts=[...UI_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)];
