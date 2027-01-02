@@ -23,7 +23,7 @@ const PROPS = {
   origin: STR('Agent or source category, not a fabricated conversation ID.', 80),
 };
 const TOOLS = [
-  {name:'task_scope_review',description:'Review an undecided task against the latest user intent, actual owner state and existing deliverables. Compare the proposed scope with an overly broad or narrow alternative. Record standalone, covered by another reviewed proposal, completed with the actual deliverable, out of scope under an explicit user decision, or needs context. Refine only a new proposal when the actual deliverable is clear. This never adopts or rejects it for the user.',
+  {name:'task_scope_review',description:'Review an undecided task against the latest user intent, actual owner state and existing deliverables. Compare the proposed scope with an overly broad or narrow alternative. Record standalone, covered by another reviewed proposal, completed with the actual deliverable, out of scope under an explicit user decision, or needs context. For standalone, include an assessment of loss, gain, confidence, effort and dependencies. Refine only a new proposal when the actual deliverable is clear. This never adopts or rejects it for the user.',
     inputSchema:{type:'object',additionalProperties:false,required:['id','expectedRevision','verdict','goal','boundary','alternative','reason','basis'],properties:{
       id:STR('Proposal ID',100),expectedRevision:{type:'integer',minimum:1},
       verdict:{type:'string',enum:['standalone','covered','completed','out_of_scope','needs_context']},
@@ -35,6 +35,13 @@ const TOOLS = [
         type:{type:'string',enum:['user_request','owner_state','artifact','decision','observed_need']},
         observation:STR('What was actually observed.',700),ref:STR('Source link or identifiable record.',1000)}}},
       parentId:STR('Covering proposal ID for covered.',100),parentRevision:{type:'integer',minimum:1},
+      assessment:{type:'object',additionalProperties:false,required:['loss','gain','confidence','effort','dependency','rationale'],properties:{
+        loss:{type:'string',enum:['severe','material','minor','unknown']},
+        gain:{type:'string',enum:['high','medium','low','unknown']},
+        confidence:{type:'string',enum:['verified','partial','hypothesis']},
+        effort:{type:'string',enum:['small','medium','large','unknown']},
+        dependency:{type:'string',enum:['ready','actionable','blocked']},
+        rationale:STR('Required for standalone. Explain loss if deferred, expected gain, evidence confidence, effort and the first available step or blocker. Separate observed facts from hypotheses.',1000)}},
       refinement:{type:'object',additionalProperties:false,required:['title','summary','reason','nextStep'],properties:{
         title:STR('Revised title.',180),summary:STR('Revised deliverable.',2800),reason:STR('Why now.',2500),nextStep:STR('First step and completion condition.',1200)}}
     }},annotations:{readOnlyHint:false,destructiveHint:false}},

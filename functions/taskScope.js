@@ -9,6 +9,30 @@ const str=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^meta-[a-f0-9]{30}$/.test(id);
 const verdicts=['standalone','covered','completed','out_of_scope','needs_context'];
 const basisTypes=['user_request','owner_state','artifact','decision','observed_need'];
+const assessmentValues={
+  loss:['severe','material','minor','unknown'],gain:['high','medium','low','unknown'],
+  confidence:['verified','partial','hypothesis'],effort:['small','medium','large','unknown'],
+  dependency:['ready','actionable','blocked']
+};
+function assessmentOK(a){
+  return !!a&&Object.entries(assessmentValues).every(([k,values])=>values.includes(a[k]))&&
+    typeof a.rationale==='string'&&a.rationale.trim().length>=12;
+}
+// Compare observed loss first, then expected gain at its stated confidence.
+// A blocked dependency is excluded before comparison. Direct requests take precedence.
+function comparePriority(a,b,requested,priority){
+  const x=a.scopeReview.assessment,y=b.scopeReview.assessment;
+  const loss=v=>v.confidence==='hypothesis'?4:
+    ({severe:v.confidence==='verified'?0:1,material:v.confidence==='verified'?2:3,minor:4,unknown:4})[v.loss];
+  const gain=v=>({verified:{high:0,medium:1,low:3,unknown:5},
+    partial:{high:1,medium:2,low:4,unknown:5},
+    hypothesis:{high:3,medium:4,low:5,unknown:6}})[v.confidence][v.gain];
+  const effort=v=>['small','medium','large','unknown'].indexOf(v.effort);
+  const dependency=v=>v.dependency==='ready'?0:1;
+  return requested(b)-requested(a)||loss(x)-loss(y)||gain(x)-gain(y)||
+    dependency(x)-dependency(y)||effort(x)-effort(y)||
+    priority.indexOf(a.priority)-priority.indexOf(b.priority);
+}
 const isTodo=p=>['todo','todo-human'].includes(p.category)||p.origin==='全体タスク候補の整理';
 function state(p,byId,now=Date.now()){
   if(p.status!=='new')return null;
@@ -16,6 +40,7 @@ function state(p,byId,now=Date.now()){
   // A verified deliverable stays resolved until the proposal is revised or reviewed again.
   if(r?.verdict==='completed'&&r.proposalRevision===p.revision)return 'completed';
   const age=now-Date.parse(r?.reviewedAt);
+  if(r?.verdict==='standalone'&&!assessmentOK(r.assessment))return 'unreviewed';
   if(!r||r.proposalRevision!==p.revision||!Number.isFinite(age)||age<0||age>=7*86400000)
     return 'unreviewed';
   if(r.verdict==='covered'){
@@ -51,6 +76,13 @@ function validate(input){
     throw Error('An explicit user decision or request is required to exclude scope');
   if(verdict==='covered'&&(!idOK(input.parentId)||input.parentId===input.id||!Number.isInteger(input.parentRevision)))
     throw Error('A different, current parent proposal is required');
+  let assessment;
+  if(verdict==='standalone'){
+    if(!assessmentOK(input.assessment))
+      throw Error('Standalone review requires loss, gain, confidence, effort, dependency and rationale');
+    const a=input.assessment;
+    assessment=Object.fromEntries([...Object.keys(assessmentValues),'rationale'].map(k=>[k,str(a[k],1000)]));
+  }else if(input.assessment)throw Error('Only standalone proposals can be prioritized');
   let refinement;
   if(input.refinement){
     if(verdict!=='standalone')throw Error('Only standalone proposals can be refined');
@@ -59,7 +91,7 @@ function validate(input){
     if(refinement.title.length<8||refinement.summary.length<20||!refinement.reason||!refinement.nextStep)
       throw Error('A complete refined deliverable is required');
   }
-  return {verdict,goal,boundary,alternative,reason,basis,refinement};
+  return {verdict,goal,boundary,alternative,reason,basis,assessment,refinement};
 }
 async function review(input={}){
   const v=validate(input),database=db(),ref=database.collection(collection).doc(input.id);
@@ -87,7 +119,7 @@ async function review(input={}){
     const previous=v.refinement||evidence?{title:old.title,summary:old.summary,reason:old.reason,
       nextStep:old.nextStep,evidence:old.evidence||[]}:null;
     const review={verdict:v.verdict,goal:v.goal,boundary:v.boundary,alternative:v.alternative,reason:v.reason,
-      basis:v.basis,reviewedAt:at,proposalRevision:next,
+      basis:v.basis,...(v.assessment?{assessment:v.assessment}:{}),reviewedAt:at,proposalRevision:next,
       ...(v.verdict==='covered'?{parentId:input.parentId,parentRevision:input.parentRevision}:{}),
       ...(previous?{previous}:{})};
     const history=[...(old.scopeReviewHistory||[]),...(old.scopeReview?[old.scopeReview]:[])].slice(-5);
@@ -96,4 +128,4 @@ async function review(input={}){
   });
   return require('./metaStrategyStore').get({id:input.id});
 }
-module.exports={review,state,validate};
+module.exports={review,state,validate,comparePriority,assessmentOK};

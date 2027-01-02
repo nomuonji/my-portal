@@ -73,8 +73,12 @@ async function main(){
     {type:'user_request',observation:'仕入先の比較を依頼',ref:'依頼記録'},
     {type:'artifact',observation:'比較結果の保存先に結果がない',ref:'成果台帳'}
   ];
+  const assessment={loss:'material',gain:'high',confidence:'verified',effort:'small',dependency:'ready',
+    rationale:'比較結果がなく発注判断が遅れる。出典を確認でき、比較は短時間で実施できる。'};
   const review={id,expectedRevision:1,verdict:'standalone',goal:'仕入先を選ぶ',
-    boundary:'比較と選定理由まで',alternative:'出典確認だけでは選定できない',reason:'比較結果が未作成',basis};
+    boundary:'比較と選定理由まで',alternative:'出典確認だけでは選定できない',reason:'比較結果が未作成',basis,assessment};
+  await assert.rejects(scope.review({...review,assessment:undefined}),/requires loss/);
+  await assert.rejects(scope.review({...review,assessment:{...assessment,dependency:'invalid'}}),/requires loss/);
   await assert.rejects(scope.review({...review,basis:[basis[0]]}),/intent and actual/);
   const reviewed=await scope.review(review);
   assert.equal(reviewed.revision,2);
@@ -112,7 +116,7 @@ async function main(){
     {label:'現状',observation:'資料がない',checkedAt:new Date().toISOString()}]})).proposal;
   await scope.review({...review,id:parent.id});
   const child=(await store.create({ideaKey:'child',title:'比較のために資料を一件読む',summary:'比較に必要な資料を確認し、出典と利用条件を整理する。',reason:'比較の準備',nextStep:'資料を読む',category:'todo'})).proposal;
-  await scope.review({...review,id:child.id,verdict:'covered',parentId:parent.id,parentRevision:2});
+  await scope.review({...review,id:child.id,verdict:'covered',assessment:undefined,parentId:parent.id,parentRevision:2});
   let board=await store.board();
   assert.equal(board.items.find(p=>p.id===child.id).scopeState,'covered');
   assert.ok(!board.recommendedIds.includes(child.id));
@@ -132,7 +136,7 @@ async function main(){
       {label:'必要性',observation:'本人が企画メモを依頼',checkedAt:new Date().toISOString()},
       {label:'現状',observation:'未作成として候補化',checkedAt:new Date().toISOString()}]})).proposal;
   await scope.review({...review,id:delivered.id});
-  const completion={...review,id:delivered.id,expectedRevision:2,verdict:'completed',
+  const completion={...review,id:delivered.id,expectedRevision:2,verdict:'completed',assessment:undefined,
     reason:'既存メモに依頼範囲の全項目があるため再制作は不要',
     basis:[{type:'user_request',observation:'原典と市場判断を含む比較メモを依頼',ref:'依頼記録'},
       {type:'artifact',observation:'比較メモに原典、市場判断、企画構成が保存済み',ref:'https://example.org/brief'}]};
@@ -154,6 +158,22 @@ async function main(){
   assert.ok((await store.board()).recommendedIds.includes(legacy.id));
   await assert.rejects(scope.review({...review,id:child.id,expectedRevision:3,
     basis:[basis[1],{type:'owner_state',observation:'未完了',ref:'台帳'}]}),/documented need/);
-  console.log('task intake: source, queue, dedupe, decision and resolution contracts OK');
+  const ranked=(id,assessment,priority='soon')=>({id,priority,scopeReview:{assessment}});
+  const cmp=(a,b)=>scope.comparePriority(a,b,()=>0,['now','soon','explore']);
+  const good=ranked('good',assessment),guess=ranked('guess',{...assessment,loss:'severe',confidence:'hypothesis'});
+  assert.ok(cmp(good,guess)<0,'unverified loss must not outrank observed loss');
+  assert.ok(cmp(ranked('small',assessment),ranked('large',{...assessment,effort:'large'}))<0);
+  assert.ok(scope.comparePriority(guess,good,p=>Number(p.id==='guess'),['now','soon','explore'])<0,
+    'direct requests precede discretionary work');
+  const held=(await store.create({ideaKey:'held',title:'依存先のある比較を実施する',
+    summary:'比較結果の取得条件を確認してから作業する。',reason:'依存先の準備待ち',nextStep:'依存先を確認する',
+    category:'todo',priority:'now'})).proposal;
+  await scope.review({...review,id:held.id,assessment:{...assessment,dependency:'blocked',
+    rationale:'依存先の資料が取得できず、解除まで比較できない。'}});
+  const finalBoard=await store.board();
+  assert.ok(finalBoard.blockedCandidateIds.includes(held.id));
+  assert.ok(!finalBoard.recommendedIds.includes(held.id),'blocked work must not be recommended');
+  assert.equal(scope.state({...reviewed,scopeReview:{...reviewed.scopeReview,assessment:undefined}},new Map()),'unreviewed');
+  console.log('task intake: scope, evidence, priority, dependencies and resolution contracts OK');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
