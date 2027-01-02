@@ -189,8 +189,10 @@ async function board() {
   const reviewable=rows.filter(p=>p.phase==='new'&&!humanStep(p)&&['now','soon'].includes(p.priority)&&p.scopeState==='unreviewed')
     .sort((a,b)=>priority.indexOf(a.priority)-priority.indexOf(b.priority)||String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const needsScopeReviewIds=reviewable.map(p=>p.id);
-  const recommended = eligible.filter(p => p.scopeState==='standalone')
-    .sort((a,b) => requested(b)-requested(a)||priority.indexOf(a.priority)-priority.indexOf(b.priority)||score(a)-score(b) ||
+  const blockedCandidateIds=eligible.filter(p=>p.scopeState==='standalone'&&
+    p.scopeReview.assessment.dependency==='blocked').map(p=>p.id);
+  const recommended = eligible.filter(p=>p.scopeState==='standalone'&&p.scopeReview.assessment.dependency!=='blocked')
+    .sort((a,b)=>scope.comparePriority(a,b,requested,priority)||score(a)-score(b)||
       String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,3);
   const recommendedIds = recommended.map(p=>p.id);
   const next = rows.filter(p=>p.phase==='ready').sort((a,b)=>score(a)-score(b))[0];
@@ -201,9 +203,9 @@ async function board() {
   const recheck=attention.filter(s=>s.stale||s.state==='blocked').map(s=>s.scope);
   const guidance = (recheck.length?'再確認が必要。'+recheck.join('、')+'。待ちを全体に広げない。':'')+(operational ? '既存担当の進行・権限を照合。'+operational.followup+' 改善も併走。'+operational.fix+' '+operational.verify+' 単発候補の採用とは別。' : '');
   const candidates = rows.filter(p=>['new','considering'].includes(p.phase));
-  return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds,needsScopeReviewIds,
-    needsCandidates:!next && !recommended.length && !needsScopeReviewIds.length, candidates:candidates.length,
-    guidance:guidance+(needsScopeReviewIds.length ? '推薦前の粒度確認が必要。needsScopeReviewIdsの依頼原文・現況・既存候補を照合し、task_scope_reviewで記録。' : '')+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
+  return {room:roomMeta.routes,metaIssues:await issues,intake:await intake,signals,decisionIds,nextId:next?.id || null, recommendedIds,needsScopeReviewIds,blockedCandidateIds,
+    needsCandidates:!next && !recommended.length && !needsScopeReviewIds.length && !blockedCandidateIds.length, candidates:candidates.length,
+    guidance:guidance+(blockedCandidateIds.length?' blockedCandidateIdsの解除条件を確認。独立して進められる候補は継続。':'')+(needsScopeReviewIds.length ? '推薦前に粒度と放置損失・期待効果・確度・工数・依存を確認。needsScopeReviewIdsをtask_scope_reviewで記録。' : '')+(next ? '担当重複・現況を確認し、着手前に claim。' : recommended.length ?
       'recommendedIdsの現況と担当を再確認してから本人に提示。保留の解除条件と期限切れの実成果も確認。' :
       'SNS・サイト運用を含むエッジ錬金と自己改善を優先。既存候補を再照合し、本人の要望・実損と未解決の現状が確認できる作業のみ提案。数合わせ不要。'),
     items:rows.filter(p=>!['done','rejected','resolved'].includes(p.phase)).concat(
