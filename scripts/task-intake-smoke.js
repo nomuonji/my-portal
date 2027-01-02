@@ -68,7 +68,9 @@ async function main(){
   assert.equal((await intake.pending()).count,1);
   assert.equal(table('taskIntakeInbox').get('user-1').state,'reviewed');
   assert.equal((await intake.review({sourceType:'workspace_user_event',eventId:'user-1',items:[item]})).outcome,'already_reviewed');
-  assert.ok((await store.board()).needsScopeReviewIds.includes(id));
+  const pendingBoard=await store.board();
+  assert.ok(pendingBoard.needsScopeReviewIds.includes(id));
+  assert.match(pendingBoard.guidance,/task-intake-review/);
   const basis=[
     {type:'user_request',observation:'仕入先の比較を依頼',ref:'依頼記録'},
     {type:'artifact',observation:'比較結果の保存先に結果がない',ref:'成果台帳'}
