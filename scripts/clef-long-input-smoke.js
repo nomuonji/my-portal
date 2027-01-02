@@ -77,6 +77,11 @@ test('authenticated workflow only widens exact V3 raw/serialized bytes, 500000 a
  const request=(b)=>new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer fixture','content-type':'application/json'},body:b});
  let calls=0;const rank=async()=>{calls++;return {mode:'advisory',samplePolicyVersion:policy,results:[]};};const opts={auth:async()=>({run_id:'long-budget-fixture',run_attempt:'1'}),rank};
  assert.equal((await handle(request(JSON.stringify({nonSensitive:true,excerpts:['short']})+' '.repeat(16000)),opts)).status,400);
+ const falseLength=new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer fixture','content-type':'application/json','content-length':'16001'},body:JSON.stringify({nonSensitive:true,excerpts:['short']})});
+ assert.equal((await handle(falseLength,opts)).status,400);
+ const badUtf8=Buffer.concat([Buffer.from('{\"nonSensitive\":true,\"excerpts\":[\"'+body),Buffer.from([0xc0,0xaf]),Buffer.from('\"],\"samplePolicyVersion\":\"full-article-if-fits-v3\"}')]);
+ const malformed=new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer fixture','content-type':'application/json'},body:badUtf8});
+ assert.equal((await handle(malformed,opts)).status,400);
  assert.equal((await handle(request(JSON.stringify({...args(body),samplePolicyVersion:'unknown'})),opts)).status,400);
  assert.equal((await handle(request(JSON.stringify(args(body))+' '.repeat(48000)),opts)).status,400);
  const serialized=JSON.stringify(args(body));const n=Math.floor(500000/Buffer.byteLength(serialized));

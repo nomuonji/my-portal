@@ -60,7 +60,7 @@ async function boundedJson(request){
  finally{await reader.cancel().catch(()=>{});}
  const raw=Buffer.concat(chunks),args=JSON.parse(raw.toString('utf8'));
  const full=args?.samplePolicyVersion==='full-article-if-fits-v3';
- if(bytes>SHORT_BYTES&&!full)throw Error('body_limit');
+ if(!full&&(bytes>SHORT_BYTES||Number(request.headers.get('content-length')||0)>SHORT_BYTES))throw Error('body_limit');
  // An explicit full body must never decode corrupt UTF-8 into replacement text.
  return full?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)):args;
 }
