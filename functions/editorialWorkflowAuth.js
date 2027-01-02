@@ -75,7 +75,7 @@ async function handle(request,{auth=authenticate,rank=editorialRank,now=Date.now
  if(!runs.has(key)&&runs.size>=64)return output({error:'busy'},429);
  const prior=runs.get(key)??{calls:0,bytes:0,expires:at+10800000};
  const size=Buffer.byteLength(JSON.stringify(args));
- if(prior.calls>=64||prior.bytes+size>500000)return output({error:'run_budget'},429);
+ if(prior.calls>=80||prior.bytes+size>500000)return output({error:'run_budget'},429);
  runs.set(key,{...prior,calls:prior.calls+1,bytes:prior.bytes+size});
  const result=await rank(args);
  return output(result,result.mode==='advisory'?200:result.reason==='INVALID_OR_UNSANITIZED_INPUT'||result.reason==='INPUT_LIMIT'?400:result.reason==='FREE_LIMIT_OR_RATE_LIMIT'?429:503);
