@@ -122,16 +122,17 @@ function selectAutonomy(board, now = Date.now()) {
 function autonomyPrompt(selection, launchId) {
   return [
     '動いて。My Portal Workspace の開始要求です。',
-    launchId ? '開始ID ' + launchId + '。workspace_autonomy_launch の request に origin=workspace を指定して同じIDを確認し、実行可能な仕事を workItemId と agent を指定して claim してください。以後の担当名は返された launch.claimAgent を使ってください。' : '開始IDを受け取れない場合は、利用可能な work_item_claim で実行可能な仕事を取得してください。',
+    launchId ? '開始ID ' + launchId + '。portal_workspace_open の launch に operation=request、origin=workspace、launchId を指定し、実行可能な仕事を operation=claim、workItemId、agent を指定して取得してください。以後の担当名は返された launch.claimAgent を使ってください。' : '開始IDを受け取れない場合は、利用可能な work_item_claim で実行可能な仕事を取得してください。',
     '最初に control_plane_overview と task_intake_pending を確認し、最新の直接依頼、停止条件、既存担当、実物を照合してください。',
     '本人の直接依頼で未登録の仕事は必要に応じて作成してください。候補の採用や権限を推測しないでください。',
     'claim に失敗したら原因を切り分け、独立して進められる許可済みの仕事を選び直してください。',
     '受領後、この同じ応答の中で実際の取得・変更・検証の最初の操作をツールで実行してください。目標の有効化、一覧表示、担当取得だけで応答を終えないでください。',
-    launchId ? '最初の実操作の結果を workspace_autonomy_launch の report に記録してください。claim 時の agent、actionType、実際の evidenceRef、summary を渡してください。' : '実操作の結果と根拠を既存の記録に残してください。',
-    '有益な仕事が本当にない場合だけ、workspace_autonomy_launch の no_work に確認した情報源 evidence と reason を記録してください。起動失敗を完了と報告しないでください。',
+    launchId ? '最初の実操作の結果を portal_workspace_open の launch に operation=report として記録してください。claim 時の agent、actionType、実際の evidenceRef、summary を渡してください。' : '実操作の結果と根拠を既存の記録に残してください。',
+    '有益な仕事が本当にない場合だけ、portal_workspace_open の launch に operation=no_work、確認した情報源 evidence と reason を記録してください。起動失敗を完了と報告しないでください。',
     '着手前に課題と差分を確認し、実行後は原典・実物・利用経路で検証してください。欠陥を直し、次の仕事を選び直してください。',
     '継続目標が有効ならその範囲で続けてください。別の有効な目標は上書きしないでください。定期タスクは作成しないでください。',
     '起動記録ツールが使えない場合は既存の work_item_claim で着手し、記録不能を明示してください。本人の停止・対象外・権限を守ってください。以下は参考候補です。',
+    'portal_workspace_open が launch 引数に対応していない場合は workspace_autonomy_launch が利用できれば使ってください。両方使えなければ work_item_claim に進んでください。',
     JSON.stringify({ kind: selection.kind, ids: selection.ids, launchId: launchId || null })
   ].join('\n');
 }
@@ -196,8 +197,18 @@ function autonomyRuntime(){
     buttons();
   }
   async function inspect(){
-    const launch=await call('workspace_autonomy_launch',{operation:'status',launchId});
+    const launch=await callLaunch({operation:'status',launchId});
     display(launch);return launch;
+  }
+  async function callLaunch(args){
+    // Some hosts retain an older tools/list. Both routes use the same launch ID.
+    try{
+      const result=await call('portal_workspace_open',{launch:args});
+      if(result?.launchId===args.launchId)return result;
+    }catch{}
+    const result=await call('workspace_autonomy_launch',args);
+    if(result?.launchId!==args.launchId)throw Error('開始要求の応答を確認できません');
+    return result;
   }
   function poll(){
     const version=++pollVersion;
@@ -221,7 +232,7 @@ function autonomyRuntime(){
     try{
       try{update(await readBoard())}catch{update(null)}
       launchId=newId();lastState=null;
-      try{await call('workspace_autonomy_launch',{operation:'request',launchId,origin:'workspace'})}
+      try{await callLaunch({operation:'request',launchId,origin:'workspace'})}
       catch{msg.textContent='開始要求の記録を確認できません。同じIDで会話に引き継ぎます。'}
       await deliver();
     }catch{delivery='unknown';handoffText=autonomyPrompt(selection,launchId);msg.textContent='送信結果が不明です。状況を確認してから同じ要求を再送できます。'}
@@ -251,7 +262,7 @@ function autonomyRuntime(){
     const text='My Portal Workspace の自律運転を停止してください。開始ID '+(launchId||'未確認')+' の進行中の仕事を安全な区切りで停止し、実際の停止状況と未完了事項を記録してください。';
     try{
       let recorded=false;
-      if(launchId){try{await call('workspace_autonomy_launch',{operation:'cancel',launchId});recorded=true}catch{}}
+      if(launchId){try{await callLaunch({operation:'cancel',launchId});recorded=true}catch{}}
       await send(text);delivery='stopped';handoffText='';
       msg.textContent=recorded?'停止要求を記録し、会話へ送信しました。停止の完了は未確認です。':'停止指示を送信しました。停止の完了は未確認です。';
     }catch{delivery='unknown';handoffText=text;msg.textContent='停止指示の送信結果が不明です。会話の状態を確認してください。'}

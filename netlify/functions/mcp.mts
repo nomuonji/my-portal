@@ -656,9 +656,10 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     return { content: [{ type: "text", text: tree.treeText }], structuredContent: tree };
   }
   if (name === "world_map_get" && args?.detail === "overview") return structured(await worldMap.getOverview({limitPerGroup:4,includeTreeText:true}));
-  if (name === "workspace_autonomy_launch") {
-    const result = await workspaceLaunch.invoke(args);
-    if (args.operation === "claim" && result.work) {
+  if (name === "workspace_autonomy_launch" || (name === "portal_workspace_open" && args?.launch)) {
+    const launchArgs = name === "portal_workspace_open" ? args.launch : args;
+    const result = await workspaceLaunch.invoke(launchArgs);
+    if (launchArgs.operation === "claim" && result.work) {
       result.work = await knowledgeResolver.withClaimAdvice(result.work);
     }
     return structured(result, true);

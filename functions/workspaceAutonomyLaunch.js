@@ -9,7 +9,7 @@ const ACTIONS = new Set(['source_read', 'change', 'verification', 'handoff']);
 // not a claim that a background process has been started.
 const START_PROTOCOL = Object.freeze({
   when: '本人が「動いて」「うごいて」と継続作業の開始・再開を指示した時',
-  tool: 'workspace_autonomy_launch',
+  tool: 'portal_workspace_open',
   steps: [
     'control_plane_overview と task_intake_pending で最新の直接依頼、停止条件、担当を照合する。',
     'request を origin=chat と一意の launchId で記録する。Workspace からの指示では同じIDを使う。',
@@ -17,7 +17,7 @@ const START_PROTOCOL = Object.freeze({
     '同じ応答内で対象の原典取得・変更・検証などの実操作を行い、その結果を report に actionType、evidenceRef、summary と共に記録する。',
     '検証と引き継ぎ後、親目標が未達なら次の許可済み作業を選ぶ。仕事がない場合だけ根拠付き no_work を記録する。'
   ],
-  fallback: '起動記録ツールが利用できない場合も既存の work_item_claim から実操作を進める。記録不能を明示する。',
+  fallback: 'portal_workspace_open の launch が使えなければ workspace_autonomy_launch を使う。両方使えない場合も既存の work_item_claim から実操作を進め、記録不能を明示する。',
   boundary: '目標有効化や claim は実操作の完了を意味しない。停止条件と既存担当を守り、定期タスクは作成しない。'
 });
 
