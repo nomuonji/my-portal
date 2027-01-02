@@ -1,5 +1,13 @@
 # My Portal Workspace — ChatGPT MCP Apps
 
+## 自律運転と表示
+
+TODO 画面の「動いて」は、最新の一覧を読み直して会話に継続実行を依頼します。本人の未整理の依頼を先に確認し、採用済みの仕事と未採用の候補を区別します。候補の理由と確認手順を表示し、現況の記録、根拠の鮮度、期待効果、工数、依存関係を参考にします。画面の候補は実行許可を意味しません。会話側で担当、停止条件、実物を照合してから着手します。
+
+既存の継続目標があればその範囲を維持します。目標機能が利用できない場合、会話が終了した後の継続は保証されません。画面を開く操作だけで仕事の採用、公開、定期タスクの作成は行いません。送信結果が不明な場合は自動再送せず、会話で確認できます。
+
+暗色表示を初期値にし、切り替えた設定は対応するブラウザに保存します。従来の表示設定からの更新時は一度暗色に戻ります。
+
 The authenticated sidebar **道場統括 / スキル道場** is an interactive *training workbench*; the original **Projects / Context** tab remains available. Existing OAuth and the `ui://my-portal/workspace.html` entrypoint remain unchanged.
 
 ## Dojo Command Center

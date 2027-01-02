@@ -5,12 +5,15 @@ const vm=require('node:vm');
 const {UI_HTML}=require('../functions/mcpWorkspaceApp');
 const {selectAutonomy,autonomyPrompt,autonomyRuntime}=require('../functions/mcpWorkspaceAutonomy');
 
-const candidate={id:'candidate',title:'計測を確認',phase:'new',scopeState:'standalone',
-  scopeReview:{assessment:{dependency:'ready',rationale:'実際の欠損を確認済み'}}};
-const board={items:[candidate],recommendedIds:['candidate'],needsScopeReviewIds:[]};
+const now=Date.now(), at=new Date(now).toISOString();
+const assessment={loss:'material',gain:'high',confidence:'verified',effort:'small',
+  dependency:'ready',rationale:'実際の欠損を確認済み'};
+const candidate={id:'candidate',title:'計測を確認',phase:'new',scopeState:'standalone',revision:1,
+  scopeReview:{proposalRevision:1,reviewedAt:at,assessment}};
+const board={items:[candidate],intake:{count:0},recommendedIds:['candidate'],needsScopeReviewIds:[]};
 function mount({initialTheme,failMessage=false,failContext=false}={}){
   const elements=new Map(),events={},calls=[],storage=new Map();
-  if(initialTheme)storage.set('my-portal-workspace-theme-v1',initialTheme);
+  if(initialTheme)storage.set('my-portal-workspace-theme-v2',initialTheme);
   const el=id=>{
     if(!elements.has(id))elements.set(id,{textContent:'',hidden:false,disabled:false,attributes:{},
       setAttribute(k,v){this.attributes[k]=v}});
@@ -29,6 +32,7 @@ function mount({initialTheme,failMessage=false,failContext=false}={}){
 test('selects direct requests, ready work and verified candidates without treating blocked work as ready',()=>{
   assert.equal(selectAutonomy(null).kind,'unavailable');
   assert.equal(selectAutonomy({...board,partial:true}).kind,'partial');
+  assert.equal(selectAutonomy({...board,intake:null}).kind,'partial');
   assert.equal(selectAutonomy({...board,intake:{count:1}}).kind,'intake');
   assert.equal(selectAutonomy({...board,items:[...board.items,{id:'ready',title:'着手',phase:'ready'}],nextId:'ready'}).kind,'ready');
   assert.equal(selectAutonomy(board).kind,'candidate');
@@ -42,7 +46,9 @@ test('dark is default and the explicit theme choice is retained',()=>{
   const a=mount();assert.equal(a.document.documentElement.dataset.theme,'dark');
   a.el('workspace-theme').onclick();
   assert.equal(a.document.documentElement.dataset.theme,'light');
-  assert.equal(a.storage.get('my-portal-workspace-theme-v1'),'light');
+  assert.equal(a.storage.get('my-portal-workspace-theme-v2'),'light');
+  assert.equal(a.el('workspace-theme').attributes['aria-pressed'],'false');
+  assert.equal(mount().el('workspace-theme').attributes['aria-pressed'],'true');
   assert.equal(mount({initialTheme:'light'}).document.documentElement.dataset.theme,'light');
 });
 test('opening and refreshing are read-only; starting and stopping require explicit actions',async()=>{
@@ -87,4 +93,57 @@ test('starting and stopping do not depend on optional model-context support',asy
   await a.el('autonomy-stop').onclick();
   assert.deepEqual(a.calls.map(c=>c.method),['ui/message','ui/message']);
   assert.match(a.calls[1].params.content[0].text,/停止/);
+});
+
+test('ranks actual ready work by fresh direct requests and evidence, independent of list order',()=>{
+  const ready=(id,extra={})=>({id,title:id,phase:'ready',status:'accepted',revision:2,
+    scopeReview:{proposalRevision:1,reviewedAt:at,assessment},...extra});
+  const old=new Date(now-8*86400000).toISOString();
+  const rows=[ready('old',{evidence:[{label:'本人依頼',observation:'以前の依頼',checkedAt:old}]}),
+    ready('direct',{evidence:[{label:'本人依頼',observation:'今の依頼',checkedAt:at}]}),
+    ready('blocked',{execution:{state:'blocked'}}),ready('human',{category:'todo-human'})];
+  const pick=selectAutonomy({...board,items:rows,nextId:'old'},now);
+  assert.equal(pick.kind,'ready');
+  assert.deepEqual(pick.ids,['direct','old']);
+  assert.equal(pick.options[0].title,'direct');
+  assert.deepEqual(selectAutonomy({...board,items:[...rows].reverse()},now).ids,pick.ids);
+});
+test('stale or changed assessments cannot turn a proposal into a recommendation',()=>{
+  const stale={...candidate,scopeReview:{...candidate.scopeReview,
+    reviewedAt:new Date(now-8*86400000).toISOString()}};
+  const changed={...candidate,revision:2};
+  for(const p of [stale,changed]) {
+    assert.equal(selectAutonomy({...board,items:[p],needsScopeReviewIds:[p.id]},now).kind,'review');
+  }
+});
+test('a direct intake is reviewed before ordinary work and is never adopted by selection',()=>{
+  const direct={id:'request',title:'本人の依頼',phase:'new',origin:'request-intake',
+    evidence:[{label:'本人依頼',observation:'依頼原文',checkedAt:at}]};
+  const ready={id:'ready',title:'既存作業',phase:'ready'};
+  const pick=selectAutonomy({...board,items:[ready,direct],needsScopeReviewIds:['request']},now);
+  assert.equal(pick.kind,'review');assert.deepEqual(pick.ids,['request']);
+  assert.equal(direct.phase,'new');
+});
+test('blocked work and human actions are never selected for execution',()=>{
+  const blocked={...candidate,scopeReview:{...candidate.scopeReview,
+    assessment:{...assessment,dependency:'blocked'}}};
+  const human={id:'human',title:'本人の作業',phase:'human',category:'todo-human'};
+  const pick=selectAutonomy({...board,items:[blocked,human],blockedCandidateIds:['candidate']},now);
+  assert.equal(pick.kind,'blocked');assert.deepEqual(pick.ids,['candidate']);
+});
+test('the handoff requires live owner checks and a continuing quality loop',()=>{
+  const prompt=autonomyPrompt({kind:'review',ids:['candidate']});
+  assert.match(prompt,/control_plane_overview/);
+  assert.match(prompt,/原典・実物・利用経路/);
+  assert.match(prompt,/定期タスクは作成しない/);
+  assert.match(prompt,/別の有効な目標は上書きしない/);
+  assert.equal(JSON.parse(prompt.split('\n').at(-1)).kind,'review');
+});
+
+test('workspace displays provisional reasons and uses dark as the initial theme after migration',()=>{
+  const a=mount();a.app.update(board);
+  assert.equal(a.el('autonomy-details').hidden,false);
+  assert.match(a.el('autonomy-options').textContent,/計測を確認/);
+  assert.match(UI_HTML,/id="autonomy-details"/);
+  assert.match(UI_HTML,/html\[data-theme="dark"\] body\{background:var\(--bg\)\}/);
 });
