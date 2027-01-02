@@ -6,9 +6,24 @@ const ROOT='https://api.netlify.com/api/v1/sites/'+SITE;
 const FILE='/tmp/my-portal-release-state.json';
 const REQUIRED=['agent-ideas-api','board-capture-api','document-db-api','imagekit-auth','mcp','prompt-api','public-content-api','social-archive-api','x-saved-posts-api'];
 const assert=(v,m)=>{if(!v)throw new Error(m)};
+// Only use for read-only checks. Deployment mutations must never be retried blindly.
+async function readFetch(url,options={},timeout=30000,fetchImpl=fetch,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+  const target=new URL(url),label=target.origin+target.pathname;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const r=await fetchImpl(url,{...options,signal:AbortSignal.timeout(timeout)});
+      if(![502,503,504].includes(r.status)||attempt===2)return r;
+      await r.body?.cancel();
+    }catch(error){
+      if(attempt===2)throw new Error('Read check failed for '+label+' ('+(error.cause?.code||error.name)+')',{cause:error});
+    }
+    await wait([1500,4000][attempt]);
+  }
+}
 async function api(path='',method='GET',body){
   assert(process.env.NETLIFY_AUTH_TOKEN,'Missing deploy token');
-  const r=await fetch(ROOT+path,{method,headers:{Authorization:'Bearer '+process.env.NETLIFY_AUTH_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
+  const options={method,headers:{Authorization:'Bearer '+process.env.NETLIFY_AUTH_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})};
+  const r=method==='GET'?await readFetch(ROOT+path,options):await fetch(ROOT+path,{...options,signal:AbortSignal.timeout(30000)});
   assert(r.ok,'Netlify API '+method+' '+path+' returned '+r.status);
   return r.json();
 }
@@ -17,7 +32,8 @@ const stopped=s=>s.build_settings?.stop_builds;
 const published=s=>s.published_deploy?.id;
 const save=s=>fs.writeFileSync(FILE,JSON.stringify(s),{mode:0o600});
 const read=()=>JSON.parse(fs.readFileSync(FILE,'utf8'));
-async function request(url,options={}){return fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(45000)})}
+// The only POST here is the read-only MCP initialize smoke check.
+async function request(url,options={}){return readFetch(url,{...options,redirect:'error'},45000)}
 async function checkRoutes(base,full){
   for(const path of ['/imakoko','/self-improvement','/self-model']){
     const r=await request(base+path);assert(r.ok&&r.headers.get('content-type')?.includes('text/html'),'SPA route '+path+' failed');
@@ -82,4 +98,6 @@ async function rollback(){
     console.log('Restored previous cloud build setting');
   }
 }
-(async()=>{const op=process.argv[2];assert(['snapshot','verify','rollback'].includes(op),'Invalid operation');await ({snapshot,verify,rollback})[op]()})().catch(e=>{console.error(e.message);process.exitCode=1});
+module.exports={readFetch};
+if(require.main===module)(async()=>{const op=process.argv[2];assert(['snapshot','verify','rollback'].includes(op),'Invalid operation');await ({snapshot,verify,rollback})[op]()})().catch(e=>{console.error(e.message);process.exitCode=1});
+
