@@ -62,5 +62,6 @@ Linear に継続活動を残し、単発の仕事は /meta、Workspace の「今
 
 1. 自由配分の開始時、完了・保留時に todo_board。本人指定、停止、既存担当、権限を優先。nextId は推奨のみ。担当正本を照合し完了済みの再実行を避ける。
 2. 空なら親の残件・実物・利用結果を確認。meta_proposal_list と既存の担当を照合し、重複や見送りを除く。有限の差分を meta_proposal_create で保存。category=todo（本人作業は todo-human）、安定した ideaKey、context に親IDと正本、reason に今やる根拠、nextStep に操作と検収条件。候補があれば本人へ提示。採否は本人の明示判断のみ。
+   依頼範囲を満たす成果物が既にあれば、依頼または担当の現況と成果物を照合し、`task_scope_review` の `completed` で根拠を残す。提案の採否は変更せず、推薦対象から外す。
 3. 採用済み ready を todo_advance で claim。id、最新 expectedRevision、セッション固有 actor を毎回渡す。競合時は再読。30分以内に heartbeat。release は残作業、block は解除条件、finish は成果の証拠を note に記載。期限切れ・保留は先行成果・解除の確認後に resume してから再取得。
 4. 利用可能な仕事を再選択。外部操作の許可、既存HQの担当、ループの状態は変えない。新しい起動器なし。ツールが古い接続は meta_proposal_list で確認のみ。取得失敗は空と扱わない。

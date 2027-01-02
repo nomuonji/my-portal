@@ -126,6 +126,26 @@ async function main(){
     reason:'比較に必要な資料が不足している',nextStep:'資料を比較し、使用条件を記録する。'}});
   assert.equal((await store.get({id:child.id})).scopeReview.previous.title,'比較のために資料を一件読む');
   await assert.rejects(scope.review({...review,id,expectedRevision:3}),/unchanged/);
+  const delivered=(await store.create({ideaKey:'delivered-brief',title:'比較可能な企画メモを作る',
+    summary:'原典と市場判断をまとめ、企画案を比較できるメモにする。',reason:'企画判断が必要',nextStep:'メモを作成する',
+    category:'todo',priority:'now',origin:'dot-chige',evidence:[
+      {label:'必要性',observation:'本人が企画メモを依頼',checkedAt:new Date().toISOString()},
+      {label:'現状',observation:'未作成として候補化',checkedAt:new Date().toISOString()}]})).proposal;
+  await scope.review({...review,id:delivered.id});
+  const completion={...review,id:delivered.id,expectedRevision:2,verdict:'completed',
+    reason:'既存メモに依頼範囲の全項目があるため再制作は不要',
+    basis:[{type:'user_request',observation:'原典と市場判断を含む比較メモを依頼',ref:'依頼記録'},
+      {type:'artifact',observation:'比較メモに原典、市場判断、企画構成が保存済み',ref:'https://example.org/brief'}]};
+  await assert.rejects(scope.review({...completion,basis:[completion.basis[0],
+    {type:'owner_state',observation:'作業中との報告',ref:'担当記録'}]}),/actual deliverable/);
+  const resolved=await scope.review(completion);
+  assert.equal(resolved.status,'new');
+  assert.equal(resolved.feedback,'');
+  assert.equal(resolved.phase,'resolved');
+  assert.equal(scope.state(resolved,new Map(),Date.now()+8*86400000),'completed');
+  assert.ok(!(await store.board()).recommendedIds.includes(delivered.id));
+  assert.ok(!(await store.board()).needsScopeReviewIds.includes(delivered.id));
+  await assert.rejects(scope.review(completion),/unchanged/);
   const legacy=(await store.create({ideaKey:'legacy',title:'公開後の計測結果を検収する',
     summary:'公開後の計測が設定どおり受信されるか確認する。',reason:'検収が残っている',nextStep:'受信を確認する',
     category:'cross-cutting',origin:'全体タスク候補の整理',priority:'now'})).proposal;

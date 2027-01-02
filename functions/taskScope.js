@@ -7,12 +7,15 @@ const db=()=>getDocumentDb(process.env.AGENT_IDEAS_DATABASE_ID||'(default)');
 const collection='metaStrategyProposals';
 const str=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^meta-[a-f0-9]{30}$/.test(id);
-const verdicts=['standalone','covered','out_of_scope','needs_context'];
+const verdicts=['standalone','covered','completed','out_of_scope','needs_context'];
 const basisTypes=['user_request','owner_state','artifact','decision','observed_need'];
 const isTodo=p=>['todo','todo-human'].includes(p.category)||p.origin==='全体タスク候補の整理';
 function state(p,byId,now=Date.now()){
   if(p.status!=='new')return null;
-  const r=p.scopeReview, age=now-Date.parse(r?.reviewedAt);
+  const r=p.scopeReview;
+  // A verified deliverable stays resolved until the proposal is revised or reviewed again.
+  if(r?.verdict==='completed'&&r.proposalRevision===p.revision)return 'completed';
+  const age=now-Date.parse(r?.reviewedAt);
   if(!r||r.proposalRevision!==p.revision||!Number.isFinite(age)||age<0||age>=7*86400000)
     return 'unreviewed';
   if(r.verdict==='covered'){
@@ -42,6 +45,8 @@ function validate(input){
     throw Error('Check both intent and actual work or artifacts before deciding scope');
   if(verdict==='standalone'&&!['user_request','decision','observed_need'].some(k=>kinds.has(k)))
     throw Error('A documented need or decision is required for a standalone task');
+  if(verdict==='completed'&&(!kinds.has('artifact')||!['user_request','owner_state'].some(k=>kinds.has(k))))
+    throw Error('Completed scope requires the actual deliverable and its requested or owned scope');
   if(verdict==='out_of_scope'&&!['user_request','decision'].some(k=>kinds.has(k)))
     throw Error('An explicit user decision or request is required to exclude scope');
   if(verdict==='covered'&&(!idOK(input.parentId)||input.parentId===input.id||!Number.isInteger(input.parentRevision)))
