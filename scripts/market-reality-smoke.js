@@ -60,3 +60,45 @@ test('release proof is domain-separated, short lived, rejects tampering and miss
  assert.equal(verifyProof(other.makeProof(env,now),env,now),false);
  assert.equal(verifyProof(proof,()=>undefined,now),false);
 });
+
+test('search coverage and cursor are tied to the applied filter, not editor text',async()=>{
+ const {initialListing,beginListing,completeListing,failListing,emptyListingMessage}=await import('../src/components/marketRealityListing.mjs');
+ const owner='fixture-owner';
+ const {createHash}=require('node:crypto');
+ const prefix='marketReality/'+createHash('sha256').update(owner).digest('hex')+'/reports';
+ const docs=Array.from({length:201},(_,i)=>{
+  const id='2026-12-01-'+(201-i).toString(16).padStart(64,'0');
+  return {id,data:()=>({id,ownerId:owner,report:{business:i===200?'target':'other',source:'fixture',series:'monthly',observedOn:'2026-12-01',rows:[{}]}})};
+ });
+ const query=(cap=10000,cursor=null)=>({
+  orderBy:()=>query(cap,cursor),limit:n=>query(n,cursor),startAfter:v=>query(cap,v),
+  get:async()=>({docs:docs.filter(d=>!cursor||d.id<cursor).slice(0,cap)})
+ });
+ const store=createStore(()=>({collection:path=>{assert.equal(path,prefix);return query();}}));
+ assert.equal(emptyListingMessage(initialListing()),null);
+ const draft={business:'target',source:''};
+ const first=beginListing(initialListing(),draft);
+ assert.equal(emptyListingMessage(first.state),null);
+ draft.business='other';
+ const partial=completeListing(first.state,await store.list(owner,first.args));
+ assert.equal(partial.items.length,0);assert.ok(partial.nextCursor);
+ assert.match(emptyListingMessage(partial),/続きの検索/);
+ const second=beginListing(partial,draft,true);
+ assert.deepEqual(second.args,{business:'target',cursor:partial.nextCursor});
+ const failed=failListing(second.state,'503');
+ assert.equal(emptyListingMessage(failed),null);
+ assert.equal(failed.nextCursor,partial.nextCursor);
+ assert.deepEqual(beginListing(failed,draft,true).args,second.args);
+ const found=completeListing(second.state,await store.list(owner,second.args));
+ assert.equal(found.items.length,1);assert.equal(found.items[0].business,'target');
+ assert.equal(found.nextCursor,null);assert.equal(emptyListingMessage(found),null);
+ const fresh=beginListing(found,{business:'absent'});
+ assert.deepEqual(fresh.state.items,[]);assert.equal(fresh.state.nextCursor,null);
+ assert.equal(emptyListingMessage(failListing(fresh.state,'403')),null);
+ const emptyFirst=completeListing(fresh.state,await store.list(owner,fresh.args));
+ assert.match(emptyListingMessage(emptyFirst),/続きの検索/);
+ const finalRequest=beginListing(emptyFirst,{},true);
+ const emptyFinal=completeListing(finalRequest.state,await store.list(owner,finalRequest.args));
+ assert.equal(emptyListingMessage(emptyFinal),'一致するレポートなし');
+ assert.throws(()=>beginListing(emptyFinal,{},true));
+});
