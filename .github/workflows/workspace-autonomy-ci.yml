@@ -1,0 +1,31 @@
+name: Workspace autonomy checks
+on:
+  pull_request:
+    paths:
+      - "functions/mcpWorkspace*.js"
+      - "functions/workspaceAutonomyLaunch.js"
+      - "functions/contextStore.js"
+      - "functions/worldMap.js"
+      - "netlify/functions/mcp.mts"
+      - "scripts/workspace-*-smoke.js"
+      - ".github/workflows/workspace-autonomy-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "functions/mcpWorkspace*.js"
+      - "functions/workspaceAutonomyLaunch.js"
+      - "functions/contextStore.js"
+      - "functions/worldMap.js"
+      - "netlify/functions/mcp.mts"
+      - "scripts/workspace-*-smoke.js"
+      - ".github/workflows/workspace-autonomy-ci.yml"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check functions/contextStore.js && node --check functions/worldMap.js
+      - run: node --test scripts/workspace-autonomy-smoke.js scripts/workspace-launch-smoke.js

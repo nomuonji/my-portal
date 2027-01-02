@@ -3573,6 +3573,10 @@ async function workItemClaim(input, actor = {}) {
     if (currentWorkerMethodId !== initialWorkerMethodId || current.workerMethodVersionId !== initialItem.workerMethodVersionId) {
       throw new Error('Worker Method changed during claim; retry');
     }
+    if (input.requireExecutable && !['ready', 'in_progress'].includes(current.status) &&
+        !(current.status === 'running' && current.claimedBy === agent)) {
+      throw new Error('Work item is not executable: ' + current.status);
+    }
     if (['archived', 'done', 'cancelled'].includes(current.status)) throw new Error('Work item is already closed: ' + current.status);
     if (current.sourceType === 'manager_job' && current.sourceId) {
       const managerSnap = await tx.get(db().collection(COLLECTIONS.managerJobs).doc(current.sourceId));

@@ -119,25 +119,28 @@ function selectAutonomy(board, now = Date.now()) {
   return empty('discover', '次に必要な仕事を探す', '直接依頼と現物を照合し、独立候補を探します。');
 }
 
-function autonomyPrompt(selection) {
+function autonomyPrompt(selection, launchId) {
   return [
-    '動いて。My Portal Workspace からの継続実行を開始してください。',
-    '本人の最新の直接依頼、現在の目標の対象外・停止条件、既存担当を先に確認してください。現在の会話にある目標を維持し、その範囲を勝手に広げないでください。',
-    '最初に control_plane_overview と todo_board、未整理の本人依頼を確認してください。関連する担当の実行状態・成果物・依頼原文を照合し、同じ仕事を二重に実行しないでください。取得不能は未確認として扱ってください。',
-    '候補名や件数だけで判断せず、放置した場合の実損、期待効果、根拠の確かさ、工数と依存関係を比較してください。既に完成・撤回・停止された仕事は除き、独立して進められる最も有効な一手を選んでください。',
-    '着手前に誰のどんな課題を解くか、既存成果との差分と期待効果を確認してください。実行後は原典・実物・利用経路で検証し、欠陥は修正してください。実測と仮説、実装と本番反映を区別してください。',
-    '候補の粒度と優先度は必要時に task_scope_review に根拠と assessment を記録してください。旧接続では context_event_create の source=task-intake-review、detail に operation=scope と args を使えます。採用・公開・費用・権限は本人の決定と既存条件を守ってください。',
-    '検証結果と残課題を既存の記録に残して担当へ引き継ぎ、最新状態から次の仕事を選び直してください。手詰まりはその仕事に限定し、独立した許可済みの仕事を進めてください。',
-    '継続目標機能が使える場合、同じ目的の目標が有効なら継続してください。なければこの開始指示に基づき継続目標を開始してください。別の有効な目標は上書きしないでください。',
-    '本人が停止または方針変更を指示するまで継続してください。定期タスクは作成しないでください。継続目標機能が使えない場合は、この実行で進められる仕事を進め、会話終了後の継続は保証できないと伝えてください。',
-    '以下は画面の参考候補です。現在の担当・対象範囲・停止条件を再確認し、着手許可や完了の証拠として扱わないでください。',
-    JSON.stringify({ kind: selection.kind, ids: selection.ids })
+    '動いて。My Portal Workspace の開始要求です。',
+    launchId ? '開始ID ' + launchId + '。workspace_autonomy_launch の request に origin=workspace を指定して同じIDを確認し、実行可能な仕事を workItemId と agent を指定して claim してください。以後の担当名は返された launch.claimAgent を使ってください。' : '開始IDを受け取れない場合は、利用可能な work_item_claim で実行可能な仕事を取得してください。',
+    '最初に control_plane_overview と task_intake_pending を確認し、最新の直接依頼、停止条件、既存担当、実物を照合してください。',
+    '本人の直接依頼で未登録の仕事は必要に応じて作成してください。候補の採用や権限を推測しないでください。',
+    'claim に失敗したら原因を切り分け、独立して進められる許可済みの仕事を選び直してください。',
+    '受領後、この同じ応答の中で実際の取得・変更・検証の最初の操作をツールで実行してください。目標の有効化、一覧表示、担当取得だけで応答を終えないでください。',
+    launchId ? '最初の実操作の結果を workspace_autonomy_launch の report に記録してください。claim 時の agent、actionType、実際の evidenceRef、summary を渡してください。' : '実操作の結果と根拠を既存の記録に残してください。',
+    '有益な仕事が本当にない場合だけ、workspace_autonomy_launch の no_work に確認した情報源 evidence と reason を記録してください。起動失敗を完了と報告しないでください。',
+    '着手前に課題と差分を確認し、実行後は原典・実物・利用経路で検証してください。欠陥を直し、次の仕事を選び直してください。',
+    '継続目標が有効ならその範囲で続けてください。別の有効な目標は上書きしないでください。定期タスクは作成しないでください。',
+    '起動記録ツールが使えない場合は既存の work_item_claim で着手し、記録不能を明示してください。本人の停止・対象外・権限を守ってください。以下は参考候補です。',
+    JSON.stringify({ kind: selection.kind, ids: selection.ids, launchId: launchId || null })
   ].join('\n');
 }
 
 function autonomyRuntime(){
-  const panel=$('autonomy-panel'),start=$('autonomy-start'),stop=$('autonomy-stop'),reset=$('autonomy-reset'),fallback=$('autonomy-handoff'),msg=$('autonomy-status'),theme=$('workspace-theme');
-  let selection=selectAutonomy(null),busy=false,delivery='idle',handoffText='',serial=0;
+  const panel=$('autonomy-panel'),start=$('autonomy-start'),stop=$('autonomy-stop'),reset=$('autonomy-reset'),
+    fallback=$('autonomy-handoff'),retry=$('autonomy-retry'),check=$('autonomy-check'),
+    msg=$('autonomy-status'),theme=$('workspace-theme');
+  let selection=selectAutonomy(null),busy=false,delivery='idle',handoffText='',serial=0,launchId=null,pollVersion=0,lastState=null;
   function applyTheme(value){
     const t=value==='light'?'light':'dark';
     document.documentElement.dataset.theme=t;
@@ -152,8 +155,10 @@ function autonomyRuntime(){
   function buttons(){
     start.disabled=busy||!ready||delivery!=='idle';
     stop.disabled=busy||!ready;
-    reset.hidden=delivery==='idle'||busy;
+    reset.hidden=busy||!['unknown','finished','stopped'].includes(delivery);
     fallback.hidden=!handoffText||busy;
+    retry.hidden=busy||!launchId||!['pending','unknown'].includes(delivery);
+    check.hidden=busy||!launchId||delivery==='idle';
   }
   function update(board){
     ++serial;selection=selectAutonomy(board);
@@ -171,39 +176,99 @@ function autonomyRuntime(){
     const r=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});
     if(r?.isError)throw Error('ホストが送信を拒否しました');
   }
+  function newId(){
+    const value=window.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
+    return 'ws-'+value;
+  }
+  function display(launch){
+    lastState=launch.state;
+    if(launch.state==='requested'||launch.state==='claiming'){
+      delivery='pending';msg.textContent='開始要求を送信しました。実行担当の受領は未確認です。';
+    }else if(launch.state==='claimed'){
+      delivery='sent';msg.textContent='担当が作業を取得しました。最初の実操作の報告を待っています。';
+    }else if(launch.state==='action_reported'){
+      delivery='finished';msg.textContent='最初の実操作が報告されました。'+(launch.action?.summary?' '+launch.action.summary:'');
+    }else if(launch.state==='no_work'){
+      delivery='finished';msg.textContent='着手できる仕事がないと報告されました。'+(launch.reason?' '+launch.reason:'');
+    }else if(['cancelled','stop_requested'].includes(launch.state)){
+      delivery='stopped';msg.textContent=launch.state==='cancelled'?'開始要求を取り消しました。':'停止を依頼しました。担当の停止は未確認です。';
+    }
+    buttons();
+  }
+  async function inspect(){
+    const launch=await call('workspace_autonomy_launch',{operation:'status',launchId});
+    display(launch);return launch;
+  }
+  function poll(){
+    const version=++pollVersion;
+    const tick=async remaining=>{
+      if(version!==pollVersion||!launchId)return;
+      try{await inspect()}catch{msg.textContent='受領状況を取得できません。状況確認から再取得できます。';return}
+      if(version===pollVersion&&remaining>0&&['requested','claiming','claimed'].includes(lastState))
+        setTimeout(()=>tick(remaining-1),5000);
+    };
+    setTimeout(()=>tick(11),5000);
+  }
+  async function deliver(){
+    handoffText=autonomyPrompt(selection,launchId);
+    await send(handoffText);
+    handoffText='';delivery='pending';msg.textContent='開始指示を送信しました。実行担当の受領を確認中です。';
+    poll();
+  }
   start.onclick=async()=>{
     if(busy||!ready||delivery!=='idle')return;
-    busy=true;buttons();msg.textContent='最新の一覧を確認中…';
+    busy=true;buttons();msg.textContent='開始要求を準備中…';
     try{
       try{update(await readBoard())}catch{update(null)}
-      handoffText=autonomyPrompt(selection);
-      msg.textContent='開始指示を送信中…';
-      await send(handoffText);
-      delivery='sent';handoffText='';msg.textContent='開始指示を送信しました。実行状況は会話で確認してください。';
-    }catch(e){
-      delivery='unknown';msg.textContent='送信結果を確認できません。会話を確認し、必要なら手動で引き継いでください。';
-    }finally{busy=false;buttons()}
+      launchId=newId();lastState=null;
+      try{await call('workspace_autonomy_launch',{operation:'request',launchId,origin:'workspace'})}
+      catch{msg.textContent='開始要求の記録を確認できません。同じIDで会話に引き継ぎます。'}
+      await deliver();
+    }catch{delivery='unknown';handoffText=autonomyPrompt(selection,launchId);msg.textContent='送信結果が不明です。状況を確認してから同じ要求を再送できます。'}
+    finally{busy=false;buttons()}
+  };
+  retry.onclick=async()=>{
+    if(busy||!launchId)return;
+    busy=true;buttons();
+    try{
+      let state=null;
+      try{state=(await inspect()).state}catch{}
+      if(state&&state!=='requested'&&state!=='claiming')return;
+      if(state==='claiming'){msg.textContent='担当の取得処理中です。状況を確認してください。';return}
+      await deliver();
+    }catch{delivery='unknown';msg.textContent='再送結果が不明です。状況を確認してください。'}
+    finally{busy=false;buttons()}
+  };
+  check.onclick=async()=>{
+    if(busy||!launchId)return;
+    busy=true;buttons();
+    try{await inspect()}catch{msg.textContent='開始要求の状態を取得できません。'}
+    finally{busy=false;buttons()}
   };
   stop.onclick=async()=>{
     if(busy||!ready)return;
-    busy=true;buttons();msg.textContent='停止指示を送信中…';
-    const text='My Portal Workspace の自律運転を停止してください。進行中の仕事は安全な区切りで停止し、実際の停止状況と未完了事項を記録してください。';
-    try{await send(text);delivery='stop-sent';handoffText='';msg.textContent='停止指示を送信しました。停止の完了は会話で確認してください。'}
-    catch(e){delivery='unknown';handoffText=text;msg.textContent='停止指示の送信結果が不明です。会話を確認してください。'}
+    ++pollVersion;busy=true;buttons();msg.textContent='停止指示を送信中…';
+    const text='My Portal Workspace の自律運転を停止してください。開始ID '+(launchId||'未確認')+' の進行中の仕事を安全な区切りで停止し、実際の停止状況と未完了事項を記録してください。';
+    try{
+      let recorded=false;
+      if(launchId){try{await call('workspace_autonomy_launch',{operation:'cancel',launchId});recorded=true}catch{}}
+      await send(text);delivery='stopped';handoffText='';
+      msg.textContent=recorded?'停止要求を記録し、会話へ送信しました。停止の完了は未確認です。':'停止指示を送信しました。停止の完了は未確認です。';
+    }catch{delivery='unknown';handoffText=text;msg.textContent='停止指示の送信結果が不明です。会話の状態を確認してください。'}
     finally{busy=false;buttons()}
   };
-  reset.onclick=()=>{if(busy)return;delivery='idle';handoffText='';msg.textContent='会話の状態を確認してから新しい指示を送ってください。';buttons()};
+  reset.onclick=()=>{if(busy)return;++pollVersion;delivery='idle';handoffText='';launchId=null;lastState=null;msg.textContent='新しい開始要求を送信できます。';buttons()};
   fallback.onclick=async()=>{
     if(!handoffText||busy)return;
     busy=true;buttons();
     try{await rpc('ui/update-model-context',{content:[{type:'text',text:handoffText,_meta:{'openai/title':'Workspace 引き継ぎ'}}]});msg.textContent='指示を会話に追加しました。送信前に重複がないか確認してください。'}
-    catch(e){msg.textContent='引き継ぎに失敗しました。会話側から指示してください。'}
+    catch{msg.textContent='引き継ぎに失敗しました。会話側から指示してください。'}
     finally{busy=false;buttons()}
   };
   document.addEventListener('visibilitychange',async()=>{
     if(document.hidden||mode!=='todo'||!ready||busy)return;
-    const token=++serial;
-    try{const b=await readBoard();if(token===serial)update(b)}catch{if(token===serial)update(null)}
+    const ticket=++serial;
+    try{const b=await readBoard();if(ticket===serial)update(b)}catch{if(ticket===serial)update(null)}
   });
   buttons();update(null);
   return {update,show};
@@ -267,6 +332,8 @@ html[data-theme="light"] #detail .tasks{--ink:#393045;--dim:#675a71;--edge:#d9ce
 <details id="autonomy-details" hidden><summary>確認候補と理由</summary><p id="autonomy-options"></p></details>
 <div class="autonomy-actions"><button type="button" id="autonomy-start" disabled>動いて</button>
 <button type="button" id="autonomy-stop" disabled>停止を会話へ送る</button>
+<button type="button" id="autonomy-retry" hidden>同じ要求を再送</button>
+<button type="button" id="autonomy-check" hidden>受領状況を確認</button>
 <button type="button" id="autonomy-reset" hidden>会話を確認して新しい指示</button>
 <button type="button" id="autonomy-handoff" hidden>会話に手動で引き継ぐ</button></div>
 <p id="autonomy-status" class="small" role="status" aria-live="polite">開始すると会話側で最新の依頼と担当を確認します。</p>

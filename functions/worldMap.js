@@ -378,6 +378,7 @@ async function getBootstrap(input={}) {
     schemaVersion:directory.schemaVersion,view:'bootstrap',title:directory.title,
     generatedAt:directory.generatedAt,metadataRevision:directory.metadataRevision,
     agentGuide:delivery.guide,agentGuideStorage:directory.agentGuideStorage,
+    workspaceStartProtocol:require('./workspaceAutonomyLaunch').START_PROTOCOL,
     ...(delivery.mode==='sections'?{guideDelivery:{mode:'sections',fullRead:{tool:'world_map_get',args:{detail:'guide'}}}}:{}),
     ...(delivery.reason?{guideDelivery:{mode:'full',reason:delivery.reason}}:{}),
     layers:LAYERS,routes:compactRoutes(directory.routes),boundaries:directory.boundaries,

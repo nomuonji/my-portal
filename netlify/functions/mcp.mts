@@ -74,6 +74,8 @@ import * as submarineExecutionToolsImport from "../../functions/submarineExecuti
 import * as contextStoreImport from "../../functions/contextStore.js";
 import * as worldMapImport from "../../functions/worldMap.js";
 import * as workspaceAppImport from "../../functions/mcpWorkspaceApp.js";
+import * as workspaceLaunchImport from "../../functions/workspaceAutonomyLaunch.js";
+const workspaceLaunch: any = (workspaceLaunchImport as any).default ?? workspaceLaunchImport;
 import * as chatContextImport from "../../functions/chatContextRegistry.js";
 import * as skillRelationPoliciesImport from "../../functions/chatSkillRelationsStore.js";
 import * as improvementToolsImport from "../../functions/improvementToolSchemas.js";
@@ -654,6 +656,13 @@ async function invokeTool(name: string, args: Record<string, any> = {}): Promise
     return { content: [{ type: "text", text: tree.treeText }], structuredContent: tree };
   }
   if (name === "world_map_get" && args?.detail === "overview") return structured(await worldMap.getOverview({limitPerGroup:4,includeTreeText:true}));
+  if (name === "workspace_autonomy_launch") {
+    const result = await workspaceLaunch.invoke(args);
+    if (args.operation === "claim" && result.work) {
+      result.work = await knowledgeResolver.withClaimAdvice(result.work);
+    }
+    return structured(result, true);
+  }
   if (name !== "portal_workspace_open") await ensureAgentData();
   if (name === "world_map_get") return structured(args?.detail === "full" ? await worldMap.get() : await worldMap.getCompact());
   if (name === "portal_workspace_open") {
