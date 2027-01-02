@@ -93,7 +93,9 @@ async function main() {
   const candidate=async(ideaKey,overrides={})=>{
     const result=await store.create({...sample,category:'todo',context:['MY-47'],priority:'now',ideaKey,evidence,...overrides});
     // Ranking fixtures already passed a semantic scope review.
-    storage.get(result.proposal.id).scopeReview={verdict:'standalone',proposalRevision:1,reviewedAt:checkedAt};
+    storage.get(result.proposal.id).scopeReview={verdict:'standalone',proposalRevision:1,reviewedAt:checkedAt,
+      assessment:{loss:'material',gain:'medium',confidence:'verified',effort:'small',dependency:'ready',
+        rationale:'Fixture: observed gap with a feasible first step.'}};
     return result;
   };
   await candidate('old',{evidence:[evidence[0],{...evidence[1],checkedAt:'2001-01-01'}]});
