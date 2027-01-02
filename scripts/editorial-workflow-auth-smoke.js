@@ -48,7 +48,7 @@ test('authenticated full policy uses unchanged provider and wire caps; old reque
  assert.equal(result.samplePolicyVersion,args.samplePolicyVersion);assert.equal(result.inputTokens,200);assert.equal(calls,1);
 });
 
-test('full marker counts in original per-run 64 request / 500000 byte guards, before scoring',async()=>{
+test('full marker counts in per-run 80 request / 500000 byte guards, before scoring',async()=>{
  const req=args=>new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer '+token(),'content-type':'application/json'},body:JSON.stringify(args)});
  let calls=0;const rank=async()=>{calls++;return {mode:'advisory',results:[{valueRisk:.2,claimRisk:.2}],samplePolicyVersion:'full-article-if-fits-v3'};};
  const args=text=>({nonSensitive:true,excerpts:[text],samplePolicyVersion:'full-article-if-fits-v3'});
@@ -60,6 +60,6 @@ test('full marker counts in original per-run 64 request / 500000 byte guards, be
  assert.equal((await handle(req(large),bytesOpts)).status,429);assert.equal(calls,n);
  const countOpts={auth:async()=>({...claims,run_id:'126'}),rank};
  const small=args('Short complete body.');
- for(let i=0;i<64;i++)assert.equal((await handle(req(small),countOpts)).status,200);
- assert.equal((await handle(req(small),countOpts)).status,429);assert.equal(calls,n+64);
+ for(let i=0;i<80;i++)assert.equal((await handle(req(small),countOpts)).status,200);
+ assert.equal((await handle(req(small),countOpts)).status,429);assert.equal(calls,n+80);
 });
