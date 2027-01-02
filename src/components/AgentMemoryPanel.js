@@ -1,29 +1,38 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Chip,Dialog,DialogActions,DialogContent,DialogTitle,Paper,Stack,Tab,Tabs,TextField,Typography,CircularProgress} from '@mui/material';
 export default function AgentMemoryPanel({api}){
  const [tab,setTab]=useState('memories'),[items,setItems]=useState([]),[cursor,setCursor]=useState(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[detail,setDetail]=useState(null),[query,setQuery]=useState(''),[domain,setDomain]=useState('');
+ const [operationBusy,setBusy]=useState(false),[error,setError]=useState(''),[detail,setDetail]=useState(null),[query,setQuery]=useState(''),[domain,setDomain]=useState('');
  const [captureKey,setCaptureKey]=useState(''),[keyOpen,setKeyOpen]=useState(false);
+ const request=useRef(0);
+ const [listingStatus,setListingStatus]=useState('idle'),[listingError,setListingError]=useState('');
+ const busy=operationBusy||listingStatus==='loading';
  const rotateCaptureKey=async()=>{
   setBusy(true);setError('');setCaptureKey('');
   try{const result=await api('/learning-source-key',{method:'POST',body:JSON.stringify({confirm:true})});if(!result.key)throw Error('送信キーを取得できません');setCaptureKey(result.key);}
   catch(e){setError(e.message);setKeyOpen(false);}finally{setBusy(false);}
  };
  const load=useCallback(async(before)=>{
-  setBusy(true);setError('');
+  const version=++request.current;
+  setListingStatus('loading');setListingError('');
+  if(!before){setItems([]);setCursor(null);}
   try{
    const resource=tab==='materials'?'learning_materials':'agent_memories';
    const params=new URLSearchParams({resource});
    if(before)params.set('before',before);
    if(tab==='memories'){if(query)params.set('q',query);if(domain)params.set('domain',domain);}
    const result=await api('?'+params.toString());
+   if(version!==request.current)return;
    const rows=result.items||[];
    setItems(old=>before?[...old,...rows]:rows);
    setCursor(result.nextCursor||(tab==='materials'&&rows.length===30?rows.at(-1).id:null));
-  }catch(e){setError(e.message);if(!before)setItems([]);}
-  finally{setBusy(false);}
+   setListingStatus('success');
+  }catch(e){
+   if(version!==request.current)return;
+   setListingError(e.message||'記録の取得に失敗しました');setListingStatus('error');
+  }
  },[api,tab,query,domain]);
- useEffect(()=>{setItems([]);setCursor(null);load();},[load]);
+ useEffect(()=>{load();return ()=>{request.current++;};},[load]);
  const open=async(id)=>{
   setError('');setBusy(true);
   try{setDetail(await api('?resource='+(tab==='materials'?'learning_material':'agent_memory')+'&id='+encodeURIComponent(id)));}
@@ -46,7 +55,8 @@ export default function AgentMemoryPanel({api}){
    </Stack>
    {error&&<Alert severity="error" sx={{mb:1}}>{error}</Alert>}
    {busy&&<CircularProgress size={20}/>}
-   {!busy&&!items.length&&<Typography color="text.secondary" sx={{py:2}}>表示する記録がありません。</Typography>}
+   {listingError&&<Alert severity="error" sx={{mb:1}}>{listingError}</Alert>}
+   {listingStatus==='success'&&!items.length&&<Typography color="text.secondary" sx={{py:2}}>{cursor?'この範囲に一致する記録はありません。続きを検索できます。':'表示する記録がありません。'}</Typography>}
    <Stack spacing={1}>
    {items.map(item=><Paper key={item.id} variant="outlined" sx={{p:1.5,overflowWrap:'anywhere'}}>
     <Stack direction="row" alignItems="start" justifyContent="space-between" spacing={1}>
