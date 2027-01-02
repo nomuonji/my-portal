@@ -122,13 +122,14 @@ function selectAutonomy(board, now = Date.now()) {
 function autonomyPrompt(selection, launchId) {
   return [
     '動いて。My Portal Workspace の開始要求です。',
-    launchId ? '開始ID ' + launchId + '。portal_workspace_open の launch に operation=request、origin=workspace、launchId を指定し、実行可能な仕事を operation=claim、workItemId、agent を指定して取得してください。以後の担当名は返された launch.claimAgent を使ってください。' : '開始IDを受け取れない場合は、利用可能な work_item_claim で実行可能な仕事を取得してください。',
-    '最初に control_plane_overview と task_intake_pending を確認し、最新の直接依頼、停止条件、既存担当、実物を照合してください。',
+    launchId ? '開始ID ' + launchId + '。最初のツール操作で portal_workspace_open の launch に operation=request、origin=workspace、launchId を指定し、続けて operation=accept、agent にこの応答の担当名を指定してください。返された acceptToken を保持してください。受領が拒否された場合は重複実行せず終了してください。' : '開始IDを受け取れない場合は、利用可能な work_item_claim で実行可能な仕事を取得してください。',
+    '受領後に control_plane_overview と task_intake_pending を確認し、最新の直接依頼、停止条件、既存担当、実物を照合してください。',
+    launchId ? '実行可能な仕事を operation=claim、workItemId、同じ agent、acceptToken を指定して取得してください。以後の担当名は返された launch.claimAgent を使ってください。' : '',
     '本人の直接依頼で未登録の仕事は必要に応じて作成してください。候補の採用や権限を推測しないでください。',
     'claim に失敗したら原因を切り分け、独立して進められる許可済みの仕事を選び直してください。',
-    '受領後、この同じ応答の中で実際の取得・変更・検証の最初の操作をツールで実行してください。目標の有効化、一覧表示、担当取得だけで応答を終えないでください。',
+    'サブエージェントを起動できなくても、同じ応答の中で利用できるツールを使い、自分で実際の取得・変更・検証の最初の操作を実行してください。目標の有効化、一覧表示、担当取得だけで応答を終えないでください。',
     launchId ? '最初の実操作の結果を portal_workspace_open の launch に operation=report として記録してください。claim 時の agent、actionType、実際の evidenceRef、summary を渡してください。' : '実操作の結果と根拠を既存の記録に残してください。',
-    '有益な仕事が本当にない場合だけ、portal_workspace_open の launch に operation=no_work、確認した情報源 evidence と reason を記録してください。起動失敗を完了と報告しないでください。',
+    '有益な仕事が本当にない場合だけ、portal_workspace_open の launch に operation=no_work、同じ agent、acceptToken、確認した情報源 evidence と reason を記録してください。起動失敗を完了と報告しないでください。',
     '着手前に課題と差分を確認し、実行後は原典・実物・利用経路で検証してください。欠陥を直し、次の仕事を選び直してください。',
     '継続目標が有効ならその範囲で続けてください。別の有効な目標は上書きしないでください。定期タスクは作成しないでください。',
     '起動記録ツールが使えない場合は既存の work_item_claim で着手し、記録不能を明示してください。本人の停止・対象外・権限を守ってください。以下は参考候補です。',
@@ -142,6 +143,7 @@ function autonomyRuntime(){
     fallback=$('autonomy-handoff'),retry=$('autonomy-retry'),check=$('autonomy-check'),
     msg=$('autonomy-status'),theme=$('workspace-theme');
   let selection=selectAutonomy(null),busy=false,delivery='idle',handoffText='',serial=0,launchId=null,pollVersion=0,lastState=null;
+  let sentAt=0,autoRetried=false,acceptUntilMs=0;
   function applyTheme(value){
     const t=value==='light'?'light':'dark';
     document.documentElement.dataset.theme=t;
@@ -173,7 +175,10 @@ function autonomyRuntime(){
     buttons();
   }
   function show(visible){panel.hidden=!visible}
-  async function send(text){
+  async function send(text,alternate=false){
+    if(alternate&&typeof window.openai?.sendFollowUpMessage==='function'){
+      await window.openai.sendFollowUpMessage({prompt:text});return;
+    }
     const r=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});
     if(r?.isError)throw Error('ホストが送信を拒否しました');
   }
@@ -185,6 +190,9 @@ function autonomyRuntime(){
     lastState=launch.state;
     if(launch.state==='requested'||launch.state==='claiming'){
       delivery='pending';msg.textContent='開始要求を送信しました。実行担当の受領は未確認です。';
+    }else if(launch.state==='accepted'){
+      acceptUntilMs=launch.acceptUntilMs||0;
+      delivery='sent';msg.textContent='実行担当が受領しました。仕事の取得を確認中です。';
     }else if(launch.state==='claimed'){
       delivery='sent';msg.textContent='担当が作業を取得しました。最初の実操作の報告を待っています。';
     }else if(launch.state==='action_reported'){
@@ -215,14 +223,26 @@ function autonomyRuntime(){
     const tick=async remaining=>{
       if(version!==pollVersion||!launchId)return;
       try{await inspect()}catch{msg.textContent='受領状況を取得できません。状況確認から再取得できます。';return}
-      if(version===pollVersion&&remaining>0&&['requested','claiming','claimed'].includes(lastState))
+      if(version!==pollVersion)return;
+      const overdue=(lastState==='requested'&&Date.now()-sentAt>=75000)||
+        (lastState==='accepted'&&acceptUntilMs>0&&Date.now()>=acceptUntilMs);
+      if(overdue){
+        if(!autoRetried){
+          autoRetried=true;
+          try{await deliver(true);return}catch{delivery='unknown';handoffText=autonomyPrompt(selection,launchId);msg.textContent='再送結果が不明です。受領状況を確認できます。';buttons();return}
+        }
+        delivery='unknown';handoffText=autonomyPrompt(selection,launchId);
+        msg.textContent='開始を確認できません。受領状況を確認して再送できます。';buttons();return;
+      }
+      if(remaining>0&&['requested','accepted','claiming','claimed'].includes(lastState))
         setTimeout(()=>tick(remaining-1),5000);
     };
-    setTimeout(()=>tick(11),5000);
+    setTimeout(()=>tick(180),5000);
   }
-  async function deliver(){
+  async function deliver(alternate=false){
     handoffText=autonomyPrompt(selection,launchId);
-    await send(handoffText);
+    await send(handoffText,alternate);
+    sentAt=Date.now();
     handoffText='';delivery='pending';msg.textContent='開始指示を送信しました。実行担当の受領を確認中です。';
     poll();
   }
@@ -231,7 +251,7 @@ function autonomyRuntime(){
     busy=true;buttons();msg.textContent='開始要求を準備中…';
     try{
       try{update(await readBoard())}catch{update(null)}
-      launchId=newId();lastState=null;
+      launchId=newId();lastState=null;autoRetried=false;acceptUntilMs=0;
       try{await callLaunch({operation:'request',launchId,origin:'workspace'})}
       catch{msg.textContent='開始要求の記録を確認できません。同じIDで会話に引き継ぎます。'}
       await deliver();
@@ -242,11 +262,13 @@ function autonomyRuntime(){
     if(busy||!launchId)return;
     busy=true;buttons();
     try{
-      let state=null;
-      try{state=(await inspect()).state}catch{}
-      if(state&&state!=='requested'&&state!=='claiming')return;
-      if(state==='claiming'){msg.textContent='担当の取得処理中です。状況を確認してください。';return}
-      await deliver();
+      let launch=null;
+      try{launch=await inspect()}catch{}
+      if(launch?.state==='accepted'&&launch.acceptUntilMs>Date.now()){
+        msg.textContent='担当が受領済みです。仕事の取得を確認してください。';return;
+      }
+      if(launch&& !['requested','accepted'].includes(launch.state))return;
+      autoRetried=false;await deliver(true);
     }catch{delivery='unknown';msg.textContent='再送結果が不明です。状況を確認してください。'}
     finally{busy=false;buttons()}
   };
@@ -268,7 +290,7 @@ function autonomyRuntime(){
     }catch{delivery='unknown';handoffText=text;msg.textContent='停止指示の送信結果が不明です。会話の状態を確認してください。'}
     finally{busy=false;buttons()}
   };
-  reset.onclick=()=>{if(busy)return;++pollVersion;delivery='idle';handoffText='';launchId=null;lastState=null;msg.textContent='新しい開始要求を送信できます。';buttons()};
+  reset.onclick=()=>{if(busy)return;++pollVersion;delivery='idle';handoffText='';launchId=null;lastState=null;autoRetried=false;acceptUntilMs=0;msg.textContent='新しい開始要求を送信できます。';buttons()};
   fallback.onclick=async()=>{
     if(!handoffText||busy)return;
     busy=true;buttons();
