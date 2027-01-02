@@ -40,7 +40,7 @@ test('selects direct requests, ready work and verified candidates without treati
   assert.equal(selectAutonomy({...board,items:[blocked],blockedCandidateIds:['candidate']}).kind,'blocked');
   assert.equal(selectAutonomy({...board,items:[{...candidate,category:'todo-human'}]}).kind,'discover');
   assert.equal(selectAutonomy({...board,items:[{...candidate,scopeState:'unreviewed'}],needsScopeReviewIds:['candidate']}).kind,'review');
-  assert.equal(selectAutonomy({items:[]}).kind,'discover');
+  assert.equal(selectAutonomy({items:[],intake:{count:0}}).kind,'discover');
 });
 test('dark is default and the explicit theme choice is retained',()=>{
   const a=mount();assert.equal(a.document.documentElement.dataset.theme,'dark');
