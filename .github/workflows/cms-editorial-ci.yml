@@ -33,6 +33,8 @@ jobs:
       - run: node --check functions/contextRegistry.js
       - run: node --check functions/contextRegistryToolSchemas.js
       - run: node --check functions/chatContextToolSchemas.js
+      - run: node scripts/prepare-clef-tokenizer.js
+      - run: node --test scripts/clef-long-input-smoke.js
       - run: npm run test:world-home
       - run: node --test scripts/improvement-smoke.js
       - run: node --test scripts/research-outline-smoke.js

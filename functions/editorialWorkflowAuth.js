@@ -1,11 +1,12 @@
 'use strict';
 const {createPublicKey,verify}=require('node:crypto');
 const {editorialRank}=require('./cloudDecision');
+const {SHORT_BYTES,LONG_BYTES}=require('./clefLongInput');
 const ISS='https://token.actions.githubusercontent.com';
 const AUD='my-portal:editorial-triage:v1';
 const WORKFLOW='nomuonji/keywords/.github/workflows/site-measurement.yml@refs/heads/main';
 const REPO='1082746444',OWNER='63096515';
-const MAX_BODY=16000,MAX_TOKEN=12000;
+const MAX_TOKEN=12000;
 const output=(body,status)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 let cachedKeys=[],expires=0,lastAttempt=0,pending=null;
 async function githubKey(kid,fetcher=globalThis.fetch,now=Date.now){
@@ -53,11 +54,15 @@ async function authenticate(token,{keyProvider=githubKey,now=Date.now}={}){
  }catch{return null;}
 }
 async function boundedJson(request){
- if(!request.body||Number(request.headers.get('content-length')||0)>MAX_BODY)throw Error('body_limit');
+ if(!request.body||Number(request.headers.get('content-length')||0)>LONG_BYTES)throw Error('body_limit');
  const reader=request.body.getReader(),chunks=[];let bytes=0;
- try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>MAX_BODY)throw Error('body_limit');chunks.push(r.value);}}
+ try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>LONG_BYTES)throw Error('body_limit');chunks.push(r.value);}}
  finally{await reader.cancel().catch(()=>{});}
- return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ const raw=Buffer.concat(chunks),args=JSON.parse(raw.toString('utf8'));
+ const full=args?.samplePolicyVersion==='full-article-if-fits-v3';
+ if(!full&&(bytes>SHORT_BYTES||Number(request.headers.get('content-length')||0)>SHORT_BYTES))throw Error('body_limit');
+ // An explicit full body must never decode corrupt UTF-8 into replacement text.
+ return full?JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)):args;
 }
 // In-memory defense in depth per signed run; the caller also caps total bytes/requests.
 // This is not a distributed quota ledger.

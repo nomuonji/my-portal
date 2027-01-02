@@ -285,16 +285,17 @@ test('full marker is exact, singleton, normalized and whole-body privacy guarded
  for(const args of bad){const result=await editorialRank(args,deps);assert.equal(result.reason,'INVALID_OR_UNSANITIZED_INPUT');assert.equal(result.samplePolicyVersion,undefined);}
  assert.equal(calls,0);
 });
-test('full expanded UTF8 JSON boundary is exact; excessive text never calls provider or silently falls back',async()=>{
+test('the old exact 16000-byte V3 path and 14729-codepoint bound remain unchanged',async()=>{
  let calls=0;const deps={configProvider:()=>({account:'fixture-v3-boundary',token:'fixture-token'}),fetcher:async(_url,opt)=>{
   calls++;assert.ok(Buffer.byteLength(opt.body)<=16000);return response(contractGood(1));
  }};
  const accepted=['x'.repeat(14729),'日'.repeat(4909)+'ab','😀'.repeat(3682)+'a',('"\\').repeat(3682)+'a'];
  for(const text of accepted){assert.equal(Buffer.byteLength(JSON.stringify(editorialPayload([text]))),16000);const r=await editorialRank(fullArgs(text),deps);assert.equal(r.mode,'advisory');assert.equal(r.samplePolicyVersion,fullPolicy);}
- for(const text of [accepted[0]+'x',accepted[1]+'x',accepted[2]+'x',accepted[3]+'x']){
-  assert.equal(Buffer.byteLength(JSON.stringify(editorialPayload([text]))),16001);
-  const r=await editorialRank(fullArgs(text),deps);assert.equal(r.mode,'unavailable');assert.ok(['INPUT_LIMIT','INVALID_OR_UNSANITIZED_INPUT'].includes(r.reason));assert.deepEqual(r.results,[]);assert.equal(r.samplePolicyVersion,undefined);
- }
+ const tooManyCodePoints=accepted[0]+'x';
+ assert.equal(Buffer.byteLength(JSON.stringify(editorialPayload([tooManyCodePoints]))),16001);
+ const r=await editorialRank(fullArgs(tooManyCodePoints),deps);assert.equal(r.mode,'unavailable');assert.equal(r.reason,'INVALID_OR_UNSANITIZED_INPUT');assert.deepEqual(r.results,[]);assert.equal(r.samplePolicyVersion,undefined);
+ // The >16000-byte singleton path is independently tested with the pinned tokenizer.
+
  assert.equal(calls,4);
 });
 test('identical provider bytes share historical cache in both directions; new marker does not bypass free/rate limits',async()=>{

@@ -12,3 +12,6 @@ build
 # Local resumable Firestore -> Turso migration state
 .turso-migration-checkpoint.json
 .turso-migration-checkpoint.json.tmp
+
+# Build-time pinned public Clef tokenizer assets (verified before bundling)
+/functions/clef-tokenizer-assets/

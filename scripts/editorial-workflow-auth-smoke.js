@@ -29,7 +29,7 @@ test('fixed two-risk editorial transport shares free guard and rejects arbitrary
  assert.equal(calls,0);const r=await editorialRank({nonSensitive:true,excerpts:['Public article excerpt']},deps);assert.deepEqual(r.results,[{valueRisk:.2,claimRisk:.2}]);assert.equal(r.rubricVersion,'reader-value-v3');assert.equal(calls,1);assert.equal(r.estimatedNeurons,.691);
 });
 
-test('authenticated full policy uses unchanged provider and wire caps; old requests are not silently expanded',async()=>{
+test('authenticated full policy retains old short path, rejects oversize and unknown policy',async()=>{
  let calls=0;
  const body='A complete normalized public body with a concrete example. '.repeat(100).trim();
  const rank=async args=>editorialRank(args,{configProvider:()=>({account:'fixture-workflow-v3',token:'fixture'}),fetcher:async(_url,opt)=>{
@@ -38,10 +38,9 @@ test('authenticated full policy uses unchanged provider and wire caps; old reque
  const req=args=>new Request('https://portal.example/internal/editorial-triage',{method:'POST',headers:{authorization:'Bearer '+token(),'content-type':'application/json'},body:JSON.stringify(args)});
  const args={nonSensitive:true,excerpts:[body],samplePolicyVersion:'full-article-if-fits-v3'};
  const opts={auth:async()=>({...claims,run_id:'124'}),rank};
- const blocked=await handle(req({...args,excerpts:['日'.repeat(6000)]}),opts);assert.equal(blocked.status,400);
+ const blocked=await handle(req({...args,excerpts:['😀'.repeat(12000)]}),opts);assert.equal(blocked.status,400);
  const legacy=await handle(req({nonSensitive:true,excerpts:[body]}),opts);assert.equal(legacy.status,400);
  const unknown=await handle(req({...args,samplePolicyVersion:'unknown'}),opts);assert.equal(unknown.status,400);
- const boundary=await handle(req({...args,excerpts:['日'.repeat(4910)]}),opts);assert.equal(boundary.status,400);
  const unauthorized=await handle(req(args),{...opts,auth:async()=>null});assert.equal(unauthorized.status,401);
  assert.equal(calls,0);
  const response=await handle(req(args),opts);assert.equal(response.status,200);const result=await response.json();
