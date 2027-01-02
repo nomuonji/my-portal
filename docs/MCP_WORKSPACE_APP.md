@@ -39,3 +39,12 @@ The inline vanilla JS app uses standard MCP Apps `ui/initialize`, `tools/call`, 
 ## Rules of evidence
 
 All percentages are computed by the canonical server and include their evaluated sample sizes, not invented AI self-assessments. The user selects the verdict. AI may investigate and prepare samples, but may not forge user approval or loosen dojo stopping criteria. Repo branch changes alone do not prove a Netlify deployment or host rendering.
+
+
+## 自律運転と表示
+
+Workspace の「今日の仕事」は既存の判断台帳を読み、直接依頼、着手可能な採用済み仕事、根拠を確認した候補、再評価の必要な候補を表示する。画面を開くだけではメッセージや承認を送信しない。「動いて」で会話へ継続実行を明示的に指示し、停止も会話へ送る。会話側は最新の依頼、担当、権限と停止条件を再確認する。送信応答が不明な場合は自動再送しない。実行や停止の完了は会話側の実績で確認する。
+
+Workspace 自体はバックグラウンドの実行環境を持たない。利用可能な継続目標機能を会話側で利用し、定期タスクは作成しない。画面が再表示された際は一覧を読み直す。候補の採否や権限は変更しない。
+
+表示は初期状態をダークにする。明るい表示への切替はブラウザ保存が可能な場合に維持し、保存できない環境でも現在の表示は切り替える。
